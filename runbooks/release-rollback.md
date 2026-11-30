@@ -1,0 +1,108 @@
+# Runbook: rolling back a bad Quorum Companion release
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds macOS,
+Windows and Linux assets and publishes one GitHub release with a single
+`SHA256SUMS`. The macOS job alone gates publishing, so a release can go out
+with Windows or Linux assets missing. The Homebrew cask in
+`hivecommons/homebrew-hive` (`Casks/quorum-companion.rb`) pins the macOS
+`.zip` of one release by URL and `sha256`.
+
+There is no in-app updater: an installed copy only changes when a person
+reinstalls. A rollback therefore means stopping new installs of the bad
+version and telling people how to go back, then fixing forward.
+
+## Rules
+
+- **Never delete an older release or its assets.** The cask rollback in
+  homebrew-hive (`runbooks/rollback.md` there) restores the previous
+  `version`/`sha256` and needs that archive to still be served.
+- **Never re-upload assets under an existing tag.** A rebuilt archive has a
+  different checksum, so the cask's pinned `sha256` stops matching and
+  `brew install` fails. Re-running the workflow for an existing tag also
+  fails, because `gh release create` refuses a tag that already has a release.
+- **Never move or reuse a published tag.** Fix forward with a new patch version.
+
+## Detect
+
+- A report on this repository, on the hive, or on homebrew-hive naming the
+  new version.
+- Check what shipped and which assets are attached:
+
+  ```sh
+  gh release view vX.Y.Z --repo hivecommons/quorum-companion
+  gh release download vX.Y.Z --repo hivecommons/quorum-companion -p SHA256SUMS -O -
+  ```
+
+- A missing Windows or Linux asset is not by itself a bad release: those jobs
+  are allowed to fail (see the `publish` job). Treat it as a bad release only
+  when an attached asset is broken.
+
+## Contain
+
+1. Demote the bad release so the README's Releases link and the cask's
+   `livecheck` (`strategy :github_latest`) no longer point at it, and mark the
+   last good release as Latest:
+
+   ```sh
+   gh release edit vX.Y.Z --repo hivecommons/quorum-companion --prerelease \
+     --notes "Do not install: <one-line description>. Use vA.B.C instead."
+   gh release edit vA.B.C --repo hivecommons/quorum-companion --latest
+   ```
+
+   This keeps the assets downloadable, so the `SHA256SUMS` and any pinned
+   checksum stay valid. Delete the bad release only if an asset is unsafe to
+   serve (for example, it leaks a secret); if you do, keep its tag so the
+   version number is never reused.
+
+2. If the cask in homebrew-hive was already bumped to the bad version, open an
+   issue there and follow its `runbooks/rollback.md` ("Rolling back
+   `quorum-companion`"): it reverts the cask to the last good `version` and
+   `sha256`.
+
+3. If only the Windows or Linux asset is broken, demote nothing on macOS's
+   behalf: say in the release notes which asset not to use, and leave the
+   cask alone.
+
+## Downgrade an installed copy
+
+Settings (hive URL, companion token in the system keyring) are kept across a
+reinstall of the same app identifier, so a downgrade does not need a new token.
+If the bad release changed the settings format, check that the older version
+still reads it before telling people to downgrade.
+
+- **macOS (Homebrew):** after the cask revert lands, `brew update` then
+  `brew reinstall --cask hivecommons/hive/quorum-companion` (`brew upgrade`
+  does not downgrade).
+- **macOS (manual):** download the last good `.dmg` or `.zip` from Releases
+  and replace **Quorum Companion** in Applications.
+- **Windows:** uninstall Quorum Companion from **Settings, Apps**, then run the
+  last good `.msi` (an MSI does not install over a newer version), or unzip the
+  last good portable `.zip`.
+- **Linux:** `sudo apt install --allow-downgrades ./QuorumCompanion-A.B.C-linux-x64.deb`,
+  or run the last good AppImage.
+
+On macOS the app is ad-hoc signed unless the release was signed with the
+stable identity, so after a downgrade macOS may ask again for Open Anyway and
+for Screen & System Audio Recording (see the README, "After an update"). This is
+expected and not part of the fault.
+
+## Fix forward
+
+1. Fix the regression on a branch with a test, as `CONTRIBUTING.md` asks, and
+   add a line to `CHANGELOG.md` under "Unreleased".
+2. Bump `version` in `src-tauri/tauri.conf.json` to the next patch. The
+   release jobs refuse a tag that does not match it.
+3. After the PR merges, tag the merge commit `vX.Y.Z+1` and push the tag.
+   To check the Windows and Linux packaging before tagging, run the release
+   workflow by hand (Actions, release, Run workflow): it publishes nothing.
+4. Ask homebrew-hive to bump the cask's `version` and `sha256` together to the
+   new release.
+
+## After
+
+- `gh release view --repo hivecommons/quorum-companion` (no tag) shows the
+  fixed release as Latest, and the bad release is still marked pre-release.
+- `brew info --cask hivecommons/hive/quorum-companion` shows the version you
+  expect.
+- Record what happened and which steps you used in the issue or PR that
+  tracked the fix.
