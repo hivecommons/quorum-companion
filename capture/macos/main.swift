@@ -386,6 +386,8 @@ struct WAVError: Error {
 /// Parses a RIFF/WAVE file holding PCM, 16-bit, mono, 24 kHz and returns its samples.
 /// A data chunk whose size is unset (0 or 0xFFFFFFFF) or runs past the end (a streamed WAV) is
 /// read to the end of the input.
+/// The reference rule is `parse_play_wav` in capture/common (src/lib.rs), shared by the Linux and
+/// Windows helpers; keep this function in step with it.
 func parseWAV(_ data: Data) throws -> [Int16] {
     let bytes = [UInt8](data)
     func u16(_ at: Int) -> UInt16 { UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8 }
@@ -414,7 +416,7 @@ func parseWAV(_ data: Data) throws -> [Int16] {
         } else if id == "data" {
             guard sawFormat else { throw WAVError(reason: "WAV data chunk before fmt chunk") }
             // Streamed WAVs may leave the size unset (0 or 0xFFFFFFFF): read to the end of the
-            // input, as the Linux helper does.
+            // input, as capture/common parse_play_wav does.
             let sizeUnset = size == 0 || size == 0xFFFF_FFFF
             let end = sizeUnset ? bytes.count : min(body + size, bytes.count)
             let count = (end - body) / 2

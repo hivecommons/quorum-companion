@@ -1,76 +1,20 @@
 //! Platform-independent WAV validation and render format conversion.
 
-use crate::pcm::{Format, Resampler, SampleKind};
+use quorum_capture_common::{parse_play_wav, PLAY_RATE};
 
-const RATE: u32 = 24_000;
+use crate::pcm::{Format, Resampler, SampleKind};
 
 pub fn virtual_hint(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.contains("vb-audio") || name.contains("cable input") || name.contains("virtual")
 }
 
-pub fn parse_wav(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
-    fn u16_at(b: &[u8], i: usize) -> u16 {
-        u16::from_le_bytes([b[i], b[i + 1]])
-    }
-    fn u32_at(b: &[u8], i: usize) -> u32 {
-        u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
-    }
-    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err("invalid WAV header");
-    }
-    let end = (u32_at(bytes, 4) as usize)
-        .checked_add(8)
-        .ok_or("invalid WAV length")?;
-    if end != bytes.len() {
-        return Err("invalid WAV length");
-    }
-    let mut pos = 12usize;
-    let mut format = false;
-    let mut data = None;
-    while pos < end {
-        if end - pos < 8 {
-            return Err("truncated WAV chunk");
-        }
-        let size = u32_at(bytes, pos + 4) as usize;
-        let start = pos + 8;
-        let next = start.checked_add(size).ok_or("invalid WAV chunk")?;
-        let padded = next.checked_add(size & 1).ok_or("invalid WAV chunk")?;
-        if padded > end {
-            return Err("truncated WAV chunk");
-        }
-        match &bytes[pos..pos + 4] {
-            b"fmt " => {
-                if format
-                    || size < 16
-                    || u16_at(bytes, start) != 1
-                    || u16_at(bytes, start + 2) != 1
-                    || u32_at(bytes, start + 4) != RATE
-                    || u32_at(bytes, start + 8) != RATE * 2
-                    || u16_at(bytes, start + 12) != 2
-                    || u16_at(bytes, start + 14) != 16
-                {
-                    return Err("WAV must be 24 kHz mono 16-bit PCM");
-                }
-                format = true;
-            }
-            b"data" => {
-                if data.is_some() || size % 2 != 0 {
-                    return Err("invalid WAV data");
-                }
-                data = Some(&bytes[start..next]);
-            }
-            _ => {}
-        }
-        pos = padded;
-    }
-    let data = data.ok_or("missing WAV data")?;
-    if !format {
-        return Err("missing WAV format");
-    }
-    Ok(data
-        .chunks_exact(2)
-        .map(|s| f32::from(i16::from_le_bytes([s[0], s[1]])) / 32_768.0)
+/// The play WAV's samples in [-1, 1], by the shared rule in
+/// `quorum_capture_common::parse_play_wav`. The error is the one-line reason for stderr.
+pub fn parse_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
+    Ok(parse_play_wav(bytes)?
+        .into_iter()
+        .map(|s| f32::from(s) / 32_768.0)
         .collect())
 }
 
@@ -78,9 +22,9 @@ pub fn convert(samples: &[f32], format: Format, valid_bits: u16) -> Vec<u8> {
     if samples.is_empty() {
         return Vec::new();
     }
-    let frames = ((samples.len() as u64 * u64::from(format.rate) + u64::from(RATE) - 1)
-        / u64::from(RATE)) as usize;
-    let mut resampler = Resampler::new(RATE, format.rate);
+    let frames = ((samples.len() as u64 * u64::from(format.rate) + u64::from(PLAY_RATE) - 1)
+        / u64::from(PLAY_RATE)) as usize;
+    let mut resampler = Resampler::new(PLAY_RATE, format.rate);
     let mut mono = resampler.push(samples);
     while mono.len() < frames {
         mono.extend(resampler.push(&[*samples.last().unwrap()]));
@@ -119,22 +63,12 @@ mod tests {
     }
 
     #[test]
-    fn parses_and_validates_riff_chunks() {
+    fn parses_to_unit_range_samples() {
+        // The WAV cases live with `parse_play_wav` in capture/common; this only checks the
+        // wiring and the i16 to f32 mapping.
         let b = wav();
         assert_eq!(parse_wav(&b).unwrap(), [-1.0, 32767.0 / 32768.0]);
-        for n in 0..b.len() {
-            assert!(parse_wav(&b[..n]).is_err());
-        }
-        let mut bad = b.clone();
-        bad[22] = 2;
-        assert!(parse_wav(&bad).is_err());
-        bad = b.clone();
-        bad[40] = 3;
-        assert!(parse_wav(&bad).is_err());
-        let mut extra = b.clone();
-        extra.splice(12..12, *b"JUNK\x01\0\0\0x\0");
-        extra[4..8].copy_from_slice(&50u32.to_le_bytes());
-        assert_eq!(parse_wav(&extra).unwrap(), parse_wav(&b).unwrap());
+        assert!(parse_wav(&b[..20]).is_err());
     }
 
     #[test]

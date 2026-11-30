@@ -5,75 +5,16 @@
 //! at 48 kHz, the usual PipeWire graph rate, so PipeWire does no extra resampling of its own.
 //! The helper downmixes to mono, resamples to 16 kHz and writes each read as one frame.
 
-pub use quorum_capture_common::{to_s16le, Resampler, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE};
+pub use quorum_capture_common::{
+    parse_play_wav, to_s16le, Resampler, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE,
+};
 
 const SAMPLE_BYTES: usize = 2;
 
-/// The only WAV `play` accepts: what Quorum sends in `speech.audio`.
-pub const PLAY_RATE: u32 = 24_000;
-const WAV_FORMAT_PCM: u16 = 1;
-
-fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
-}
-
-/// Checks that `bytes` is a WAV file `play` may hand to the player: RIFF/WAVE, a `fmt ` chunk
-/// of PCM, 16-bit, mono, 24 kHz, then a non-empty `data` chunk. Any other chunk (`LIST`, ...)
-/// is skipped. The error is the one-line reason for stderr.
+/// Checks that `bytes` is a WAV file `play` may hand to the player, by the shared rule in
+/// `quorum_capture_common::parse_play_wav`. The error is the one-line reason for stderr.
 pub fn check_wav(bytes: &[u8]) -> Result<(), String> {
-    if !bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(&b"WAVE"[..]) {
-        return Err("not a RIFF/WAVE file".to_string());
-    }
-    let mut at: usize = 12;
-    let mut format_ok = false;
-    while at.saturating_add(8) <= bytes.len() {
-        let id = &bytes[at..at + 4];
-        let size = u32_at(bytes, at + 4).unwrap_or(0);
-        let body = at + 8;
-        match id {
-            b"fmt " => {
-                let field = |offset: usize| u16_at(bytes, body + offset);
-                let header = (field(0), field(2), u32_at(bytes, body + 4), field(14));
-                let (Some(format), Some(channels), Some(rate), Some(bits)) = header else {
-                    return Err("truncated fmt chunk".to_string());
-                };
-                if format != WAV_FORMAT_PCM {
-                    return Err(format!("WAV format {format} is not PCM"));
-                }
-                if channels != 1 || rate != PLAY_RATE || bits != 16 {
-                    return Err(format!(
-                        "WAV is {channels} channel(s), {rate} Hz, {bits}-bit; \
-                         expected mono, {PLAY_RATE} Hz, 16-bit"
-                    ));
-                }
-                format_ok = true;
-            }
-            b"data" => {
-                if !format_ok {
-                    return Err("WAV data chunk before its fmt chunk".to_string());
-                }
-                // Streamed WAVs may leave the size unset (0 or 0xFFFFFFFF): count what is
-                // actually there.
-                if bytes.len() < body + SAMPLE_BYTES {
-                    return Err("WAV has no audio samples".to_string());
-                }
-                return Ok(());
-            }
-            _ => {}
-        }
-        // Chunks are padded to an even length.
-        let size = usize::try_from(size).unwrap_or(usize::MAX);
-        at = body.saturating_add(size).saturating_add(size % 2);
-    }
-    if format_ok {
-        Err("WAV has no data chunk".to_string())
-    } else {
-        Err("WAV has no fmt chunk".to_string())
-    }
+    parse_play_wav(bytes).map(|_| ())
 }
 
 /// Downmixes interleaved s16le to mono samples in [-1, 1] by averaging the channels. A trailing
@@ -123,63 +64,13 @@ impl Converter {
 mod tests {
     use super::*;
 
-    /// A WAV header with the given format fields, an optional extra chunk before the data, and
-    /// `n` 16-bit samples of silence.
-    fn wav(format: u16, channels: u16, rate: u32, bits: u16, extra: bool, n: usize) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(b"RIFF");
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out.extend_from_slice(b"WAVE");
-        if extra {
-            out.extend_from_slice(b"LIST");
-            out.extend_from_slice(&3u32.to_le_bytes());
-            out.extend_from_slice(&[1, 2, 3, 0]); // odd size, one pad byte
-        }
-        out.extend_from_slice(b"fmt ");
-        out.extend_from_slice(&16u32.to_le_bytes());
-        out.extend_from_slice(&format.to_le_bytes());
-        out.extend_from_slice(&channels.to_le_bytes());
-        out.extend_from_slice(&rate.to_le_bytes());
-        let block = channels * bits / 8;
-        out.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
-        out.extend_from_slice(&block.to_le_bytes());
-        out.extend_from_slice(&bits.to_le_bytes());
-        out.extend_from_slice(b"data");
-        out.extend_from_slice(&((n * 2) as u32).to_le_bytes());
-        out.resize(out.len() + n * 2, 0);
-        out
-    }
-
     #[test]
-    fn quorum_speech_wav_is_accepted() {
-        let plain = wav(1, 1, PLAY_RATE, 16, false, 240);
-        assert_eq!(check_wav(&plain), Ok(()));
-        let with_list = wav(1, 1, PLAY_RATE, 16, true, 240);
-        assert_eq!(check_wav(&with_list), Ok(()));
-    }
-
-    fn reason(bytes: &[u8]) -> String {
-        check_wav(bytes).unwrap_err()
-    }
-
-    #[test]
-    fn other_wavs_are_refused_with_a_reason() {
+    fn check_wav_follows_the_shared_rule() {
+        // The cases live with `parse_play_wav` in capture/common; this only checks the wiring.
+        let mut quorum = b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\xc0\x5d\0\0\x80\xbb\0\0\x02\0\x10\0data\x04\0\0\0".to_vec();
+        quorum.extend_from_slice(&[0, 128, 255, 127]);
+        assert_eq!(check_wav(&quorum), Ok(()));
         assert!(check_wav(b"").is_err());
-        assert!(check_wav(b"OggS\0\0\0\0WAVE").is_err());
-        let float = wav(3, 1, PLAY_RATE, 32, false, 240);
-        assert!(reason(&float).contains("not PCM"));
-        let stereo = wav(1, 2, PLAY_RATE, 16, false, 240);
-        assert!(reason(&stereo).contains("expected mono"));
-        let rate_16k = wav(1, 1, 16_000, 16, false, 240);
-        assert!(reason(&rate_16k).contains("16000 Hz"));
-        let eight_bit = wav(1, 1, PLAY_RATE, 8, false, 240);
-        assert!(reason(&eight_bit).contains("8-bit"));
-        let empty = wav(1, 1, PLAY_RATE, 16, false, 0);
-        assert!(reason(&empty).contains("no audio"));
-        let full = wav(1, 1, PLAY_RATE, 16, false, 240);
-        // Cut inside the fmt chunk, and before the data chunk.
-        assert!(reason(&full[..20]).contains("truncated"));
-        assert!(reason(&full[..36]).contains("no data chunk"));
     }
 
     fn close(a: &[f32], b: &[f32]) -> bool {

@@ -325,7 +325,7 @@ pub fn run_play(id: &str) -> ! {
     if let Err(e) = std::io::stdin().read_to_end(&mut wav) {
         fail(&format!("cannot read WAV: {e}"));
     }
-    let samples = playback::parse_wav(&wav).unwrap_or_else(|e| fail(e));
+    let samples = playback::parse_wav(&wav).unwrap_or_else(|e| fail(&e));
     com_init();
     if let Err(e) = play(id, &samples) {
         fail(&format!("cannot play: {e}"));

@@ -1,6 +1,8 @@
 //! The wire contract between the capture helpers and the Tauri host (`src-tauri/src/audio.rs`):
 //! the 16 kHz target rate, the channel bytes, s16le encoding, the resampler and the stdout
-//! frame layout. Platform-neutral, shared by the Linux and Windows helpers so they cannot drift.
+//! frame layout, and the WAV that `play <device>` reads from stdin. Platform-neutral, shared by
+//! the Linux and Windows helpers so they cannot drift; the macOS helper's `parseWAV` follows
+//! `parse_play_wav`.
 
 pub mod stdio;
 
@@ -10,6 +12,89 @@ pub const TARGET_RATE: u32 = 16_000;
 pub const CHANNEL_CALL: u8 = 0;
 /// Frame channel byte for the microphone.
 pub const CHANNEL_MIC: u8 = 1;
+
+/// The only WAV rate `play` accepts: what Quorum sends in `speech.audio`.
+pub const PLAY_RATE: u32 = 24_000;
+const WAV_FORMAT_PCM: u16 = 1;
+
+fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(bytes.get(at..at.checked_add(2)?)?.try_into().ok()?))
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
+}
+
+/// Parses the WAV `play` reads from stdin and returns its samples: RIFF/WAVE, a `fmt ` chunk of
+/// PCM, 16-bit, mono, 24 kHz, then a non-empty `data` chunk. Any other chunk (`LIST`, ...) is
+/// skipped and the RIFF size is not checked. A data chunk whose size is unset (0 or 0xFFFFFFFF)
+/// or runs past the end (a streamed WAV) is read to the end of the input; an odd trailing byte
+/// is dropped. The error is the one-line reason for stderr.
+pub fn parse_play_wav(bytes: &[u8]) -> Result<Vec<i16>, String> {
+    if !bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(&b"WAVE"[..]) {
+        return Err("not a RIFF/WAVE file".to_string());
+    }
+    let mut at: usize = 12;
+    let mut format_ok = false;
+    while at.saturating_add(8) <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32_at(bytes, at + 4).unwrap_or(0);
+        let body = at + 8;
+        match id {
+            b"fmt " => {
+                let field = |offset: usize| u16_at(bytes, body + offset);
+                let header = (field(0), field(2), u32_at(bytes, body + 4), field(14));
+                let (Some(format), Some(channels), Some(rate), Some(bits)) = header else {
+                    return Err("truncated fmt chunk".to_string());
+                };
+                if size < 16 {
+                    return Err("truncated fmt chunk".to_string());
+                }
+                if format != WAV_FORMAT_PCM {
+                    return Err(format!("WAV format {format} is not PCM"));
+                }
+                if channels != 1 || rate != PLAY_RATE || bits != 16 {
+                    return Err(format!(
+                        "WAV is {channels} channel(s), {rate} Hz, {bits}-bit; \
+                         expected mono, {PLAY_RATE} Hz, 16-bit"
+                    ));
+                }
+                format_ok = true;
+            }
+            b"data" => {
+                if !format_ok {
+                    return Err("WAV data chunk before its fmt chunk".to_string());
+                }
+                // Streamed WAVs may leave the size unset (0 or 0xFFFFFFFF): read what is
+                // actually there.
+                let unset = size == 0 || size == u32::MAX;
+                let size = usize::try_from(size).unwrap_or(usize::MAX);
+                let end = if unset {
+                    bytes.len()
+                } else {
+                    body.saturating_add(size).min(bytes.len())
+                };
+                let samples: Vec<i16> = bytes[body..end]
+                    .chunks_exact(2)
+                    .map(|s| i16::from_le_bytes([s[0], s[1]]))
+                    .collect();
+                if samples.is_empty() {
+                    return Err("WAV has no audio samples".to_string());
+                }
+                return Ok(samples);
+            }
+            _ => {}
+        }
+        // Chunks are padded to an even length.
+        let size = usize::try_from(size).unwrap_or(usize::MAX);
+        at = body.saturating_add(size).saturating_add(size % 2);
+    }
+    if format_ok {
+        Err("WAV has no data chunk".to_string())
+    } else {
+        Err("WAV has no fmt chunk".to_string())
+    }
+}
 
 /// Mono samples to s16le bytes, clamping to the 16-bit range.
 pub fn to_s16le(samples: &[f32]) -> Vec<u8> {
@@ -99,6 +184,122 @@ mod tests {
             .chunks_exact(2)
             .map(|b| i16::from_le_bytes([b[0], b[1]]))
             .collect()
+    }
+
+    /// A WAV header with the given format fields, an optional extra chunk before the data, and
+    /// `n` 16-bit samples of silence.
+    fn wav(format: u16, channels: u16, rate: u32, bits: u16, extra: bool, n: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        if extra {
+            out.extend_from_slice(b"LIST");
+            out.extend_from_slice(&3u32.to_le_bytes());
+            out.extend_from_slice(&[1, 2, 3, 0]); // odd size, one pad byte
+        }
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&format.to_le_bytes());
+        out.extend_from_slice(&channels.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        let block = channels * bits / 8;
+        out.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
+        out.extend_from_slice(&block.to_le_bytes());
+        out.extend_from_slice(&bits.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&((n * 2) as u32).to_le_bytes());
+        out.resize(out.len() + n * 2, 0);
+        out
+    }
+
+    /// What Quorum's `encodeWav` writes: exact RIFF and data sizes, two samples.
+    fn quorum_wav() -> Vec<u8> {
+        let mut b = b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\xc0\x5d\0\0\x80\xbb\0\0\x02\0\x10\0data\x04\0\0\0".to_vec();
+        b.extend_from_slice(&[0, 128, 255, 127]);
+        b
+    }
+
+    fn reason(bytes: &[u8]) -> String {
+        parse_play_wav(bytes).unwrap_err()
+    }
+
+    #[test]
+    fn quorum_speech_wav_is_accepted() {
+        let plain = wav(1, 1, PLAY_RATE, 16, false, 240);
+        assert_eq!(parse_play_wav(&plain), Ok(vec![0; 240]));
+        let with_list = wav(1, 1, PLAY_RATE, 16, true, 240);
+        assert_eq!(parse_play_wav(&with_list), Ok(vec![0; 240]));
+        assert_eq!(parse_play_wav(&quorum_wav()), Ok(vec![i16::MIN, i16::MAX]));
+    }
+
+    #[test]
+    fn other_wavs_are_refused_with_a_reason() {
+        assert!(parse_play_wav(b"").is_err());
+        assert!(parse_play_wav(b"OggS\0\0\0\0WAVE").is_err());
+        let float = wav(3, 1, PLAY_RATE, 32, false, 240);
+        assert!(reason(&float).contains("not PCM"));
+        let stereo = wav(1, 2, PLAY_RATE, 16, false, 240);
+        assert!(reason(&stereo).contains("expected mono"));
+        let rate_16k = wav(1, 1, 16_000, 16, false, 240);
+        assert!(reason(&rate_16k).contains("16000 Hz"));
+        let eight_bit = wav(1, 1, PLAY_RATE, 8, false, 240);
+        assert!(reason(&eight_bit).contains("8-bit"));
+        let empty = wav(1, 1, PLAY_RATE, 16, false, 0);
+        assert!(reason(&empty).contains("no audio"));
+        let full = wav(1, 1, PLAY_RATE, 16, false, 240);
+        // Cut inside the fmt chunk, and before the data chunk.
+        assert!(reason(&full[..20]).contains("truncated"));
+        assert!(reason(&full[..36]).contains("no data chunk"));
+        let mut data_first = quorum_wav();
+        data_first[12..16].copy_from_slice(b"data");
+        data_first[36..40].copy_from_slice(b"fmt ");
+        assert!(reason(&data_first).contains("before its fmt"));
+    }
+
+    #[test]
+    fn truncated_input_keeps_only_whole_samples() {
+        let b = quorum_wav();
+        // Up to the first whole sample nothing plays; after it the data reads to the end.
+        for n in 0..46 {
+            assert!(parse_play_wav(&b[..n]).is_err(), "{n} bytes");
+        }
+        assert_eq!(parse_play_wav(&b[..46]), Ok(vec![i16::MIN]));
+        assert_eq!(parse_play_wav(&b[..47]), Ok(vec![i16::MIN]));
+    }
+
+    #[test]
+    fn odd_data_size_drops_the_trailing_byte() {
+        let mut odd = quorum_wav();
+        odd[40] = 3;
+        assert_eq!(parse_play_wav(&odd), Ok(vec![i16::MIN]));
+    }
+
+    #[test]
+    fn riff_size_is_not_checked() {
+        let mut extra = quorum_wav();
+        extra.splice(12..12, *b"JUNK\x01\0\0\0x\0");
+        extra[4..8].copy_from_slice(&50u32.to_le_bytes());
+        assert_eq!(parse_play_wav(&extra), parse_play_wav(&quorum_wav()));
+        // A RIFF size that does not match the input length is accepted too.
+        extra[4..8].copy_from_slice(&7u32.to_le_bytes());
+        assert_eq!(parse_play_wav(&extra), parse_play_wav(&quorum_wav()));
+    }
+
+    #[test]
+    fn streamed_wav_with_unset_sizes_reads_to_the_end() {
+        // Every helper must accept this; a stricter platform-only check would fail here.
+        for unset in [u32::MAX, 0] {
+            let mut streamed = quorum_wav();
+            streamed[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+            streamed[40..44].copy_from_slice(&unset.to_le_bytes());
+            streamed.extend_from_slice(&[1, 0]);
+            assert_eq!(parse_play_wav(&streamed), Ok(vec![i16::MIN, i16::MAX, 1]));
+        }
+        // A data size past the end of the input also reads what is there.
+        let mut long = quorum_wav();
+        long[40..44].copy_from_slice(&1_000u32.to_le_bytes());
+        assert_eq!(parse_play_wav(&long), Ok(vec![i16::MIN, i16::MAX]));
     }
 
     #[test]
