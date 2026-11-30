@@ -9,22 +9,24 @@
 
 use std::collections::BTreeSet;
 use std::ffi::c_void;
+use std::io::Read;
 use std::mem::{size_of, ManuallyDrop};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use windows::core::imp::{BLOB, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
 use windows::core::PROPVARIANT;
-use windows::core::{implement, Error, IUnknown, Interface, Result, HRESULT, PCWSTR};
+use windows::core::{implement, Error, IUnknown, Interface, Result, BSTR, HRESULT, PCWSTR};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE};
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, ActivateAudioInterfaceAsync, AudioSessionStateActive,
+    eCapture, eCommunications, eRender, ActivateAudioInterfaceAsync, AudioSessionStateActive,
     IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
     IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient,
-    IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2, IMMDevice,
-    IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED,
+    IAudioRenderClient, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
+    IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
     AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
     AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
@@ -33,7 +35,7 @@ use windows::Win32::Media::Audio::{
     VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -44,6 +46,7 @@ use windows::Win32::System::Variant::VT_BLOB;
 use crate::apps::{self, Detector, Process};
 use crate::log;
 use crate::pcm::{self, Format, Resampler, SampleKind, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE};
+use crate::playback;
 use quorum_capture_common::stdio::{emit_json, write_frame};
 
 const POLL: Duration = Duration::from_secs(2);
@@ -180,6 +183,154 @@ pub fn run_list() -> ! {
         .collect();
     emit_json(&serde_json::Value::Array(list));
     std::process::exit(0);
+}
+
+fn endpoint_id(device: &IMMDevice) -> Result<String> {
+    unsafe {
+        let id = device.GetId()?;
+        let result = id.to_string();
+        CoTaskMemFree(Some(id.0.cast()));
+        Ok(result?)
+    }
+}
+
+fn output_devices() -> Result<Vec<(IMMDevice, String)>> {
+    unsafe {
+        let devices = enumerator()?.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let mut out = Vec::new();
+        for i in 0..devices.GetCount()? {
+            let device = devices.Item(i)?;
+            let id = endpoint_id(&device)?;
+            out.push((device, id));
+        }
+        Ok(out)
+    }
+}
+
+fn outputs() -> Result<Vec<serde_json::Value>> {
+    let mut out = Vec::new();
+    for (device, id) in output_devices()? {
+        let name = unsafe {
+            let store = device.OpenPropertyStore(STGM_READ)?;
+            let value = store.GetValue(&PKEY_Device_FriendlyName)?;
+            BSTR::try_from(&value)?.to_string()
+        };
+        out.push(json!({"id": id, "virtual": playback::virtual_hint(&name), "name": name}));
+    }
+    Ok(out)
+}
+
+fn fail(message: &str) -> ! {
+    log(&message.replace(['\r', '\n'], " "));
+    std::process::exit(2)
+}
+
+pub fn run_outputs() -> ! {
+    com_init();
+    match outputs() {
+        Ok(devices) => emit_json(&serde_json::Value::Array(devices)),
+        Err(e) => fail(&format!("cannot list outputs: {e}")),
+    }
+    std::process::exit(0)
+}
+
+fn play(id: &str, samples: &[f32]) -> std::result::Result<(), String> {
+    let devices = output_devices().map_err(|e| e.to_string())?;
+    let device = devices
+        .into_iter()
+        .find(|(_, candidate)| candidate == id)
+        .map(|(device, _)| device)
+        .ok_or("output device not found")?;
+    unsafe {
+        let client: IAudioClient = device
+            .Activate(CLSCTX_ALL, None)
+            .map_err(|e| e.to_string())?;
+        let mix = client.GetMixFormat().map_err(|e| e.to_string())?;
+        let wave = std::ptr::read_unaligned(mix);
+        let format = read_format(mix).filter(|f| f.frame_bytes() == usize::from(wave.nBlockAlign));
+        let valid_bits = if wave.wFormatTag == 0xFFFE && wave.cbSize >= 22 {
+            std::ptr::read_unaligned(mix.cast::<u8>().add(18).cast::<u16>())
+        } else {
+            wave.wBitsPerSample
+        };
+        let valid_bits = if valid_bits == 0 {
+            wave.wBitsPerSample
+        } else {
+            valid_bits
+        };
+        if format.is_none()
+            || valid_bits == 0
+            || valid_bits > wave.wBitsPerSample
+            || (format.map(|f| f.kind) == Some(SampleKind::F32) && valid_bits != 32)
+        {
+            CoTaskMemFree(Some(mix.cast()));
+            return Err("unsupported output format".into());
+        }
+        let init = client.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, BUFFER_HNS, 0, mix, None);
+        CoTaskMemFree(Some(mix.cast()));
+        init.map_err(|e| e.to_string())?;
+        let format = format.ok_or("unsupported output format")?;
+        let bytes = playback::convert(samples, format, valid_bits);
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let render: IAudioRenderClient = client.GetService().map_err(|e| e.to_string())?;
+        let capacity = client.GetBufferSize().map_err(|e| e.to_string())?;
+        let latency = client.GetStreamLatency().map_err(|e| e.to_string())?.max(0) as u64;
+        client.Start().map_err(|e| e.to_string())?;
+        let frame_bytes = format.frame_bytes();
+        let frames = bytes.len() / frame_bytes;
+        let mut written = 0usize;
+        let mut last_progress = Instant::now();
+        let mut previous_padding = 0;
+        loop {
+            let padding = client.GetCurrentPadding().map_err(|e| e.to_string())?;
+            if written == frames && padding == 0 {
+                break;
+            }
+            if padding != previous_padding {
+                last_progress = Instant::now();
+            }
+            previous_padding = padding;
+            let available = capacity
+                .checked_sub(padding)
+                .ok_or("invalid output buffer")? as usize;
+            let count = available.min(frames - written);
+            if count > 0 {
+                let target = render.GetBuffer(count as u32).map_err(|e| e.to_string())?;
+                std::ptr::copy_nonoverlapping(
+                    bytes.as_ptr().add(written * frame_bytes),
+                    target,
+                    count * frame_bytes,
+                );
+                render
+                    .ReleaseBuffer(count as u32, 0)
+                    .map_err(|e| e.to_string())?;
+                written += count;
+                last_progress = Instant::now();
+            } else if last_progress.elapsed() > Duration::from_secs(10) {
+                return Err("output playback stalled".into());
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        // Padding reaches zero when the engine consumes the buffer, before the hardware does.
+        thread::sleep(Duration::from_nanos(latency.saturating_mul(100)));
+        client.Stop().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn run_play(id: &str) -> ! {
+    let mut wav = Vec::new();
+    if let Err(e) = std::io::stdin().read_to_end(&mut wav) {
+        fail(&format!("cannot read WAV: {e}"));
+    }
+    let samples = playback::parse_wav(&wav).unwrap_or_else(|e| fail(e));
+    com_init();
+    if let Err(e) = play(id, &samples) {
+        fail(&format!("cannot play: {e}"));
+    }
+    std::process::exit(0)
 }
 
 /// Signals when `ActivateAudioInterfaceAsync` has finished.

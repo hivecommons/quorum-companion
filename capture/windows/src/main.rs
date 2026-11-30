@@ -6,6 +6,8 @@
 //!   quorum-capture detect          JSON lines on stdout when a meeting app starts or stops using
 //!                                  the microphone (WASAPI audio session enumeration).
 //!   quorum-capture list            One JSON array of the meeting apps that are running.
+//!   quorum-capture outputs         One JSON array of active render endpoints.
+//!   quorum-capture play <id>       Plays a 24 kHz mono s16le WAV from stdin on that endpoint.
 //!   quorum-capture capture <exe>   Captures that app's audio, with its whole process tree
 //!                                  (WASAPI process loopback, Windows 10 2004 or later), and the
 //!                                  default microphone, as 16 kHz mono s16le PCM. Frames on
@@ -20,12 +22,13 @@
 
 mod apps;
 mod pcm;
+mod playback;
 #[cfg(windows)]
 mod wasapi;
 
 use quorum_capture_common::stdio::log;
 
-const USAGE: &str = "usage: quorum-capture detect | list | capture <exe>";
+const USAGE: &str = "usage: quorum-capture detect | list | capture <exe> | outputs | play <id>";
 
 #[cfg(windows)]
 fn main() {
@@ -36,6 +39,8 @@ fn main() {
             wasapi::run_detect()
         }
         (Some("list"), _) => wasapi::run_list(),
+        (Some("outputs"), None) => wasapi::run_outputs(),
+        (Some("play"), Some(id)) if args.len() == 3 => wasapi::run_play(id),
         (Some("capture"), Some(exe)) => {
             quorum_capture_common::stdio::exit_when_stdin_closes();
             wasapi::run_capture(exe)

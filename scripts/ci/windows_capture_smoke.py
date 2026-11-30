@@ -15,6 +15,7 @@ MODE comes from the probe step in ci.yml (does the runner have a render endpoint
             loopback client, starts and stops cleanly, and in neither case crashes.
 """
 import json
+import io
 import os
 import shutil
 import subprocess
@@ -144,6 +145,49 @@ def test_usage_errors(helper):
     if code != 2 or "not running" not in err:
         fail(f"capture of a process that is not running: exit {code}, stderr {err!r}")
     note("usage error paths OK: exit 64 for bad arguments, exit 2 'not running' for a missing app")
+
+
+def test_playback(helper, mode):
+    result = subprocess.run([helper, "outputs"], capture_output=True, timeout=EXIT_TIMEOUT)
+    if result.returncode:
+        if mode == "audio":
+            fail(f"outputs failed: {result.stderr!r}")
+        note(f"outputs unavailable in degraded mode: {result.stderr!r}")
+        return
+    entries = json.loads(result.stdout)
+    if not isinstance(entries, list) or any(
+        set(e) != {"id", "name", "virtual"}
+        or not isinstance(e["id"], str)
+        or not isinstance(e["name"], str)
+        or not isinstance(e["virtual"], bool)
+        for e in entries
+    ):
+        fail(f"invalid outputs: {entries!r}")
+    wav = io.BytesIO()
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24_000)
+        w.writeframes(bytes(24_000 // 4 * 2))
+    for data, device in [(b"not a WAV", "missing-device"), (wav.getvalue(), "missing-device")]:
+        result = subprocess.run(
+            [helper, "play", device], input=data, capture_output=True, timeout=EXIT_TIMEOUT
+        )
+        if result.returncode == 0 or result.stdout or len(result.stderr.splitlines()) != 1:
+            fail(f"play error path: exit {result.returncode}, stderr {result.stderr!r}")
+    if mode == "audio":
+        if not entries:
+            fail("audio probe found an endpoint, but outputs was empty")
+        start = time.monotonic()
+        result = subprocess.run(
+            [helper, "play", entries[0]["id"]],
+            input=wav.getvalue(),
+            capture_output=True,
+            timeout=EXIT_TIMEOUT,
+        )
+        if result.returncode or result.stdout or time.monotonic() - start < 0.2:
+            fail(f"silent playback failed or returned early: {result.stderr!r}")
+        note("explicit-device silent playback drained successfully")
 
 
 def write_tone(path, freq):
@@ -285,6 +329,7 @@ def main(argv):
         fail(__doc__)
     helper = os.path.abspath(argv[0])
     tmp = tempfile.mkdtemp()
+    test_playback(helper, argv[1])
     if argv[1] == "audio":
         test_usage_errors(helper)
         test_audio(helper, tmp)
