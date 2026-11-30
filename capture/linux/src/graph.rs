@@ -4,7 +4,8 @@
 //! Every app stream is a node: `Stream/Output/Audio` for what the app plays (the call audio the
 //! helper captures), `Stream/Input/Audio` for what it records (a meeting app using the
 //! microphone means a call is on). Nodes carry the app's `application.process.binary`, which
-//! [`crate::apps`] maps to a meeting app.
+//! [`crate::apps`] maps to a meeting app. Output devices are `Audio/Sink` nodes, which
+//! `outputs` lists and `play` targets.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -90,6 +91,89 @@ pub fn parse_pw_dump(json: &str) -> Vec<StreamNode> {
         });
     }
     nodes
+}
+
+/// One audio output device (an `Audio/Sink` node) for `outputs` and `play`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sink {
+    /// `node.name`, what `pw-play --target` and `paplay --device` take. Unlike the node id it
+    /// survives a reboot.
+    pub id: String,
+    /// `node.description`, the name the desktop shows (the id when there is none).
+    pub name: String,
+    /// A best-effort hint that this is a null or virtual sink, not a sound card.
+    pub is_virtual: bool,
+}
+
+/// A boolean property, written as a JSON bool or as a string.
+fn flag(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.trim() == "true",
+        _ => false,
+    }
+}
+
+/// Whether a sink's properties look like a null or virtual sink: the null-audio-sink factory
+/// (`pactl load-module module-null-sink`, or a `support.null-audio-sink` in the PipeWire
+/// config), `node.virtual`, or a sink with no device behind it (loopbacks, combine sinks).
+fn is_virtual_sink(props: &Value) -> bool {
+    let text = |key: &str| props.get(key).and_then(Value::as_str).unwrap_or("");
+    let no_device = text("device.api").is_empty() && props.get("device.id").is_none();
+    let named_virtual = [text("node.name"), text("node.description")]
+        .iter()
+        .any(|s| s.to_ascii_lowercase().contains("virtual"));
+    text("factory.name").contains("null-audio-sink")
+        || flag(props.get("node.virtual"))
+        || no_device
+        || named_virtual
+}
+
+/// The audio output devices in a `pw-dump` snapshot, in graph order. Stream nodes, sources
+/// and nodes without a `node.name` are skipped; bad JSON gives none.
+pub fn parse_sinks(json: &str) -> Vec<Sink> {
+    let Ok(Value::Array(objects)) = serde_json::from_str::<Value>(json) else {
+        return Vec::new();
+    };
+    let mut sinks = Vec::new();
+    for object in &objects {
+        if object.get("type").and_then(Value::as_str) != Some("PipeWire:Interface:Node") {
+            continue;
+        }
+        let Some(props) = object.get("info").and_then(|info| info.get("props")) else {
+            continue;
+        };
+        if props.get("media.class").and_then(Value::as_str) != Some("Audio/Sink") {
+            continue;
+        }
+        let Some(id) = props.get("node.name").and_then(Value::as_str) else {
+            continue;
+        };
+        let name = props
+            .get("node.description")
+            .and_then(Value::as_str)
+            .filter(|d| !d.trim().is_empty())
+            .unwrap_or(id);
+        sinks.push(Sink {
+            id: id.to_string(),
+            name: name.to_string(),
+            is_virtual: is_virtual_sink(props),
+        });
+    }
+    sinks
+}
+
+fn sink_json(sink: &Sink) -> Value {
+    json!({
+        "id": sink.id,
+        "name": sink.name,
+        "virtual": sink.is_virtual,
+    })
+}
+
+/// The JSON array `outputs` prints (same keys as the macOS and Windows helpers).
+pub fn outputs_json(sinks: &[Sink]) -> Value {
+    Value::Array(sinks.iter().map(sink_json).collect())
 }
 
 /// Meeting apps that are recording (using a microphone) right now: id to hive app name.
@@ -410,6 +494,72 @@ mod tests {
         assert_eq!(sink_input_index(pactl, 1, "slack"), Some(50));
         assert_eq!(sink_input_index(pactl, 1, "zoom"), None);
         assert_eq!(sink_input_index("Failed to connect", 90, "chrome"), None);
+    }
+
+    /// A trimmed `pw-dump` snapshot with a sound card, a Bluetooth headset, a null sink made
+    /// with `pactl load-module module-null-sink`, a sink marked `node.virtual`, a microphone,
+    /// an app stream and a sink without a name.
+    const SINKS: &str = r#"[
+      {"id": 40, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+        "props": {"media.class": "Audio/Sink", "node.name": "alsa_output.pci-0000_00_1f.3",
+                  "node.description": "Built-in Audio Analog Stereo", "device.api": "alsa",
+                  "device.id": 38, "factory.name": "api.alsa.pcm.sink"}}},
+      {"id": 41, "type": "PipeWire:Interface:Node", "info": {"state": "suspended",
+        "props": {"media.class": "Audio/Sink", "node.name": "bluez_output.AA_BB.1",
+                  "node.description": "Headset", "device.api": "bluez5"}}},
+      {"id": 42, "type": "PipeWire:Interface:Node", "info": {"state": "idle",
+        "props": {"media.class": "Audio/Sink", "node.name": "betty",
+                  "node.description": "", "factory.name": "support.null-audio-sink",
+                  "device.api": "alsa"}}},
+      {"id": 43, "type": "PipeWire:Interface:Node", "info": {"state": "idle",
+        "props": {"media.class": "Audio/Sink", "node.name": "mic-feed",
+                  "node.description": "Mic feed", "node.virtual": "true",
+                  "device.api": "alsa", "device.id": 7}}},
+      {"id": 44, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+        "props": {"media.class": "Audio/Source", "node.name": "alsa_input.pci",
+                  "device.api": "alsa"}}},
+      {"id": 45, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+        "props": {"media.class": "Stream/Output/Audio", "node.name": "zoom",
+                  "application.process.binary": "zoom"}}},
+      {"id": 46, "type": "PipeWire:Interface:Node", "info": {"state": "idle",
+        "props": {"media.class": "Audio/Sink", "node.description": "No name"}}},
+      {"id": 47, "type": "PipeWire:Interface:Link", "info": {"props": {}}}
+    ]"#;
+
+    fn sink(id: &str, name: &str, is_virtual: bool) -> Sink {
+        Sink {
+            id: id.into(),
+            name: name.into(),
+            is_virtual,
+        }
+    }
+
+    #[test]
+    fn outputs_are_the_named_sinks_with_a_virtual_hint() {
+        let expected = [
+            sink(
+                "alsa_output.pci-0000_00_1f.3",
+                "Built-in Audio Analog Stereo",
+                false,
+            ),
+            sink("bluez_output.AA_BB.1", "Headset", false),
+            sink("betty", "betty", true),
+            sink("mic-feed", "Mic feed", true),
+        ];
+        assert_eq!(parse_sinks(SINKS), expected);
+        assert!(parse_sinks("").is_empty());
+        assert!(parse_sinks("{}").is_empty());
+        // A sink with no device behind it (a loopback or combine sink) is virtual too.
+        let loopback = r#"[{"id": 1, "type": "PipeWire:Interface:Node", "info": {"props":
+          {"media.class": "Audio/Sink", "node.name": "loop", "node.description": "Loop"}}}]"#;
+        assert_eq!(parse_sinks(loopback), [sink("loop", "Loop", true)]);
+    }
+
+    #[test]
+    fn outputs_print_the_shared_json_shape() {
+        let json = outputs_json(&[sink("betty", "Betty", true)]).to_string();
+        assert_eq!(json, r#"[{"id":"betty","name":"Betty","virtual":true}]"#);
+        assert_eq!(outputs_json(&[]).to_string(), "[]");
     }
 
     fn calls(entries: &[(&str, &str)]) -> BTreeMap<String, String> {

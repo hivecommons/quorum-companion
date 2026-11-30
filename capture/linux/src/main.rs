@@ -12,6 +12,14 @@
 //!                                  and the default source as the microphone, as 16 kHz mono
 //!                                  s16le PCM. Frames on stdout: 1 byte channel (0 = call,
 //!                                  1 = mic), 4 bytes little-endian length, then the PCM bytes.
+//!   quorum-capture outputs         One JSON array of the audio output devices (PipeWire
+//!                                  `Audio/Sink` nodes): `[{"id", "name", "virtual"}]`, `id`
+//!                                  being the `node.name`.
+//!   quorum-capture play <device>   Reads one WAV (PCM, 16-bit, mono, 24 kHz) from stdin until
+//!                                  EOF and plays it into that sink only (`pw-play`, falling
+//!                                  back to `paplay` on pipewire-pulse), never on the default
+//!                                  output. Exits 0 once played, non-zero with a one-line
+//!                                  reason on stderr otherwise.
 //!
 //! The app id (`bundle_id` in the JSON) is a short executable name, e.g. `zoom` or `chrome`.
 //! The helper exits when its stdin closes, so it never outlives the app; it stops its recorders
@@ -35,7 +43,7 @@ fn shutdown(code: i32) -> ! {
     std::process::exit(code)
 }
 
-const USAGE: &str = "usage: quorum-capture detect | list | capture <app>";
+const USAGE: &str = "usage: quorum-capture detect | list | capture <app> | outputs | play <device>";
 
 #[cfg(target_os = "linux")]
 fn main() {
@@ -51,6 +59,9 @@ fn main() {
             quorum_capture_common::stdio::exit_when_stdin_closes();
             pipewire::run_capture(app)
         }
+        (Some("outputs"), _) => pipewire::run_outputs(),
+        // stdin carries the WAV here, so its end is no reason to exit.
+        (Some("play"), Some(device)) => pipewire::run_play(device),
         _ => {
             log(USAGE);
             std::process::exit(64);

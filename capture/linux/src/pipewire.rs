@@ -1,5 +1,6 @@
 //! The Linux side of the helper: reads the PipeWire graph with `pw-dump`, records with
 //! `pw-record` (or `parec` through pipewire-pulse when `pw-record` cannot), and writes frames.
+//! `play` hands one WAV to `pw-play` (or `paplay`) aimed at a single sink.
 //!
 //! The helper drives the stock PipeWire and PulseAudio command line tools instead of linking
 //! libpipewire: the tools are on every PipeWire desktop, they keep the helper a plain Rust
@@ -9,7 +10,7 @@
 //! `node.dont-fallback` keeps the session manager from linking the recorder to the default
 //! microphone if that stream goes away.
 
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -73,23 +74,28 @@ fn recorder_exited(pid: u32) -> bool {
     }
 }
 
-/// The meeting app streams in the graph now; none when `pw-dump` is missing or fails.
-fn stream_nodes() -> Vec<StreamNode> {
+/// The `pw-dump` JSON of the graph now; none when `pw-dump` is missing or fails.
+fn pw_dump() -> Option<String> {
     let out = Command::new("pw-dump")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
     match out {
-        Ok(out) if out.status.success() => {
-            graph::parse_pw_dump(&String::from_utf8_lossy(&out.stdout))
-        }
+        Ok(out) if out.status.success() => Some(String::from_utf8_lossy(&out.stdout).into_owned()),
         _ => {
             if !PW_DUMP_WARNED.swap(true, Ordering::Relaxed) {
                 log("pw-dump failed: is PipeWire running and pipewire-bin installed?");
             }
-            Vec::new()
+            None
         }
     }
+}
+
+/// The meeting app streams in the graph now; none when `pw-dump` is missing or fails.
+fn stream_nodes() -> Vec<StreamNode> {
+    pw_dump()
+        .map(|json| graph::parse_pw_dump(&json))
+        .unwrap_or_default()
 }
 
 /// Names and executable paths of the running processes (from `/proc`).
@@ -222,14 +228,10 @@ fn sink_input_index(serial: u64, app_id: &str) -> u64 {
     graph::sink_input_index(&json, serial, app_id).unwrap_or(serial)
 }
 
-/// Starts a recorder and a thread that turns its output into frames on `channel`.
-fn start_recorder(mut command: Command, channel: u8, channels: u16) -> Option<Recorder> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-    // SAFETY: prctl is async-signal-safe; the closure allocates nothing. The recorder gets
-    // SIGTERM if the helper dies without stopping it, so it never records on alone.
+/// Makes the child get SIGTERM if the helper dies without stopping it, so a recorder never
+/// records on alone and a player never plays on alone.
+fn die_with_helper(command: &mut Command) {
+    // SAFETY: prctl is async-signal-safe; the closure allocates nothing.
     unsafe {
         command.pre_exec(|| {
             let sigterm = libc::SIGTERM as libc::c_ulong;
@@ -239,6 +241,15 @@ fn start_recorder(mut command: Command, channel: u8, channels: u16) -> Option<Re
             Ok(())
         });
     }
+}
+
+/// Starts a recorder and a thread that turns its output into frames on `channel`.
+fn start_recorder(mut command: Command, channel: u8, channels: u16) -> Option<Recorder> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    die_with_helper(&mut command);
     let program = command.get_program().to_string_lossy().into_owned();
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -409,6 +420,121 @@ pub fn run_capture(id: &str) -> ! {
     run_call(app.id)
 }
 
+pub fn run_outputs() -> ! {
+    let sinks = pw_dump()
+        .map(|json| graph::parse_sinks(&json))
+        .unwrap_or_default();
+    emit_json(&graph::outputs_json(&sinks));
+    shutdown(0)
+}
+
+/// `pw-play` reading one WAV from stdin and playing it into the sink `device` (its
+/// `node.name`) only.
+fn pw_play(device: &str) -> Command {
+    let props = json!({
+        "node.name": "quorum-capture-play",
+        "node.description": "Quorum Companion speech",
+        "application.name": "Quorum Companion",
+        // Never play Betty on the speakers instead of into the call: if the sink is gone the
+        // session manager must not link the player to the default output.
+        "node.dont-fallback": true,
+        "node.dont-reconnect": true,
+        "node.dont-move": true,
+    });
+    let mut command = Command::new("pw-play");
+    command
+        .arg("--target")
+        .arg(device)
+        .arg("-P")
+        .arg(props.to_string())
+        .arg("-");
+    command
+}
+
+/// `paplay` through pipewire-pulse, reading one WAV from stdin (it takes no file argument)
+/// and playing it into the sink `device` only.
+fn paplay(device: &str) -> Command {
+    let mut command = Command::new("paplay");
+    command
+        .arg(format!("--device={device}"))
+        .arg("--client-name=Quorum Companion")
+        .arg("--property=node.dont-fallback=true");
+    command
+}
+
+/// Runs a player, writes the whole WAV to its stdin, closes it and waits until the player
+/// rendered the last sample and exited. The error is a short reason.
+fn play_with(mut command: Command, wav: &[u8]) -> Result<(), String> {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    die_with_helper(&mut command);
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("cannot start {program}: {e}"))?;
+    // Dropping stdin after the write is the end of file the player waits for.
+    let written = match child.stdin.take() {
+        Some(mut stdin) => stdin.write_all(wav),
+        None => Err(io::Error::other("no stdin")),
+    };
+    let status = child
+        .wait()
+        .map_err(|e| format!("{program} did not finish: {e}"))?;
+    if !status.success() {
+        return Err(format!("{program} failed ({status})"));
+    }
+    if let Err(e) = written {
+        return Err(format!("cannot hand the WAV to {program}: {e}"));
+    }
+    Ok(())
+}
+
+/// Exits with `code` after one line on stderr saying why.
+fn fail(code: i32, reason: &str) -> ! {
+    log(reason);
+    shutdown(code)
+}
+
+/// Plays the WAV on stdin into the sink `device` (a `node.name` from `outputs`), never on any
+/// other output. Exits 0 once it was played, 2 when the device is not in the graph, 65 when
+/// the WAV is unreadable, 69 when the graph cannot be read, 1 when playback failed.
+pub fn run_play(device: &str) -> ! {
+    let mut wav = Vec::new();
+    if let Err(e) = io::stdin().lock().read_to_end(&mut wav) {
+        fail(65, &format!("cannot read the WAV from stdin: {e}"));
+    }
+    if let Err(reason) = pcm::check_wav(&wav) {
+        fail(65, &format!("unreadable WAV: {reason}"));
+    }
+    // Check the sink first: a player aimed at a missing node could otherwise wait forever, or
+    // with an old session manager end up on the default output.
+    let Some(dump) = pw_dump() else {
+        let reason = format!("cannot read the PipeWire graph to find {device}");
+        fail(69, &reason)
+    };
+    if !graph::parse_sinks(&dump).iter().any(|s| s.id == device) {
+        fail(2, &format!("no output device {device}"));
+    }
+    // If pw-play cannot play (for example an older one that cannot read stdin), pipewire-pulse
+    // may still; both are aimed at the same sink only.
+    let played = match play_with(pw_play(device), &wav) {
+        Ok(()) => Ok(()),
+        Err(first) => match play_with(paplay(device), &wav) {
+            Ok(()) => {
+                log(&format!("{first}; played with paplay (pipewire-pulse)"));
+                Ok(())
+            }
+            Err(second) => Err(format!("{first}; {second}")),
+        },
+    };
+    match played {
+        Ok(()) => shutdown(0),
+        Err(reason) => fail(1, &format!("playback on {device} failed: {reason}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,6 +589,37 @@ mod tests {
         assert!(pair("--rate", &CAPTURE_RATE.to_string()));
         assert!(pair("--channels", "1"));
         assert!(pair("--format", "s16"));
+    }
+
+    #[test]
+    fn player_targets_the_chosen_sink_and_never_falls_back() {
+        let command = pw_play("betty");
+        assert_eq!(command.get_program(), "pw-play");
+        let args = args(&command);
+        let at = args.iter().position(|a| a == "--target").unwrap();
+        assert_eq!(args[at + 1], "betty");
+        // The WAV comes from stdin.
+        assert_eq!(args.last().map(String::as_str), Some("-"));
+        let props = props(&command);
+        // Without these the session manager could play Betty on the speakers when the sink
+        // goes away, instead of failing.
+        assert_eq!(props["node.dont-fallback"], true);
+        assert_eq!(props["node.dont-reconnect"], true);
+        assert_eq!(props["node.dont-move"], true);
+        assert_eq!(props["node.name"], "quorum-capture-play");
+    }
+
+    #[test]
+    fn paplay_plays_stdin_into_the_chosen_sink_only() {
+        let command = paplay("betty");
+        assert_eq!(command.get_program(), "paplay");
+        let args = args(&command);
+        assert_eq!(args.first().map(String::as_str), Some("--device=betty"));
+        let no_fallback = "--property=node.dont-fallback=true".to_string();
+        assert!(args.contains(&no_fallback));
+        assert!(!args.iter().any(|a| a.contains("DEFAULT")));
+        // No file argument: paplay reads the WAV from stdin.
+        assert!(args.iter().all(|a| a.starts_with("--")));
     }
 
     #[test]
