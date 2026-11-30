@@ -478,13 +478,18 @@ mod tests {
         let (base, server) = serve(vec![(200, ok), (200, ok), (200, ok)]);
         let hive = Hive::new(&base, "tok").unwrap();
         hive.speech("m1", 1, true, None).unwrap();
-        hive.speech("m1", 2, false, Some("no such device: bh&x")).unwrap();
+        hive.speech("m1", 2, false, Some("no such device: bh&x"))
+            .unwrap();
         hive.speech("m1", 3, true, Some("ignored")).unwrap();
         let seen = server.join().unwrap();
         let path = "post /api/companion/meetings/m1/speech?";
         let failed = "id=2&status=failed&reason=no+such+device%3a+bh%26x ";
         assert!(seen[0].starts_with(&format!("{path}id=1&status=played ")));
-        assert!(seen[1].starts_with(&format!("{path}{failed}")), "{}", seen[1]);
+        assert!(
+            seen[1].starts_with(&format!("{path}{failed}")),
+            "{}",
+            seen[1]
+        );
         assert!(seen[2].starts_with(&format!("{path}id=3&status=played ")));
         assert!(seen[0].contains("x-hive-companion-token: tok\r\n"));
     }

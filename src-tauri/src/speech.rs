@@ -212,8 +212,14 @@ mod tests {
 
     #[test]
     fn reasons_are_one_line_and_at_most_200_characters() {
-        assert_eq!(clip_reason("  no such device: bh \nmore"), "no such device: bh");
-        assert_eq!(clip_reason(&"é".repeat(300)).chars().count(), MAX_REASON_CHARS);
+        assert_eq!(
+            clip_reason("  no such device: bh \nmore"),
+            "no such device: bh"
+        );
+        assert_eq!(
+            clip_reason(&"é".repeat(300)).chars().count(),
+            MAX_REASON_CHARS
+        );
     }
 
     #[cfg(unix)]
