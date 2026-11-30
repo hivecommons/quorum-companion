@@ -50,6 +50,11 @@ const SEND_QUEUE: usize = 240;
 const SEND_RETRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(750);
 const REPLIES_POLL: Duration = Duration::from_secs(2);
+/// The prefix the capture helpers put on their stderr log lines; other stderr lines (such as the
+/// `capturing` JSON event) are not meant for the person.
+const HELPER_LOG_PREFIX: &str = "quorum-capture: ";
+/// How long the reader waits for the helper's last log line once its stdout has closed.
+const LAST_LOG_WAIT: Duration = Duration::from_secs(1);
 
 struct Session {
     meeting_id: String,
@@ -131,12 +136,12 @@ fn helper_command() -> Result<Command, String> {
     Ok(command)
 }
 
-fn spawn_helper(args: &[&str]) -> Result<Child, String> {
+fn spawn_helper(args: &[&str], stderr: Stdio) -> Result<Child, String> {
     helper_command()?
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(stderr)
         .spawn()
         .map_err(|e| format!("cannot start the capture helper: {e}"))
 }
@@ -306,7 +311,7 @@ fn start_blocking(
             speech_allowed,
         })
         .map_err(|e| e.to_string())?;
-    let mut helper = match spawn_helper(&["capture", &bundle_id]) {
+    let mut helper = match spawn_helper(&["capture", &bundle_id], Stdio::piped()) {
         Ok(h) => h,
         Err(e) => {
             let _ = hive.end(&meeting.id);
@@ -315,10 +320,14 @@ fn start_blocking(
     };
     let stdout = helper.stdout.take().ok_or("capture helper has no stdout")?;
     let stdin = helper.stdin.take();
+    let last_log = helper
+        .stderr
+        .take()
+        .map(|e| spawn_helper_log(app.clone(), e));
     let stop = Arc::new(AtomicBool::new(false));
 
     let (tx, rx) = mpsc::sync_channel::<(Channel, Vec<u8>)>(SEND_QUEUE);
-    spawn_reader(app.clone(), stdout, tx, stop.clone());
+    spawn_reader(app.clone(), stdout, last_log, tx, stop.clone());
     spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
     let speaker = spawn_speaker(
         app.clone(),
@@ -348,11 +357,46 @@ fn start_blocking(
     Ok(view)
 }
 
+/// The person-facing text of one helper stderr line, or `None` for a line that is not a log line.
+fn helper_log_line(line: &str) -> Option<&str> {
+    let text = line.trim_end().strip_prefix(HELPER_LOG_PREFIX)?.trim();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Why the capture stopped: the generic hint, plus the helper's own last log line when it gave
+/// one (for example a refused permission or a meeting app that quit).
+fn capture_stopped(last_log: Option<&str>) -> String {
+    match last_log {
+        Some(reason) => format!("{CAPTURE_STOPPED}: {reason}"),
+        None => CAPTURE_STOPPED.to_string(),
+    }
+}
+
+/// Shows the capture helper's log lines in the window as warnings. A packaged app has no
+/// terminal, so without this they would be lost. The last one is sent once stderr closes.
+fn spawn_helper_log(app: AppHandle, stderr: std::process::ChildStderr) -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut last = None;
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if let Some(text) = helper_log_line(&line) {
+                let _ = app.emit("capture-warning", text);
+                last = Some(text.to_string());
+            }
+        }
+        if let Some(text) = last {
+            let _ = tx.send(text);
+        }
+    });
+    rx
+}
+
 /// Reads helper frames into per-channel chunks for the sender; at the end of the stream (the
 /// helper stopped) the remaining audio is flushed.
 fn spawn_reader(
     app: AppHandle,
     stdout: std::process::ChildStdout,
+    last_log: Option<Receiver<String>>,
     tx: SyncSender<(Channel, Vec<u8>)>,
     stop: Arc<AtomicBool>,
 ) {
@@ -384,7 +428,8 @@ fn spawn_reader(
             }
         }
         if !stop.load(Ordering::SeqCst) {
-            let _ = app.emit("capture-error", CAPTURE_STOPPED);
+            let reason = last_log.and_then(|rx| rx.recv_timeout(LAST_LOG_WAIT).ok());
+            let _ = app.emit("capture-error", capture_stopped(reason.as_deref()));
         }
     });
 }
@@ -565,7 +610,7 @@ fn should_emit(kind: &str, offer_on_call: bool) -> bool {
 
 /// Runs the helper's `detect` mode and brings the window forward when a call starts.
 fn start_detector(app: &AppHandle) {
-    let mut child = match spawn_helper(&["detect"]) {
+    let mut child = match spawn_helper(&["detect"], Stdio::inherit()) {
         Ok(c) => c,
         Err(e) => {
             let _ = app.emit("capture-error", e);
@@ -643,7 +688,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{reserve_start, should_emit};
+    use super::{capture_stopped, helper_log_line, reserve_start, should_emit, CAPTURE_STOPPED};
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 
@@ -667,5 +712,30 @@ mod tests {
         assert!(should_emit("call_ended", false));
         assert!(should_emit("call_ended", true));
         assert!(should_emit("error", false));
+    }
+
+    #[test]
+    fn only_helper_log_lines_reach_the_window() {
+        assert_eq!(
+            helper_log_line(
+                "quorum-capture: microphone access denied: capturing the call audio only\r\n"
+            ),
+            Some("microphone access denied: capturing the call audio only")
+        );
+        assert_eq!(
+            helper_log_line(r#"{"event":"capturing","bundle_id":"us.zoom.xos"}"#),
+            None
+        );
+        assert_eq!(helper_log_line("quorum-capture:   "), None);
+        assert_eq!(helper_log_line("thread panicked"), None);
+    }
+
+    #[test]
+    fn a_stopped_capture_names_the_helpers_last_reason() {
+        assert_eq!(capture_stopped(None), CAPTURE_STOPPED);
+        assert_eq!(
+            capture_stopped(Some("call audio stopped: device removed")),
+            format!("{CAPTURE_STOPPED}: call audio stopped: device removed")
+        );
     }
 }
