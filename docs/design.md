@@ -1,4 +1,4 @@
-# Quorum Companion design (v1, macOS and Windows)
+# Quorum Companion design (v1, macOS, Windows and Linux)
 
 Recommendation and comparison: [hivecommons/hive#18596](https://github.com/hivecommons/hive/issues/18596). Reference product pattern: Plaud Desktop (detects a call, offers to capture it on the host's machine, no bot).
 
@@ -14,10 +14,13 @@ Recommendation and comparison: [hivecommons/hive#18596](https://github.com/hivec
 ```
 capture/macos/main.swift     quorum-capture helper (Swift): detect | list | capture <bundle-id>
 capture/windows/             quorum-capture.exe helper (Rust, WASAPI): detect | list | capture <exe>
+capture/linux/               quorum-capture helper (Rust, PipeWire command line tools): detect | list | capture <app>
+capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers
 src-tauri/src/main.rs        Tauri app: detection, consent prompt, session, threads
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
+src-tauri/src/tone.rs        Betty's listening chime, played locally
 ui/                          the window (plain HTML/JS, no remote content)
 ```
 
@@ -27,7 +30,7 @@ One codebase (Tauri) with per-OS capture helpers that speak the same stdout prot
 |---|---|---|---|---|
 | macOS 14.2+ | ScreenCaptureKit, filter = the meeting app | AVAudioEngine input | Core Audio process objects: `kAudioProcessPropertyIsRunningInput` for the app's bundle id | v1 |
 | Windows 10 2004+ | WASAPI process loopback (`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`, include the process tree) | WASAPI capture, default communications microphone | active audio sessions on the capture endpoints, mapped to the app through the parent process chain | v1 prototype |
-| Linux | PipeWire: capture the app's output node | PipeWire source | PipeWire node metadata (`application.process.binary`) | after |
+| Linux | PipeWire: capture the app's output node | PipeWire source | PipeWire node metadata (`application.process.binary`) | prototype |
 
 ### Frame protocol (helper stdout)
 
@@ -95,9 +98,9 @@ Mitigation:
 
 ## Distribution
 
-- GitHub Release per tag `vX.Y.Z`: `QuorumCompanion-X.Y.Z-macos-arm64.dmg`, `.zip`, `QuorumCompanion-X.Y.Z-windows-x64.msi`, `.zip` (portable: the app and `quorum-capture.exe`) and `SHA256SUMS`. Windows builds are unsigned.
+- GitHub Release per tag `vX.Y.Z`: `QuorumCompanion-X.Y.Z-macos-arm64.dmg`, `.zip`, `QuorumCompanion-X.Y.Z-windows-x64.msi`, `.zip` (portable: the app and `quorum-capture.exe`), `QuorumCompanion-X.Y.Z-linux-x64.deb`, `QuorumCompanion-X.Y.Z-linux-x64.AppImage` and `SHA256SUMS`. Windows and Linux builds are unsigned.
 - Homebrew cask `quorum-companion` in `hivecommons/homebrew-hive`, pointing at the release zip with its sha256, `depends_on macos: ">= :sonoma"`, with caveats describing Open Anyway and the two permissions.
 
 ## Not in v1
 
-Spoken replies (virtual microphone), Linux capture, Windows on Arm, Intel Macs, automatic echo suppression, auto-start at login, a menu-bar-only mode.
+Spoken replies (virtual microphone), Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression, auto-start at login, a menu-bar-only mode.
