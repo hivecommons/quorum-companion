@@ -258,7 +258,10 @@ mod tests {
         let go = AtomicBool::new(false);
         assert_eq!(play(sh("[ $(wc -c) -eq 4 ]"), b"RIFF", 0, &go), Ok(()));
         let refused = sh("cat >/dev/null; echo 'no such device: bh' >&2; exit 3");
-        assert_eq!(play(refused, b"RIFF", 0, &go), Err("no such device: bh".into()));
+        assert_eq!(
+            play(refused, b"RIFF", 0, &go),
+            Err("no such device: bh".into())
+        );
         let silent = play(sh("cat >/dev/null; exit 2"), b"RIFF", 0, &go).unwrap_err();
         assert!(silent.contains("exited"), "{silent}");
     }
