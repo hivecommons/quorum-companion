@@ -55,6 +55,10 @@ pub struct StartRequest<'a> {
     pub host_name: &'a str,
     pub consent_version: &'a str,
     pub consent_attested: bool,
+    /// The person ticked "Let Betty speak in this call" and chose an output device; left out
+    /// otherwise, so a hive that predates spoken replies sees the request it always did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speech_allowed: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -82,6 +86,22 @@ pub struct Replies {
     /// Play Betty's listening chime now (true once per chime; an older hive leaves it out).
     #[serde(default)]
     pub tone: bool,
+    /// A spoken reply to play into the call (once; absent when no clip waits or on an older hive).
+    #[serde(default)]
+    pub speech: Option<Speech>,
+}
+
+/// A spoken reply (quorum docs/contract.md, "Companion audio"): `audio` is a base64 WAV file
+/// (RIFF, PCM, 24 kHz, mono, 16-bit) and `duration_ms` its length.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Speech {
+    pub id: u64,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub audio: String,
+    #[serde(default)]
+    pub duration_ms: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -200,6 +220,26 @@ impl Hive {
         Self::json(Self::send(self.request(Method::GET, &path))?)
     }
 
+    /// Reports a spoken reply as played, or failed with a reason, so the hive settles its `say`
+    /// (and falls back to chat for anything not played).
+    pub fn speech(
+        &self,
+        id: &str,
+        clip: u64,
+        played: bool,
+        reason: Option<&str>,
+    ) -> Result<(), HiveError> {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        query.append_pair("id", &clip.to_string());
+        query.append_pair("status", if played { "played" } else { "failed" });
+        if let Some(r) = reason.filter(|r| !played && !r.is_empty()) {
+            query.append_pair("reason", r);
+        }
+        let path = format!("/api/companion/meetings/{id}/speech?{}", query.finish());
+        Self::send(self.request(Method::POST, &path))?;
+        Ok(())
+    }
+
     pub fn end(&self, id: &str) -> Result<(), HiveError> {
         Self::send(self.request(Method::POST, &format!("/api/companion/meetings/{id}/end")))?;
         Ok(())
@@ -277,6 +317,25 @@ mod tests {
             serde_json::from_str(r#"{"next_seq":3,"state":"live","tone":true}"#).unwrap();
         assert!(chime.tone);
     }
+    #[test]
+    fn replies_decode_a_spoken_reply() {
+        let r: Replies = serde_json::from_str(
+            r#"{"next_seq":1,"state":"live","speech":{"id":1,"text":"An AI is speaking.","audio":"UklGRg==","duration_ms":900}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            r.speech,
+            Some(Speech {
+                id: 1,
+                text: "An AI is speaking.".into(),
+                audio: "UklGRg==".into(),
+                duration_ms: 900
+            })
+        );
+        let none: Replies = serde_json::from_str(r#"{"next_seq":0,"state":"live"}"#).unwrap();
+        assert_eq!(none.speech, None);
+    }
+
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread::JoinHandle;
@@ -387,6 +446,47 @@ mod tests {
             "{}",
             seen[0]
         );
+    }
+
+    fn start_request(speech_allowed: Option<bool>) -> StartRequest<'static> {
+        StartRequest {
+            title: "t",
+            app: "zoom",
+            host_name: "",
+            consent_version: "v1",
+            consent_attested: true,
+            speech_allowed,
+        }
+    }
+
+    #[test]
+    fn a_start_sends_speech_allowed_only_when_set() {
+        let meeting = r#"{"id":"m1","state":"live"}"#;
+        let (base, server) = serve(vec![(200, meeting), (200, meeting)]);
+        let hive = Hive::new(&base, "tok").unwrap();
+        hive.start(&start_request(None)).unwrap();
+        hive.start(&start_request(Some(true))).unwrap();
+        let seen = server.join().unwrap();
+        assert!(seen[0].starts_with("post /api/companion/meetings "));
+        assert!(!seen[0].contains("speech_allowed"), "{}", seen[0]);
+        assert!(seen[1].contains(r#""speech_allowed":true"#), "{}", seen[1]);
+    }
+
+    #[test]
+    fn speech_reports_carry_the_clip_status_and_an_encoded_reason() {
+        let ok = r#"{"id":1,"accepted":true}"#;
+        let (base, server) = serve(vec![(200, ok), (200, ok), (200, ok)]);
+        let hive = Hive::new(&base, "tok").unwrap();
+        hive.speech("m1", 1, true, None).unwrap();
+        hive.speech("m1", 2, false, Some("no such device: bh&x")).unwrap();
+        hive.speech("m1", 3, true, Some("ignored")).unwrap();
+        let seen = server.join().unwrap();
+        let path = "post /api/companion/meetings/m1/speech?";
+        let failed = "id=2&status=failed&reason=no+such+device%3a+bh%26x ";
+        assert!(seen[0].starts_with(&format!("{path}id=1&status=played ")));
+        assert!(seen[1].starts_with(&format!("{path}{failed}")), "{}", seen[1]);
+        assert!(seen[2].starts_with(&format!("{path}id=3&status=played ")));
+        assert!(seen[0].contains("x-hive-companion-token: tok\r\n"));
     }
 
     #[test]

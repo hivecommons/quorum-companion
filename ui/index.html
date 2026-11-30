@@ -20,6 +20,13 @@
     <label>Your name in transcripts <input id="host-name" type="text" placeholder="defaults to your hive user"></label>
     <label class="check"><input id="offer" type="checkbox" checked> Offer to listen when a call starts</label>
     <label class="check"><input id="chime" type="checkbox" checked> Play Betty's listening chime when she is about to answer</label>
+    <h2>Betty's voice</h2>
+    <div class="row">
+      <label for="speech-device">Speak through</label>
+      <select id="speech-device"><option value="">Nobody (Betty only writes)</option></select>
+      <button id="refresh-outputs" class="secondary" type="button">Refresh</button>
+    </div>
+    <p class="hint">Betty can speak in a call only through a virtual microphone you install yourself and then pick as the microphone in your meeting app. The companion never installs an audio driver. macOS: BlackHole (<code>https://github.com/ExistentialAudio/BlackHole</code>). Windows: VB-CABLE (<code>https://vb-audio.com/Cable/</code>). Linux: a PipeWire virtual sink, for example <code>pactl load-module module-null-sink sink_name=betty</code>. You still decide in every call whether she may speak.</p>
     <div class="row"><button id="save-settings" type="button">Save</button><span id="settings-status" class="hint"></span></div>
   </section>
 
@@ -38,6 +45,8 @@
     <p id="consent-text" class="consent"></p>
     <label>Title <input id="title" type="text" placeholder="optional"></label>
     <label class="check"><input id="attest" type="checkbox"> I told everyone in this call that Betty is listening, and they agreed.</label>
+    <label class="check"><input id="speak" type="checkbox"> Let Betty speak in this call (through the virtual microphone below)</label>
+    <p id="speak-device" class="hint"></p>
     <div class="row">
       <button id="copy-notice" class="secondary" type="button">Copy notice for the meeting chat</button>
     </div>

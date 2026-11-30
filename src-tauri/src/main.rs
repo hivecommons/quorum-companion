@@ -5,14 +5,18 @@
 //! confirms the participants were told does the companion start a companion meeting on the hive
 //! and run the helper's `capture` mode, streaming the app's audio and the microphone as one-second
 //! PCM chunks. Betty's replies are polled into the window, and when a poll says `tone` the window
-//! plays her listening chime (tone.rs) on this computer. Stopping (or the hive ending the
-//! meeting, e.g. "betty leave") stops the helper. Nothing is captured without that confirmation.
+//! plays her listening chime (tone.rs) on this computer. When the person ticked "Let Betty speak"
+//! for this meeting and chose an output device, her spoken replies are played into that device
+//! (speech.rs) and reported back; anything not played falls back to chat. Stopping (or the hive
+//! ending the meeting, e.g. "betty leave") stops the helper. Nothing is captured without that
+//! confirmation.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
 mod hive;
 mod settings;
+mod speech;
 mod tone;
 
 use std::collections::HashMap;
@@ -29,7 +33,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use audio::{Channel, Chunker};
-use hive::{Hive, HiveError, StartRequest};
+use hive::{Hive, HiveError, Speech, StartRequest};
 
 const HELPER: &str = "quorum-capture";
 /// What to check when the helper stops on its own.
@@ -88,6 +92,7 @@ struct SettingsView {
     host_name: String,
     offer_on_call: bool,
     listening_chime: bool,
+    speech_device: String,
     has_token: bool,
 }
 
@@ -154,6 +159,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         host_name: s.host_name,
         offer_on_call: s.offer_on_call,
         listening_chime: s.listening_chime,
+        speech_device: s.speech_device,
         has_token,
     })
 }
@@ -165,6 +171,7 @@ fn save_settings(
     host_name: String,
     offer_on_call: bool,
     listening_chime: bool,
+    speech_device: String,
     token: Option<String>,
 ) -> Result<SettingsView, String> {
     let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
@@ -176,6 +183,7 @@ fn save_settings(
             host_name: host_name.trim().to_string(),
             offer_on_call,
             listening_chime,
+            speech_device: speech_device.trim().to_string(),
         },
     )?;
     if let Some(t) = token {
@@ -212,6 +220,26 @@ async fn list_apps() -> Result<serde_json::Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The output devices spoken replies can be played into, virtual devices first. A helper without
+/// the `outputs` mode (or one that fails) lists none, so the picker simply stays empty.
+#[tauri::command]
+async fn list_outputs() -> Result<Vec<speech::Output>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let out = helper_command()?
+            .arg("outputs")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Ok(Vec::new());
+        }
+        Ok(speech::parse_outputs(&out.stdout))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn current_session(state: State<'_, AppState>) -> Option<SessionView> {
     state.session.lock().ok()?.as_ref().map(|s| SessionView {
@@ -221,7 +249,8 @@ fn current_session(state: State<'_, AppState>) -> Option<SessionView> {
 }
 
 /// Starts a companion meeting and the capture. `consent_attested` is the person's confirmation
-/// that the participants were told; the hive refuses a start without it.
+/// that the participants were told; the hive refuses a start without it. `speech` is this
+/// meeting's "Let Betty speak in this call" tick (never stored).
 #[tauri::command]
 async fn start_capture(
     app: AppHandle,
@@ -230,6 +259,7 @@ async fn start_capture(
     title: String,
     consent_version: String,
     consent_attested: bool,
+    speech: Option<bool>,
 ) -> Result<SessionView, String> {
     if !consent_attested {
         return Err("confirm that everyone in the call was told and agreed".into());
@@ -248,7 +278,8 @@ async fn start_capture(
     tauri::async_runtime::spawn_blocking(move || {
         // Held until the session is stored or the start fails.
         let _guard = guard;
-        start_blocking(handle, bundle_id, app_name, title, consent_version)
+        let speech = speech.unwrap_or(false);
+        start_blocking(handle, bundle_id, app_name, title, consent_version, speech)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -260,16 +291,19 @@ fn start_blocking(
     app_name: String,
     title: String,
     consent_version: String,
+    speech_tick: bool,
 ) -> Result<SessionView, String> {
     let hive = Arc::new(client(&app)?);
-    let host = settings::load(&config_dir(&app)?).host_name;
+    let saved = settings::load(&config_dir(&app)?);
+    let speech_allowed = speech::allowed_field(speech_tick, &saved.speech_device);
     let meeting = hive
         .start(&StartRequest {
             title: &title,
             app: &app_name,
-            host_name: &host,
+            host_name: &saved.host_name,
             consent_version: &consent_version,
             consent_attested: true,
+            speech_allowed,
         })
         .map_err(|e| e.to_string())?;
     let mut helper = match spawn_helper(&["capture", &bundle_id]) {
@@ -286,7 +320,17 @@ fn start_blocking(
     let (tx, rx) = mpsc::sync_channel::<(Channel, Vec<u8>)>(SEND_QUEUE);
     spawn_reader(app.clone(), stdout, tx, stop.clone());
     spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
-    spawn_replies(app.clone(), hive, meeting.id.clone(), stop.clone());
+    let speaker = spawn_speaker(
+        app.clone(),
+        hive.clone(),
+        meeting.id.clone(),
+        SpeechPlan {
+            allowed: speech_allowed == Some(true),
+            device: saved.speech_device,
+        },
+        stop.clone(),
+    );
+    spawn_replies(app.clone(), hive, meeting.id.clone(), stop.clone(), speaker);
 
     let view = SessionView {
         meeting_id: meeting.id.clone(),
@@ -382,15 +426,77 @@ fn spawn_sender(
     });
 }
 
+/// Whether this meeting may speak, and into which device; fixed when the meeting starts.
+struct SpeechPlan {
+    allowed: bool,
+    device: String,
+}
+
+/// Plays one clip into the chosen device through the helper's `play` mode, or says why not.
+fn play_clip(plan: &SpeechPlan, clip: &Speech) -> Result<(), String> {
+    let wav = speech::gate(plan.allowed, &plan.device, &clip.audio)?;
+    let mut command = helper_command()?;
+    command.args(["play", &plan.device]);
+    speech::play(command, &wav, clip.duration_ms)
+}
+
+/// Plays spoken replies strictly one at a time in arrival order (the hive's spoken AI disclosure
+/// comes first, so it is always played first) and reports each one played or failed. A clip
+/// that may not be played (no tick, no device, unreadable audio, a failed playback, or the
+/// person already pressed Stop) is reported failed with the reason, so the hive falls back to
+/// chat. A played clip's text is shown in the window's reply list.
+fn spawn_speaker(
+    app: AppHandle,
+    api: Arc<Hive>,
+    meeting_id: String,
+    plan: SpeechPlan,
+    stop: Arc<AtomicBool>,
+) -> mpsc::Sender<Speech> {
+    let (tx, rx) = mpsc::channel::<Speech>();
+    thread::spawn(move || {
+        for clip in rx {
+            let outcome = if stop.load(Ordering::SeqCst) {
+                Err("stopped".to_string())
+            } else {
+                play_clip(&plan, &clip)
+            };
+            let reason = match &outcome {
+                Ok(()) => None,
+                Err(r) => Some(speech::clip_reason(r)),
+            };
+            if let Err(e) = api.speech(&meeting_id, clip.id, outcome.is_ok(), reason.as_deref()) {
+                let _ = app.emit("capture-warning", e.to_string());
+            }
+            match outcome {
+                Ok(()) => {
+                    let _ = app.emit("speech", clip.text);
+                }
+                // Not worth a warning when the person never opted in: the reply arrives as chat.
+                Err(r) if plan.allowed && r != "stopped" => {
+                    let _ = app.emit("capture-warning", format!("Betty could not speak: {r}"));
+                }
+                Err(_) => {}
+            }
+        }
+    });
+    tx
+}
+
 /// Polls Betty's lines into the window until the session stops or the hive ends the meeting,
-/// and asks the window to play the listening chime when a poll says `tone` (unless the person
-/// turned it off, or a chime is still playing).
-fn spawn_replies(app: AppHandle, hive: Arc<Hive>, meeting_id: String, stop: Arc<AtomicBool>) {
+/// asks the window to play the listening chime when a poll says `tone` (unless the person
+/// turned it off, or a chime is still playing), and queues each spoken reply for the speaker.
+fn spawn_replies(
+    app: AppHandle,
+    api: Arc<Hive>,
+    meeting_id: String,
+    stop: Arc<AtomicBool>,
+    speaker: mpsc::Sender<Speech>,
+) {
     thread::spawn(move || {
         let mut after = 0;
         let mut chime = tone::ToneGate::default();
         while !stop.load(Ordering::SeqCst) {
-            match hive.replies(&meeting_id, after) {
+            match api.replies(&meeting_id, after) {
                 Ok(r) => {
                     after = r.next_seq;
                     if r.tone {
@@ -403,6 +509,9 @@ fn spawn_replies(app: AppHandle, hive: Arc<Hive>, meeting_id: String, stop: Arc<
                     }
                     if !r.lines.is_empty() {
                         let _ = app.emit("replies", r.lines);
+                    }
+                    if let Some(clip) = r.speech {
+                        let _ = speaker.send(clip);
                     }
                     if r.state != "live" {
                         let _ = app.emit("meeting-ended", r.state);
@@ -507,6 +616,7 @@ fn main() {
             companion_info,
             listening_tone,
             list_apps,
+            list_outputs,
             current_session,
             start_capture,
             stop_capture

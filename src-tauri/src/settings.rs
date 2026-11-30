@@ -24,6 +24,10 @@ pub struct Settings {
     /// Play Betty's listening chime on this computer when she is about to answer.
     #[serde(default = "default_true")]
     pub listening_chime: bool,
+    /// The output device (the helper's `outputs` id) Betty's spoken replies are played into,
+    /// normally a virtual microphone; empty = none chosen, so she never speaks.
+    #[serde(default)]
+    pub speech_device: String,
 }
 
 fn default_true() -> bool {
@@ -91,12 +95,15 @@ mod tests {
             host_name: "Ana".into(),
             offer_on_call: false,
             listening_chime: false,
+            speech_device: "BlackHole2ch_UID".into(),
         };
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir), s);
         // Settings saved before the chime existed keep it on.
         fs::write(path(&dir), r#"{"hive_url":"https://h.example"}"#).unwrap();
         assert!(load(&dir).listening_chime);
+        // ...and no output device for spoken replies.
+        assert_eq!(load(&dir).speech_device, "");
         fs::write(path(&dir), "not json").unwrap();
         assert_eq!(load(&dir).hive_url, "");
         let _ = fs::remove_dir_all(&dir);

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Betty can speak in a call, opt-in per meeting. Choose a virtual microphone you installed yourself (BlackHole on macOS, VB-CABLE on Windows, a PipeWire virtual sink on Linux) under Settings, "Betty's voice", then tick "Let Betty speak in this call" in the consent prompt (off every time, never remembered). The meeting starts with `speech_allowed: true` only then; spoken replies (`speech` in the replies) are played into that device one at a time in order, and each is reported played or failed so the hive falls back to chat. Needs capture helpers with the `outputs` and `play` modes (#44, #45, #46) and a hive that sends spoken replies (hivecommons/hive#20615); until then the picker stays empty and nothing changes ([#43](https://github.com/hivecommons/quorum-companion/issues/43)).
 - With "Offer to listen when a call starts" off, a detected call no longer contacts the hive or shows the consent prompt. Manual start still works ([#30](https://github.com/hivecommons/quorum-companion/issues/30)).
 - The companion no longer follows redirects from the hive, so a 3xx cannot send the companion token to another host; it shows as a hive error instead ([#32](https://github.com/hivecommons/quorum-companion/issues/32)).
 - Starting to listen twice in quick succession (for example re-ticking "everyone was told" while a start is still in progress) is now refused instead of leaving one capture recording after Stop ([#35](https://github.com/hivecommons/quorum-companion/issues/35)).

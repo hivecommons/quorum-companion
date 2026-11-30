@@ -7,7 +7,7 @@ Recommendation and comparison: [hivecommons/hive#18596](https://github.com/hivec
 - Betty takes part in a call through the person's own meeting app. Nothing joins the meeting; no platform's bot detection is involved or bypassed.
 - Consent first: no capture before the person confirms the participants were told (the hive refuses a start without the current notice version and that confirmation, and records who confirmed, when, and which version). A red "Betty is listening" indicator stays on for the whole capture.
 - Audio leaves the machine only while a capture the person started runs, only to their own hive, over TLS (plain HTTP is accepted only for a hive on `localhost`).
-- v1: listen and answer in the companion window. Spoken replies through a virtual microphone are a later step (they need a virtual audio device and an explicit "Betty is speaking" attribution in the call).
+- Listen and answer in the companion window. Spoken replies are opt-in per meeting: only through a virtual microphone the person installed and chose, only when they ticked "Let Betty speak in this call" (never remembered), and after the hive's spoken AI disclosure (see the README, "Betty's voice").
 
 ## Parts
 
@@ -21,6 +21,7 @@ src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
 src-tauri/src/tone.rs        Betty's listening chime, played locally
+src-tauri/src/speech.rs      spoken replies: output list, play-or-report gate, helper `play`
 ui/                          the window (plain HTML/JS, no remote content)
 ```
 

@@ -18,6 +18,16 @@ Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows p
 
 What leaves your computer: only the audio of a capture you started, only to the hive URL you configured. The companion token is kept in the macOS keychain or in Windows Credential Manager (a generic credential under `dev.hivecommons.quorum-companion`). Settings (hive URL, your display name, the listening chime) are in `~/Library/Application Support/dev.hivecommons.quorum-companion/` on macOS and `%APPDATA%\dev.hivecommons.quorum-companion\` on Windows.
 
+## Betty's voice (virtual microphone)
+
+Betty can also speak in a call, but only when you allow it for that meeting and only through a virtual microphone you installed yourself. The companion never installs, bundles or configures an audio driver.
+
+1. Install a virtual audio device: on macOS [BlackHole](https://github.com/ExistentialAudio/BlackHole) (2ch is enough), on Windows [VB-CABLE](https://vb-audio.com/Cable/), on Linux a PipeWire virtual sink, for example `pactl load-module module-null-sink sink_name=betty sink_properties=device.description=Betty` (its monitor is the microphone side).
+2. In the companion's **Settings**, under **Betty's voice**, choose that device in **Speak through** (virtual devices are listed first; **Refresh** lists them again). The choice is stored as `speech_device` in the settings file. In your meeting app, pick the device's microphone side as your microphone (BlackHole 2ch, CABLE Output, or the sink's monitor).
+3. In the consent prompt, tick **Let Betty speak in this call**. It is off every time the prompt opens and is never remembered; without a chosen device it is disabled. Only then does the companion tell the hive that speech is allowed for this meeting (`speech_allowed: true`).
+
+The hive speaks a short disclosure that an AI assistant is speaking through your microphone before Betty's first spoken line, and the companion always plays clips strictly one at a time in the order they arrive, so the disclosure comes first. Each clip is played only into the chosen device (never on your speakers), its text appears in the window marked "(spoken)", and it is reported to the hive as played or failed. Anything not played (no tick, no device, the device is gone, playback failed, or you pressed **Stop**) is reported failed and Betty answers in the window instead. It needs capture helpers with the `outputs` and `play` modes and a hive that sends spoken replies; with older ones the device list stays empty and Betty only writes.
+
 ## Install (macOS)
 
 The app is **ad-hoc signed, not notarized** (the project has no Apple Developer ID), so macOS asks once before it opens it.

@@ -1,0 +1,236 @@
+//! Betty's spoken replies: clips the hive hands over in `speech` (quorum docs/contract.md,
+//! "Companion audio") are played by the capture helper's `play DEVICE_ID` mode into the output
+//! device the person chose (their virtual microphone), one at a time in arrival order, and each is
+//! reported back as played or failed so the hive falls back to chat for every clip not played.
+//!
+//! Speech is off by default and opt-in per meeting: the tick in the consent prompt is never
+//! stored, and a meeting is started with `speech_allowed: true` only when the tick is on and a
+//! device is chosen. The companion never installs an audio driver and never plays a clip on the
+//! default output.
+
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// Reason reported for a clip that arrives in a meeting started without the tick.
+pub const NOT_ALLOWED: &str = "speech_not_allowed";
+/// Reason reported for a clip that arrives with no output device chosen.
+pub const NO_DEVICE: &str = "no_output_device";
+/// Reason reported for a clip whose audio is not valid base64.
+pub const BAD_AUDIO: &str = "unreadable_audio";
+/// Reason reported when the helper does not finish in time.
+pub const TIMED_OUT: &str = "playback_timed_out";
+/// Quorum keeps a reason to its first 200 characters.
+pub const MAX_REASON_CHARS: usize = 200;
+/// How long past the clip's own length the helper may take before it is stopped.
+const PLAY_GRACE: Duration = Duration::from_secs(10);
+const PLAY_POLL: Duration = Duration::from_millis(50);
+
+/// One audio output device from the helper's `outputs` mode.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Output {
+    pub id: String,
+    pub name: String,
+    /// A best-effort hint (BlackHole, VB-CABLE, a PipeWire null sink); only sorts and labels.
+    #[serde(default, rename = "virtual")]
+    pub is_virtual: bool,
+}
+
+/// Parses the helper's `outputs` answer, virtual devices first. Anything that is not the
+/// documented JSON array (an older helper without the mode) is no devices, not an error.
+pub fn parse_outputs(stdout: &[u8]) -> Vec<Output> {
+    let mut outputs: Vec<Output> = serde_json::from_slice(stdout).unwrap_or_default();
+    outputs.retain(|o| !o.id.trim().is_empty());
+    outputs.sort_by(|a, b| {
+        b.is_virtual
+            .cmp(&a.is_virtual)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    outputs
+}
+
+/// The `speech_allowed` field of the meeting start: `Some(true)` only when the person ticked
+/// "Let Betty speak" and a device is chosen; otherwise left out so an older hive is unaffected.
+pub fn allowed_field(tick: bool, device: &str) -> Option<bool> {
+    (tick && !device.trim().is_empty()).then_some(true)
+}
+
+/// Decides whether a clip is played: the WAV bytes to play, or the reason to report it failed.
+pub fn gate(allowed: bool, device: &str, audio_base64: &str) -> Result<Vec<u8>, String> {
+    if !allowed {
+        return Err(NOT_ALLOWED.into());
+    }
+    if device.trim().is_empty() {
+        return Err(NO_DEVICE.into());
+    }
+    match decode_base64(audio_base64) {
+        Some(wav) if !wav.is_empty() => Ok(wav),
+        _ => Err(BAD_AUDIO.into()),
+    }
+}
+
+/// Cuts a reason to what quorum keeps, on a character boundary.
+pub fn clip_reason(reason: &str) -> String {
+    let one_line = reason.lines().next().unwrap_or_default().trim();
+    one_line.chars().take(MAX_REASON_CHARS).collect()
+}
+
+/// Standard base64 (RFC 4648, with or without padding; whitespace ignored).
+pub fn decode_base64(s: &str) -> Option<Vec<u8>> {
+    fn value(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some(u32::from(c - b'A')),
+            b'a'..=b'z' => Some(u32::from(c - b'a') + 26),
+            b'0'..=b'9' => Some(u32::from(c - b'0') + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    let body = clean
+        .strip_suffix(b"==")
+        .or_else(|| clean.strip_suffix(b"="))
+        .unwrap_or(&clean[..]);
+    if body.len() % 4 == 1 || (clean.len() != body.len() && clean.len() % 4 != 0) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(body.len() * 3 / 4);
+    for group in body.chunks(4) {
+        let mut acc = 0u32;
+        for (i, c) in group.iter().enumerate() {
+            acc |= value(*c)? << (18 - 6 * i);
+        }
+        let bytes = acc.to_be_bytes();
+        out.extend_from_slice(&bytes[1..group.len()]);
+    }
+    Some(out)
+}
+
+/// Runs the helper's `play` command (already given its arguments), feeds it the WAV on stdin and
+/// waits until it exits, at most the clip's length plus a grace period. A non-zero exit is the
+/// first line the helper wrote on stderr.
+pub fn play(mut command: Command, wav: &[u8], duration_ms: u64) -> Result<(), String> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| clip_reason(&format!("cannot start the capture helper: {e}")))?;
+    let stderr = child.stderr.take().map(|mut err| {
+        thread::spawn(move || {
+            let mut text = String::new();
+            let _ = err.read_to_string(&mut text);
+            text
+        })
+    });
+    if let Some(mut stdin) = child.stdin.take() {
+        // A helper that refuses the device may exit before reading; its stderr says why.
+        let _ = stdin.write_all(wav);
+    }
+    let deadline = Instant::now() + Duration::from_millis(duration_ms) + PLAY_GRACE;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(PLAY_POLL),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(TIMED_OUT.into());
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(clip_reason(&e.to_string()));
+            }
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let said = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
+    let reason = clip_reason(&said);
+    Err(if reason.is_empty() {
+        format!("the capture helper exited with {status}")
+    } else {
+        reason
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outputs_list_virtual_devices_first_and_tolerate_an_older_helper() {
+        let json = br#"[{"id":"spk","name":"MacBook Speakers","virtual":false},
+            {"id":"bh","name":"BlackHole 2ch","virtual":true},
+            {"id":"","name":"no id"},
+            {"id":"hd","name":"aHDMI"}]"#;
+        let got = parse_outputs(json);
+        let ids: Vec<&str> = got.iter().map(|o| o.id.as_str()).collect();
+        assert_eq!(ids, ["bh", "hd", "spk"]);
+        assert!(got[0].is_virtual);
+        assert!(parse_outputs(b"").is_empty());
+        assert!(parse_outputs(b"usage: quorum-capture detect|list|capture").is_empty());
+        assert!(parse_outputs(br#"{"error":"unknown mode"}"#).is_empty());
+    }
+
+    #[test]
+    fn the_start_asks_for_speech_only_with_the_tick_and_a_device() {
+        assert_eq!(allowed_field(true, "bh"), Some(true));
+        assert_eq!(allowed_field(true, " "), None);
+        assert_eq!(allowed_field(false, "bh"), None);
+        assert_eq!(allowed_field(false, ""), None);
+    }
+
+    #[test]
+    fn a_clip_plays_only_when_allowed_with_a_device_and_readable_audio() {
+        assert_eq!(gate(true, "bh", "UklGRg=="), Ok(b"RIFF".to_vec()));
+        assert_eq!(gate(false, "bh", "UklGRg=="), Err(NOT_ALLOWED.into()));
+        assert_eq!(gate(true, "", "UklGRg=="), Err(NO_DEVICE.into()));
+        assert_eq!(gate(true, "bh", "not base64!"), Err(BAD_AUDIO.into()));
+        assert_eq!(gate(true, "bh", ""), Err(BAD_AUDIO.into()));
+    }
+
+    #[test]
+    fn base64_decodes_with_and_without_padding() {
+        assert_eq!(decode_base64("").unwrap(), b"");
+        assert_eq!(decode_base64("Zg==").unwrap(), b"f");
+        assert_eq!(decode_base64("Zm8=").unwrap(), b"fo");
+        assert_eq!(decode_base64("Zm9v").unwrap(), b"foo");
+        assert_eq!(decode_base64("Zm9vYg").unwrap(), b"foob");
+        assert_eq!(decode_base64("Zm9v\nYmFy").unwrap(), b"foobar");
+        assert_eq!(decode_base64("/+8=").unwrap(), [0xff, 0xef]);
+        assert!(decode_base64("Zm9vY").is_none());
+        assert!(decode_base64("Zg=").is_none());
+        assert!(decode_base64("Zm-v").is_none());
+    }
+
+    #[test]
+    fn reasons_are_one_line_and_at_most_200_characters() {
+        assert_eq!(clip_reason("  no such device: bh \nmore"), "no such device: bh");
+        assert_eq!(clip_reason(&"é".repeat(300)).chars().count(), MAX_REASON_CHARS);
+    }
+
+    #[cfg(unix)]
+    fn sh(script: &str) -> Command {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        c
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn play_feeds_the_clip_and_reports_the_helpers_reason() {
+        // The helper reads the whole WAV and exits 0 only when it got every byte.
+        assert_eq!(play(sh("[ $(wc -c) -eq 4 ]"), b"RIFF", 0), Ok(()));
+        let refused = sh("cat >/dev/null; echo 'no such device: bh' >&2; exit 3");
+        assert_eq!(play(refused, b"RIFF", 0), Err("no such device: bh".into()));
+        let silent = play(sh("cat >/dev/null; exit 2"), b"RIFF", 0).unwrap_err();
+        assert!(silent.contains("exited"), "{silent}");
+    }
+}

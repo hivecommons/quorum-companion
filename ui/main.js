@@ -12,6 +12,7 @@ let pending = null; // { bundle_id, app, name }
 // quorum's); this only plays them on the default output. Never into the call.
 const INT16_FULL_SCALE = 32767;
 let chime = null; // { ctx, buffer }
+let speechDevice = ""; // the saved output device id for spoken replies; empty = none
 
 function show(section) {
   for (const id of ["idle", "prompt", "live"]) $(id).hidden = id !== section;
@@ -27,6 +28,8 @@ async function loadSettings() {
   $("host-name").value = s.host_name;
   $("offer").checked = s.offer_on_call;
   $("chime").checked = s.listening_chime;
+  speechDevice = s.speech_device || "";
+  selectOutput(speechDevice);
   $("settings").hidden = Boolean(s.hive_url && s.has_token);
   $("settings-status").textContent = s.has_token ? "Token saved in your system's credential store." : "No token saved yet.";
   return s;
@@ -40,6 +43,7 @@ async function saveSettings() {
       hostName: $("host-name").value,
       offerOnCall: $("offer").checked,
       listeningChime: $("chime").checked,
+      speechDevice: $("speech-device").value,
       token: token ? token : null,
     });
     $("token").value = "";
@@ -69,6 +73,54 @@ async function refreshApps() {
   }
 }
 
+// Selects the saved device, keeping it listed even when the helper does not report it now
+// (unplugged, or a helper without the outputs mode).
+function selectOutput(id) {
+  const sel = $("speech-device");
+  if (id && ![...sel.options].some((o) => o.value === id)) {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = `${id} (not found now)`;
+    sel.appendChild(opt);
+  }
+  sel.value = id;
+}
+
+async function refreshOutputs() {
+  const sel = $("speech-device");
+  let outputs = [];
+  try {
+    outputs = await invoke("list_outputs");
+  } catch (e) {
+    status(String(e));
+  }
+  const keep = sel.value || speechDevice;
+  sel.textContent = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "Nobody (Betty only writes)";
+  sel.appendChild(none);
+  for (const o of outputs) {
+    const opt = document.createElement("option");
+    opt.value = o.id;
+    opt.textContent = o.virtual ? `${o.name} (virtual)` : o.name;
+    sel.appendChild(opt);
+  }
+  selectOutput(keep);
+}
+
+// The per-meeting speech tick: off every time the prompt opens, never stored, and only usable
+// with an output device chosen in Settings.
+function resetSpeak() {
+  const sel = $("speech-device");
+  const opt = [...sel.options].find((o) => o.value === speechDevice);
+  $("speak").checked = false;
+  $("speak").disabled = !speechDevice;
+  $("speak-device").textContent = speechDevice
+    ? `Virtual microphone: ${opt ? opt.textContent : speechDevice}. Pick its microphone side in your meeting app.`
+    : "No virtual microphone chosen. To let Betty speak, choose one under Settings, Betty's voice.";
+}
+
 async function ask(app) {
   try {
     info = info || (await invoke("companion_info"));
@@ -81,6 +133,7 @@ async function ask(app) {
   $("prompt-app").textContent = `${app.name || app.app} is in a call.`;
   $("consent-text").textContent = info.consent_text;
   $("attest").checked = false;
+  resetSpeak();
   $("start").disabled = true;
   show("prompt");
 }
@@ -134,6 +187,7 @@ async function start() {
       title: $("title").value,
       consentVersion: info.consent_version,
       consentAttested: true,
+      speech: Boolean(speechDevice) && $("speak").checked,
     });
     goLive(s);
   } catch (e) {
@@ -161,11 +215,11 @@ async function copyNotice() {
   }
 }
 
-function addReplies(lines) {
+function addReplies(lines, spoken) {
   const list = $("replies");
   for (const l of lines) {
     const li = document.createElement("li");
-    li.textContent = l.text;
+    li.textContent = spoken ? `(spoken) ${l.text}` : l.text;
     list.appendChild(li);
   }
 }
@@ -173,6 +227,7 @@ function addReplies(lines) {
 $("open-settings").addEventListener("click", () => ($("settings").hidden = !$("settings").hidden));
 $("save-settings").addEventListener("click", saveSettings);
 $("refresh-apps").addEventListener("click", refreshApps);
+$("refresh-outputs").addEventListener("click", refreshOutputs);
 $("manual-start").addEventListener("click", () => {
   const opt = $("apps").selectedOptions[0];
   if (opt) ask({ bundle_id: opt.value, app: opt.dataset.app, name: opt.textContent });
@@ -202,6 +257,7 @@ listen("call-ended", () => {
   if (!$("prompt").hidden) show("idle");
 });
 listen("replies", (e) => addReplies(e.payload));
+listen("speech", (e) => addReplies([{ text: String(e.payload) }], true));
 listen("listening-tone", () => {
   prepareChime();
   playChime();
@@ -216,6 +272,7 @@ listen("capture-warning", (e) => status(String(e.payload)));
 
 (async () => {
   await loadSettings();
+  await refreshOutputs();
   await refreshApps();
   const s = await invoke("current_session");
   if (s) goLive(s);
