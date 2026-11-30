@@ -10,6 +10,7 @@
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,8 @@ pub const NO_DEVICE: &str = "no_output_device";
 pub const BAD_AUDIO: &str = "unreadable_audio";
 /// Reason reported when the helper does not finish in time.
 pub const TIMED_OUT: &str = "playback_timed_out";
+/// Reason reported for a clip cut short (or never started) because the person pressed Stop.
+pub const STOPPED: &str = "stopped";
 /// Quorum keeps a reason to its first 200 characters.
 pub const MAX_REASON_CHARS: usize = 200;
 /// How long past the clip's own length the helper may take before it is stopped.
@@ -111,9 +114,20 @@ pub fn decode_base64(s: &str) -> Option<Vec<u8>> {
 }
 
 /// Runs the helper's `play` command (already given its arguments), feeds it the WAV on stdin and
-/// waits until it exits, at most the clip's length plus a grace period. A non-zero exit is the
-/// first line the helper wrote on stderr.
-pub fn play(mut command: Command, wav: &[u8], duration_ms: u64) -> Result<(), String> {
+/// waits until it exits, at most the clip's length plus a grace period. The WAV is written on its
+/// own thread so a helper that never reads stdin cannot hold the speaker past that deadline, and
+/// the helper is killed as soon as `stop` is set so no audio goes into the call after Stop. A
+/// non-zero exit is the first line the helper wrote on stderr.
+pub fn play(
+    mut command: Command,
+    wav: &[u8],
+    duration_ms: u64,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    if stop.load(Ordering::SeqCst) {
+        return Err(STOPPED.into());
+    }
+    let deadline = Instant::now() + Duration::from_millis(duration_ms) + PLAY_GRACE;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -128,11 +142,19 @@ pub fn play(mut command: Command, wav: &[u8], duration_ms: u64) -> Result<(), St
         })
     });
     if let Some(mut stdin) = child.stdin.take() {
-        // A helper that refuses the device may exit before reading; its stderr says why.
-        let _ = stdin.write_all(wav);
+        let wav = wav.to_vec();
+        // A helper that refuses the device may exit before reading; its stderr says why. Killing
+        // the helper closes the pipe, so this write ends with it.
+        thread::spawn(move || {
+            let _ = stdin.write_all(&wav);
+        });
     }
-    let deadline = Instant::now() + Duration::from_millis(duration_ms) + PLAY_GRACE;
     let status = loop {
+        if stop.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(STOPPED.into());
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => thread::sleep(PLAY_POLL),
@@ -233,10 +255,40 @@ mod tests {
     #[test]
     fn play_feeds_the_clip_and_reports_the_helpers_reason() {
         // The helper reads the whole WAV and exits 0 only when it got every byte.
-        assert_eq!(play(sh("[ $(wc -c) -eq 4 ]"), b"RIFF", 0), Ok(()));
+        let go = AtomicBool::new(false);
+        assert_eq!(play(sh("[ $(wc -c) -eq 4 ]"), b"RIFF", 0, &go), Ok(()));
         let refused = sh("cat >/dev/null; echo 'no such device: bh' >&2; exit 3");
-        assert_eq!(play(refused, b"RIFF", 0), Err("no such device: bh".into()));
-        let silent = play(sh("cat >/dev/null; exit 2"), b"RIFF", 0).unwrap_err();
+        assert_eq!(play(refused, b"RIFF", 0, &go), Err("no such device: bh".into()));
+        let silent = play(sh("cat >/dev/null; exit 2"), b"RIFF", 0, &go).unwrap_err();
         assert!(silent.contains("exited"), "{silent}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_never_reads_stdin_still_times_out() {
+        // Far more than a pipe buffer, so a blocking write would never return.
+        let wav = vec![0u8; 8 * 1024 * 1024];
+        let go = AtomicBool::new(false);
+        let started = Instant::now();
+        let got = play(sh("exec sleep 30"), &wav, 0, &go);
+        assert_eq!(got, Err(TIMED_OUT.into()));
+        assert!(started.elapsed() < PLAY_GRACE + Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_kills_a_clip_in_flight() {
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let presser = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let got = play(sh("cat >/dev/null; exec sleep 30"), b"RIFF", 60_000, &stop);
+        presser.join().unwrap();
+        assert_eq!(got, Err(STOPPED.into()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(play(sh("exit 0"), b"RIFF", 0, &stop), Err(STOPPED.into()));
     }
 }

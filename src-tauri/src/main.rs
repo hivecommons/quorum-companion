@@ -433,18 +433,18 @@ struct SpeechPlan {
 }
 
 /// Plays one clip into the chosen device through the helper's `play` mode, or says why not.
-fn play_clip(plan: &SpeechPlan, clip: &Speech) -> Result<(), String> {
+fn play_clip(plan: &SpeechPlan, clip: &Speech, stop: &AtomicBool) -> Result<(), String> {
     let wav = speech::gate(plan.allowed, &plan.device, &clip.audio)?;
     let mut command = helper_command()?;
     command.args(["play", &plan.device]);
-    speech::play(command, &wav, clip.duration_ms)
+    speech::play(command, &wav, clip.duration_ms, stop)
 }
 
 /// Plays spoken replies strictly one at a time in arrival order (the hive's spoken AI disclosure
 /// comes first, so it is always played first) and reports each one played or failed. A clip
 /// that may not be played (no tick, no device, unreadable audio, a failed playback, or the
-/// person already pressed Stop) is reported failed with the reason, so the hive falls back to
-/// chat. A played clip's text is shown in the window's reply list.
+/// person pressed Stop before or while it played) is reported failed with the reason, so the
+/// hive falls back to chat. A played clip's text is shown in the window's reply list.
 fn spawn_speaker(
     app: AppHandle,
     api: Arc<Hive>,
@@ -455,10 +455,11 @@ fn spawn_speaker(
     let (tx, rx) = mpsc::channel::<Speech>();
     thread::spawn(move || {
         for clip in rx {
+            // Stop is checked again while the clip plays, so Stop cuts it off mid-sentence.
             let outcome = if stop.load(Ordering::SeqCst) {
-                Err("stopped".to_string())
+                Err(speech::STOPPED.to_string())
             } else {
-                play_clip(&plan, &clip)
+                play_clip(&plan, &clip, &stop)
             };
             let reason = match &outcome {
                 Ok(()) => None,
@@ -472,7 +473,7 @@ fn spawn_speaker(
                     let _ = app.emit("speech", clip.text);
                 }
                 // Not worth a warning when the person never opted in: the reply arrives as chat.
-                Err(r) if plan.allowed && r != "stopped" => {
+                Err(r) if plan.allowed && r != speech::STOPPED => {
                     let _ = app.emit("capture-warning", format!("Betty could not speak: {r}"));
                 }
                 Err(_) => {}
