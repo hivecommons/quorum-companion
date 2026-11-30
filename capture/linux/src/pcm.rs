@@ -28,7 +28,7 @@ pub fn check_wav(bytes: &[u8]) -> Result<(), String> {
     if !bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(&b"WAVE"[..]) {
         return Err("not a RIFF/WAVE file".to_string());
     }
-    let mut at = 12;
+    let mut at: usize = 12;
     let mut format_ok = false;
     while at.saturating_add(8) <= bytes.len() {
         let id = &bytes[at..at + 4];
