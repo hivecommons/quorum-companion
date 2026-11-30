@@ -49,6 +49,13 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :NSAudioCaptureUsageDescription' "$app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" | grep -qx dev.hivecommons.quorum-companion
           "$app/Contents/MacOS/quorum-capture" list < /dev/null
+          # outputs must print one JSON array, even on a runner without audio hardware.
+          "$app/Contents/MacOS/quorum-capture" outputs < /dev/null \
+            | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin), list)'
+          # play must refuse a device that does not exist (exit 2), never fall back to the default.
+          rc=0
+          "$app/Contents/MacOS/quorum-capture" play no-such-device < /dev/null || rc=$?
+          test "$rc" -eq 2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         # Nothing downloads this artifact, and the tests above already passed. A transient
         # upload error (for example ETIMEDOUT on FinalizeArtifact) must not turn the run red.
