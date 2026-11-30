@@ -13,7 +13,7 @@ esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 mkdir -p src-tauri/binaries
-cargo build --release --manifest-path capture/windows/Cargo.toml --target "$TARGET"
+cargo build --locked --release --manifest-path capture/windows/Cargo.toml --target "$TARGET"
 cp "capture/windows/target/$TARGET/release/quorum-capture.exe" \
   "src-tauri/binaries/quorum-capture-$TARGET.exe"
 npx tauri icon app-icon.png --output src-tauri/icons
