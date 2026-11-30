@@ -11,9 +11,18 @@
 //                                  and the microphone (AVAudioEngine) as 16 kHz mono s16le PCM.
 //                                  Frames on stdout: 1 byte channel (0 = call, 1 = mic),
 //                                  4 bytes little-endian length, then the PCM bytes.
+//   quorum-capture outputs         One JSON array of the audio output devices,
+//                                  [{"id": <Core Audio device UID>, "name": ..., "virtual": bool}].
+//   quorum-capture play <device-uid>
+//                                  Reads one WAV (RIFF, PCM, 16-bit, mono, 24 kHz) from stdin until
+//                                  EOF and plays it on that output device only, then exits 0 once
+//                                  the last sample was rendered. Never falls back to the default
+//                                  output. Exits 2 when the device is missing, 65 when the WAV is
+//                                  unreadable and 3 on a playback error, with one line on stderr.
 //
-// The helper exits when its stdin closes, so it never outlives the app. Logs go to stderr.
+// detect and capture exit when their stdin closes, so they never outlive the app. Logs go to stderr.
 
+import AudioToolbox
 import AVFoundation
 import CoreAudio
 import Foundation
@@ -304,6 +313,198 @@ func emitJSONToStderr(_ object: [String: Any]) {
     FileHandle.standardError.write(Data("\n".utf8))
 }
 
+// MARK: - Output devices and playback
+
+/// Name fragments of virtual audio devices people install to route audio into a meeting app.
+/// Only a hint to sort and label the picker: the person may pick any device.
+let virtualDeviceHints = ["blackhole", "loopback", "soundflower", "vb-cable", "vb-audio", "cable input", "virtual"]
+
+func allAudioDevices() -> [AudioDeviceID] {
+    var address = propertyAddress(kAudioHardwarePropertyDevices)
+    var size: UInt32 = 0
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+    var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+    guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
+    return ids
+}
+
+func stringProperty(of object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+    var address = propertyAddress(selector)
+    var value: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr, let v = value else { return nil }
+    return v.takeRetainedValue() as String
+}
+
+/// True when the device has at least one output (render) stream.
+func hasOutputStreams(_ device: AudioDeviceID) -> Bool {
+    var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr else { return false }
+    return size >= UInt32(MemoryLayout<AudioStreamID>.size)
+}
+
+func isVirtualDevice(_ device: AudioDeviceID, name: String) -> Bool {
+    var address = propertyAddress(kAudioDevicePropertyTransportType)
+    var transport: UInt32 = 0
+    var size = UInt32(MemoryLayout<UInt32>.size)
+    if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr, transport == kAudioDeviceTransportTypeVirtual {
+        return true
+    }
+    let lower = name.lowercased()
+    return virtualDeviceHints.contains { lower.contains($0) }
+}
+
+/// Output devices with a UID, in Core Audio's order.
+func outputDevices() -> [(device: AudioDeviceID, id: String, name: String, virtual: Bool)] {
+    var out: [(device: AudioDeviceID, id: String, name: String, virtual: Bool)] = []
+    for device in allAudioDevices() where hasOutputStreams(device) {
+        guard let uid = stringProperty(of: device, kAudioDevicePropertyDeviceUID), !uid.isEmpty else { continue }
+        let name = stringProperty(of: device, kAudioObjectPropertyName) ?? uid
+        out.append((device, uid, name, isVirtualDevice(device, name: name)))
+    }
+    return out
+}
+
+func runOutputs() -> Never {
+    let devices: [[String: Any]] = outputDevices().map { ["id": $0.id, "name": $0.name, "virtual": $0.virtual] }
+    if let data = try? JSONSerialization.data(withJSONObject: devices, options: [.sortedKeys]) {
+        FileHandle.standardOutput.write(data)
+        FileHandle.standardOutput.write(Data("\n".utf8))
+    }
+    exit(0)
+}
+
+/// The only WAV format play accepts: what Quorum sends in speech.audio.
+let playSampleRate: UInt32 = 24000
+
+struct WAVError: Error {
+    let reason: String
+}
+
+/// Parses a RIFF/WAVE file holding PCM, 16-bit, mono, 24 kHz and returns its samples.
+/// A data chunk whose size runs past the end (a streamed WAV) is read to the end of the input.
+func parseWAV(_ data: Data) throws -> [Int16] {
+    let bytes = [UInt8](data)
+    func u16(_ at: Int) -> UInt16 { UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8 }
+    func u32(_ at: Int) -> UInt32 { UInt32(u16(at)) | UInt32(u16(at + 2)) << 16 }
+    func tag(_ at: Int) -> String { String(decoding: bytes[at..<at + 4], as: UTF8.self) }
+    guard bytes.count >= 12, tag(0) == "RIFF", tag(8) == "WAVE" else {
+        throw WAVError(reason: "not a RIFF/WAVE file")
+    }
+    var offset = 12
+    var sawFormat = false
+    while offset + 8 <= bytes.count {
+        let id = tag(offset)
+        let size = Int(u32(offset + 4))
+        let body = offset + 8
+        if id == "fmt " {
+            guard size >= 16, body + 16 <= bytes.count else { throw WAVError(reason: "truncated fmt chunk") }
+            let format = u16(body)
+            let channels = u16(body + 2)
+            let rate = u32(body + 4)
+            let bits = u16(body + 14)
+            guard format == 1 else { throw WAVError(reason: "WAV is not PCM (format \(format))") }
+            guard channels == 1 else { throw WAVError(reason: "WAV has \(channels) channels, need mono") }
+            guard rate == playSampleRate else { throw WAVError(reason: "WAV is \(rate) Hz, need \(playSampleRate) Hz") }
+            guard bits == 16 else { throw WAVError(reason: "WAV is \(bits)-bit, need 16-bit") }
+            sawFormat = true
+        } else if id == "data" {
+            guard sawFormat else { throw WAVError(reason: "WAV data chunk before fmt chunk") }
+            let end = min(body + size, bytes.count)
+            let count = (end - body) / 2
+            guard count > 0 else { throw WAVError(reason: "WAV has no samples") }
+            var samples = [Int16](repeating: 0, count: count)
+            for i in 0..<count {
+                samples[i] = Int16(bitPattern: u16(body + 2 * i))
+            }
+            return samples
+        }
+        // Chunks are padded to an even size.
+        offset = body + size + (size & 1)
+    }
+    throw WAVError(reason: sawFormat ? "WAV has no data chunk" : "WAV has no fmt chunk")
+}
+
+let playEngine = AVAudioEngine()
+let playerNode = AVAudioPlayerNode()
+
+/// Plays the samples on the device and exits; never touches the default output.
+func startPlayback(device: AudioDeviceID, samples: [Int16]) {
+    guard let outputUnit = playEngine.outputNode.audioUnit else {
+        log("playback failed: no output unit")
+        exit(3)
+    }
+    var target = device
+    let status = AudioUnitSetProperty(outputUnit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &target, UInt32(MemoryLayout<AudioDeviceID>.size))
+    guard status == noErr else {
+        log("playback failed: cannot select the output device (OSStatus \(status))")
+        exit(3)
+    }
+    // Refuse to play unless the output unit really is on the chosen device.
+    var current: AudioDeviceID = 0
+    var currentSize = UInt32(MemoryLayout<AudioDeviceID>.size)
+    guard AudioUnitGetProperty(outputUnit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &current, &currentSize) == noErr, current == device else {
+        log("playback failed: the output unit did not switch to the chosen device")
+        exit(3)
+    }
+    guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(playSampleRate), channels: 1, interleaved: false),
+          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+          let channel = buffer.floatChannelData?[0] else {
+        log("playback failed: cannot allocate the audio buffer")
+        exit(3)
+    }
+    for (i, sample) in samples.enumerated() {
+        channel[i] = Float(sample) / 32768
+    }
+    buffer.frameLength = AVAudioFrameCount(samples.count)
+    playEngine.attach(playerNode)
+    playEngine.connect(playerNode, to: playEngine.mainMixerNode, format: format)
+    playerNode.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { _ in
+        playEngine.stop()
+        exit(0)
+    }
+    do {
+        try playEngine.start()
+    } catch {
+        log("playback failed: \(error.localizedDescription)")
+        exit(3)
+    }
+    // A device that goes away or changes format mid-clip is a playback error, never a reason to
+    // move to another output.
+    NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: playEngine, queue: nil) { _ in
+        log("playback failed: the output device changed or went away")
+        exit(3)
+    }
+    playerNode.play()
+    // Watchdog: a clip that never reports its end is a playback error.
+    let seconds = Double(samples.count) / Double(playSampleRate) + 10
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+        log("playback failed: the clip did not finish within \(Int(seconds)) s")
+        exit(3)
+    }
+}
+
+func runPlay(uid: String) -> Never {
+    guard let device = outputDevices().first(where: { $0.id == uid }) else {
+        log("no output device with id \(uid)")
+        exit(2)
+    }
+    let samples: [Int16]
+    do {
+        samples = try parseWAV(FileHandle.standardInput.readDataToEndOfFile())
+    } catch let error as WAVError {
+        log("unreadable WAV: \(error.reason)")
+        exit(65)
+    } catch {
+        log("unreadable WAV: \(error.localizedDescription)")
+        exit(65)
+    }
+    startPlayback(device: device.device, samples: samples)
+    dispatchMain()
+}
+
 // MARK: - Main
 
 let args = CommandLine.arguments
@@ -314,7 +515,11 @@ case "list":
     runList()
 case "capture" where args.count > 2:
     runCapture(bundle: args[2])
+case "outputs":
+    runOutputs()
+case "play" where args.count > 2:
+    runPlay(uid: args[2])
 default:
-    log("usage: quorum-capture detect | list | capture <bundle-id>")
+    log("usage: quorum-capture detect | list | capture <bundle-id> | outputs | play <device-uid>")
     exit(64)
 }

@@ -12,7 +12,7 @@ Recommendation and comparison: [hivecommons/hive#18596](https://github.com/hivec
 ## Parts
 
 ```
-capture/macos/main.swift     quorum-capture helper (Swift): detect | list | capture <bundle-id>
+capture/macos/main.swift     quorum-capture helper (Swift): detect | list | capture <bundle-id> | outputs | play <device-uid>
 capture/windows/             quorum-capture.exe helper (Rust, WASAPI): detect | list | capture <exe>
 capture/linux/               quorum-capture helper (Rust, PipeWire command line tools): detect | list | capture <app>
 capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers
@@ -47,6 +47,10 @@ One codebase (Tauri) with per-OS capture helpers that speak the same stdout prot
 - **Conversion**: each packet is downmixed to mono, resampled to 16 kHz with an area-averaging (box) filter that keeps state across packets, and written as s16le frames. This logic is platform-independent and unit-tested on both CI runners.
 - **Consent, indicator, notice, stop and token** are the app's (shared with macOS): the token is stored with the `keyring` crate's `windows-native` backend, i.e. a generic credential in Windows Credential Manager.
 - **Known limits**: a meeting app launched by a browser and still its child (rare) is part of the browser's tree; process loopback needs Windows 10 2004+; the build is unsigned (SmartScreen asks once).
+
+### Playback helper modes (macOS)
+
+For spoken replies (#42) the macOS helper has two more modes. `quorum-capture outputs` prints one JSON array of the Core Audio output devices (`kAudioHardwarePropertyDevices` with output streams): `[{"id": "BlackHole2ch_UID", "name": "BlackHole 2ch", "virtual": true}]`, where `id` is the device UID (stable across reboots) and `virtual` is a hint from the virtual transport type or the name (BlackHole, Loopback, ...) used only to sort and label the picker. `quorum-capture play <device-uid>` reads one WAV from stdin until EOF (RIFF, PCM, 16-bit, mono, 24 kHz, as Quorum sends in `speech.audio`), plays it with an AVAudioEngine whose output unit is set to that device (`kAudioOutputUnitProperty_CurrentDevice`), and exits 0 once the last sample was rendered. A missing device exits 2, an unreadable WAV 65 and a playback error (including the device going away mid-clip) 3, each with one line on stderr. It never falls back to the default output, never touches the network and never installs an audio driver; the person installs BlackHole or similar themselves.
 
 ### Detection
 

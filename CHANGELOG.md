@@ -7,6 +7,7 @@
 - The companion no longer follows redirects from the hive, so a 3xx cannot send the companion token to another host; it shows as a hive error instead ([#32](https://github.com/hivecommons/quorum-companion/issues/32)).
 - Starting to listen twice in quick succession (for example re-ticking "everyone was told" while a start is still in progress) is now refused instead of leaving one capture recording after Stop ([#35](https://github.com/hivecommons/quorum-companion/issues/35)).
 - The Linux capture helper has two new modes for spoken replies: `outputs` lists the PipeWire output devices (null and virtual sinks marked), and `play <device>` plays one 24 kHz mono WAV from stdin into that sink only, never the default output ([#46](https://github.com/hivecommons/quorum-companion/issues/46)).
+- The macOS helper lists output devices (`quorum-capture outputs`) and plays a 24 kHz mono WAV from stdin on a chosen device only (`quorum-capture play <device-uid>`), never on the default output ([#44](https://github.com/hivecommons/quorum-companion/issues/44)).
 
 ## 0.2.0
 
