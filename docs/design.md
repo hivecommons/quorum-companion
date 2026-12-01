@@ -13,8 +13,8 @@ Recommendation and comparison: [hivecommons/hive#18596](https://github.com/hivec
 
 ```
 capture/macos/main.swift     quorum-capture helper (Swift): detect | list | capture <bundle-id> | outputs | play <device-uid>
-capture/windows/             quorum-capture.exe helper (Rust, WASAPI): detect | list | capture <exe>
-capture/linux/               quorum-capture helper (Rust, PipeWire command line tools): detect | list | capture <app>
+capture/windows/             quorum-capture.exe helper (Rust, WASAPI): detect | list | capture <exe> | outputs | play <id>
+capture/linux/               quorum-capture helper (Rust, PipeWire command line tools): detect | list | capture <app> | outputs | play <device>
 capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers
 src-tauri/src/main.rs        Tauri app: detection, consent prompt, session, threads
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
@@ -45,6 +45,7 @@ One codebase (Tauri) with per-OS capture helpers that speak the same stdout prot
 - **Call channel**: `ActivateAudioInterfaceAsync` on `VAD\Process_Loopback` with `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` and `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`. The target is the top-level process of the executable (its parent is a different executable); with several top-level instances, the one whose tree holds an active microphone session wins. The stream is 48 kHz stereo s16 (the virtual device converts), event-driven.
 - **Mic channel**: the default communications capture endpoint in its mix format (usually float32), event-driven.
 - **Conversion**: each packet is downmixed to mono, resampled to 16 kHz with an area-averaging (box) filter that keeps state across packets, and written as s16le frames. This logic is platform-independent and unit-tested on both CI runners.
+- **Playback (`outputs`, `play <id>`)**: `outputs` prints one JSON array of the active render endpoints (`eRender`, `DEVICE_STATE_ACTIVE`): the endpoint id as `id`, the friendly name as `name`, and `virtual` when the name contains "VB-Audio", "CABLE Input" or "virtual" (case-insensitive), a hint used only to sort and label the picker. `play <id>` reads one WAV from stdin until EOF and parses it by the shared rule in `capture/common` (`parse_play_wav`: PCM, 16-bit, mono, 24 kHz), then opens that endpoint in shared mode (`AUDCLNT_SHAREMODE_SHARED`) in its mix format, resamples and converts the clip to it, renders it and exits 0 once the buffer has drained. A missing endpoint, an unreadable WAV, an unsupported mix format or a playback error (including no buffer progress for 10 s) all exit 2 with one line on stderr (unlike the macOS helper's 2/65/3); a usage error exits 64. It never falls back to the default output.
 - **Consent, indicator, notice, stop and token** are the app's (shared with macOS): the token is stored with the `keyring` crate's `windows-native` backend, i.e. a generic credential in Windows Credential Manager.
 - **Known limits**: a meeting app launched by a browser and still its child (rare) is part of the browser's tree; process loopback needs Windows 10 2004+; the build is unsigned (SmartScreen asks once).
 
