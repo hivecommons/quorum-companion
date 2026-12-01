@@ -763,11 +763,17 @@ mod tests {
             stopped_on_its_own(false, || Some("the meeting app quit".to_string())),
             Some(format!("{CAPTURE_STOPPED}: the meeting app quit"))
         );
-        assert_eq!(stopped_on_its_own(false, || None), Some(CAPTURE_STOPPED.to_string()));
+        assert_eq!(
+            stopped_on_its_own(false, || None),
+            Some(CAPTURE_STOPPED.to_string())
+        );
     }
 
     #[test]
     fn a_requested_stop_is_left_alone() {
-        assert_eq!(stopped_on_its_own(true, || panic!("the last log is not read")), None);
+        assert_eq!(
+            stopped_on_its_own(true, || panic!("the last log is not read")),
+            None
+        );
     }
 }
