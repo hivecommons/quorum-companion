@@ -8,8 +8,9 @@
 //! plays her listening chime (tone.rs) on this computer. When the person ticked "Let Betty speak"
 //! for this meeting and chose an output device, her spoken replies are played into that device
 //! (speech.rs) and reported back; anything not played falls back to chat. Stopping (or the hive
-//! ending the meeting, e.g. "betty leave") stops the helper. Nothing is captured without that
-//! confirmation.
+//! ending the meeting, e.g. "betty leave") stops the helper. A helper that stops on its own (the
+//! meeting app quit, capture was refused, the helper crashed) ends the session like Stop, so the
+//! meeting is ended on the hive too. Nothing is captured without that confirmation.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -427,11 +428,26 @@ fn spawn_reader(
                 let _ = tx.send((channel, rest));
             }
         }
-        if !stop.load(Ordering::SeqCst) {
-            let reason = last_log.and_then(|rx| rx.recv_timeout(LAST_LOG_WAIT).ok());
-            let _ = app.emit("capture-error", capture_stopped(reason.as_deref()));
+        let reason = || last_log.and_then(|rx| rx.recv_timeout(LAST_LOG_WAIT).ok());
+        if let Some(message) = stopped_on_its_own(stop.load(Ordering::SeqCst), reason) {
+            let _ = app.emit("capture-error", message);
+            stop_session(&app, true);
         }
     });
+}
+
+/// What to do once the helper's stdout ends. `None` when the stop was asked for (Stop, quit or
+/// the hive ending the meeting), which ends the session itself. Otherwise the helper stopped on
+/// its own: the reason to show, after which the session is ended like Stop, so the meeting is
+/// ended on the hive and the window returns to idle. The helper's last log line is only read then.
+fn stopped_on_its_own(
+    stop_requested: bool,
+    last_log: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    if stop_requested {
+        return None;
+    }
+    Some(capture_stopped(last_log().as_deref()))
 }
 
 /// Posts chunks in order per channel. A gap answer moves the channel to the seq the hive wants
@@ -688,7 +704,10 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{capture_stopped, helper_log_line, reserve_start, should_emit, CAPTURE_STOPPED};
+    use super::{
+        capture_stopped, helper_log_line, reserve_start, should_emit, stopped_on_its_own,
+        CAPTURE_STOPPED,
+    };
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 
@@ -737,5 +756,18 @@ mod tests {
             capture_stopped(Some("call audio stopped: device removed")),
             format!("{CAPTURE_STOPPED}: call audio stopped: device removed")
         );
+    }
+    #[test]
+    fn a_helper_that_stops_on_its_own_ends_the_session() {
+        assert_eq!(
+            stopped_on_its_own(false, || Some("the meeting app quit".to_string())),
+            Some(format!("{CAPTURE_STOPPED}: the meeting app quit"))
+        );
+        assert_eq!(stopped_on_its_own(false, || None), Some(CAPTURE_STOPPED.to_string()));
+    }
+
+    #[test]
+    fn a_requested_stop_is_left_alone() {
+        assert_eq!(stopped_on_its_own(true, || panic!("the last log is not read")), None);
     }
 }
