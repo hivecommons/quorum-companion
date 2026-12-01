@@ -26,11 +26,16 @@ pub const BAD_AUDIO: &str = "unreadable_audio";
 pub const TIMED_OUT: &str = "playback_timed_out";
 /// Reason reported for a clip cut short (or never started) because the person pressed Stop.
 pub const STOPPED: &str = "stopped";
+/// Reason reported for a clip whose `duration_ms` is past `MAX_CLIP` or gives no usable deadline.
+pub const BAD_DURATION: &str = "unplayable_duration";
 /// Quorum keeps a reason to its first 200 characters.
 pub const MAX_REASON_CHARS: usize = 200;
 /// How long past the clip's own length the helper may take before it is stopped.
 const PLAY_GRACE: Duration = Duration::from_secs(10);
 const PLAY_POLL: Duration = Duration::from_millis(50);
+/// The longest clip played. A spoken reply is a sentence or two; anything near this is a broken
+/// `duration_ms`, and a deadline that far out would hold the speaker for every later clip.
+const MAX_CLIP: Duration = Duration::from_secs(60 * 60);
 
 /// One audio output device from the helper's `outputs` mode.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -127,7 +132,13 @@ pub fn play(
     if stop.load(Ordering::SeqCst) {
         return Err(STOPPED.into());
     }
-    let deadline = Instant::now() + Duration::from_millis(duration_ms) + PLAY_GRACE;
+    // `duration_ms` comes from the hive; `Instant + Duration` panics on overflow, which would end
+    // the speaker thread, so an out-of-range length is reported failed before anything starts.
+    let deadline = Some(Duration::from_millis(duration_ms))
+        .filter(|clip| *clip <= MAX_CLIP)
+        .and_then(|clip| clip.checked_add(PLAY_GRACE))
+        .and_then(|wait| Instant::now().checked_add(wait))
+        .ok_or_else(|| String::from(BAD_DURATION))?;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -242,6 +253,17 @@ mod tests {
             clip_reason(&"é".repeat(300)).chars().count(),
             MAX_REASON_CHARS
         );
+    }
+
+    #[test]
+    fn a_clip_with_an_out_of_range_duration_fails_without_starting_the_helper() {
+        let go = AtomicBool::new(false);
+        let never_run = || Command::new("quorum-capture-must-not-start");
+        let past_max = MAX_CLIP.as_secs() * 1000 + 1;
+        for duration_ms in [u64::MAX, past_max] {
+            let got = play(never_run(), b"RIFF", duration_ms, &go);
+            assert_eq!(got, Err(BAD_DURATION.into()), "{duration_ms}");
+        }
     }
 
     #[cfg(unix)]
