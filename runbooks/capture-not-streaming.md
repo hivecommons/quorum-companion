@@ -1,0 +1,66 @@
+# Runbook: a call is captured but the hive gets no audio
+
+Use this when a person reports that Betty was listening (the indicator was
+visible) but the meeting has no transcript, a transcript with holes, or the
+window dropped back to idle by itself.
+
+The app starts the per-OS capture helper (`quorum-capture`), reads its frames,
+cuts them into one-second chunks per channel and posts each chunk to the hive
+in order. Three things can fail, and the window shows which one:
+
+| Window message | Meaning | Where to look |
+|---|---|---|
+| `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
+| `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full. | Hive reachability, below |
+| `hive answered <status>: <message>` | The hive refused a chunk. That chunk is lost and the sender moves on. | Hive reachability, below |
+
+A hive gap answer (409 with an expected sequence) is handled silently: the
+channel jumps to the sequence the hive wants and the audio in between is lost,
+not resent. A hole in the transcript with no message is usually this.
+
+## Capture helper
+
+1. Read the warning in the window: helper log lines are shown as warnings and
+   the last one is appended to `the capture stopped`.
+2. macOS: allow the app in **System Settings, Privacy & Security, Screen &
+   System Audio Recording**. If it looks allowed but capture fails, run
+   `tccutil reset ScreenCapture dev.hivecommons.quorum-companion` and allow it
+   again (see the README, "After an update").
+3. Windows: the meeting app quit, or Windows refused process loopback. Process
+   loopback needs Windows 10 version 2004 (build 19041) or later, and
+   `quorum-capture.exe` must sit next to `Quorum Companion.exe` in the portable
+   `.zip`.
+4. Linux: follow `docs/verify-linux.md`.
+5. If the helper is missing (`cannot start the capture helper`), the install is
+   incomplete: reinstall the last good release. If a release shipped without it,
+   follow `runbooks/release-rollback.md`.
+
+Starting a new call after fixing the cause is enough; there is nothing to
+resume.
+
+## Hive reachability
+
+1. Confirm the hive URL in Settings uses https and the token is the companion
+   token for that hive.
+2. A `403` or `401` answer means the token is wrong or revoked: set a new one in
+   Settings. It is kept in the system keyring.
+3. A `409` with a message such as `ended` means the meeting already ended on the
+   hive; start a new one.
+4. Network errors are retried three times, 750 ms apart, then reported and
+   skipped. Repeated warnings point at the person's network or at the hive being
+   down, not at the app.
+5. If many people report the same status from the same hive, treat it as a hive
+   incident and follow the hive's own runbooks.
+
+## Consent
+
+Never work around a failure by starting capture without the consent
+confirmation, and never ask the person to hide the indicator. If a start is
+refused with `confirm that everyone in the call was told and agreed`, the
+consent box was not ticked; that is working as designed.
+
+## After
+
+- The person can start a call and the hive shows audio arriving.
+- If the cause was a defect in the app, fix it on a branch with a test and a
+  `CHANGELOG.md` line, as `CONTRIBUTING.md` asks.
