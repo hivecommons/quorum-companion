@@ -18,6 +18,7 @@ capture/linux/               quorum-capture helper (Rust, PipeWire command line 
 capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers
 src-tauri/src/main.rs        Tauri app: detection, consent prompt, session, threads
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
+src-tauri/src/denoise.rs     capture speech filter: high-pass, RNNoise, Silero VAD
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
 src-tauri/src/tone.rs        Betty's listening chime, played locally
@@ -36,6 +37,17 @@ One codebase (Tauri) with per-OS capture helpers that speak the same stdout prot
 ### Frame protocol (helper stdout)
 
 `[1 byte channel: 0 = call, 1 = mic][4 bytes little-endian length][16 kHz mono s16le PCM]`. Logs go to stderr. The helper exits when its stdin closes, so it never outlives the app.
+
+### Speech filter
+
+Before the chunker, each channel runs through `denoise.rs`, on by default and switchable off in Settings ("Clean up audio on this computer before sending it"):
+
+- **`mic`**: a first-order high-pass at 80 Hz (rumble and DC offset), then RNNoise at its native 48 kHz (upsampled from 16 kHz and back), then Silero VAD.
+- **`call`**: Silero VAD only. The meeting app has already denoised the far end.
+
+Silero decides per 32 ms window whether it is speech; a window it rejects, and any window outside a two-window hangover after speech, is sent as **digital silence**. This is additive: the frame protocol, the sample count and the upload contract do not change, and quorum's segmenter (`src/companion/segmenter.ts`, RMS 500 with a 500 ms silence window) keeps working exactly as before, because digital silence is silence to it. The stage never drops audio; if the model cannot load it fails open (high-pass and RNNoise still run, every window is kept). `vad_threshold` in Settings (default 0.5) trades quiet speech against background noise.
+
+Neither part cancels echo: on laptop speakers the microphone still hears the call, and Silero keeps it because it is speech. See "Echo".
 
 ### Windows capture module
 

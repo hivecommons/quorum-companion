@@ -6,3 +6,6 @@
 /build
 .DS_Store
 /capture/windows/target
+
+# Spike A harness build output
+/scripts/spike-a/target

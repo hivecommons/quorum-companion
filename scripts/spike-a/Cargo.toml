@@ -1,0 +1,15 @@
+[package]
+name = "spike-a-harness"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The same dependencies and the same module the companion uses; the module is included by path so
+# the harness measures the shipped code, not a copy.
+silero-vad-crs = "0.4.0"
+nnnoiseless = { version = "0.5.2", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1

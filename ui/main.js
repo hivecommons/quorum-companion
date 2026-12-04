@@ -28,6 +28,8 @@ async function loadSettings() {
   $("host-name").value = s.host_name;
   $("offer").checked = s.offer_on_call;
   $("chime").checked = s.listening_chime;
+  $("noise-suppression").checked = s.noise_suppression;
+  $("vad-threshold").value = s.vad_threshold;
   speechDevice = s.speech_device || "";
   selectOutput(speechDevice);
   $("settings").hidden = Boolean(s.hive_url && s.has_token);
@@ -43,6 +45,8 @@ async function saveSettings() {
       hostName: $("host-name").value,
       offerOnCall: $("offer").checked,
       listeningChime: $("chime").checked,
+      noiseSuppression: $("noise-suppression").checked,
+      vadThreshold: Number.parseFloat($("vad-threshold").value) || 0,
       speechDevice: $("speech-device").value,
       token: token ? token : null,
     });

@@ -28,10 +28,21 @@ pub struct Settings {
     /// normally a virtual microphone; empty = none chosen, so she never speaks.
     #[serde(default)]
     pub speech_device: String,
+    /// Clean the captured audio on this computer before upload: high-pass, RNNoise and Silero
+    /// speech detection, with non-speech windows sent as digital silence. On by default.
+    #[serde(default = "default_true")]
+    pub noise_suppression: bool,
+    /// Silero speech probability at or above which a 32 ms window is kept, 0..=1.
+    #[serde(default = "default_vad_threshold")]
+    pub vad_threshold: f32,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_vad_threshold() -> f32 {
+    crate::denoise::DEFAULT_VAD_THRESHOLD
 }
 
 pub fn path(dir: &Path) -> PathBuf {
@@ -45,6 +56,8 @@ pub fn load(dir: &Path) -> Settings {
         .unwrap_or(Settings {
             offer_on_call: true,
             listening_chime: true,
+            noise_suppression: true,
+            vad_threshold: default_vad_threshold(),
             ..Settings::default()
         })
 }
@@ -96,6 +109,8 @@ mod tests {
             offer_on_call: false,
             listening_chime: false,
             speech_device: "BlackHole2ch_UID".into(),
+            noise_suppression: false,
+            vad_threshold: 0.7,
         };
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir), s);
@@ -104,6 +119,20 @@ mod tests {
         assert!(load(&dir).listening_chime);
         // ...and no output device for spoken replies.
         assert_eq!(load(&dir).speech_device, "");
+        // Settings saved before the speech filter existed turn it on with the default threshold.
+        assert!(load(&dir).noise_suppression);
+        assert_eq!(
+            load(&dir).vad_threshold,
+            crate::denoise::DEFAULT_VAD_THRESHOLD
+        );
+        // A missing file gets the same defaults.
+        let fresh = std::env::temp_dir().join(format!("qc-settings-fresh-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&fresh);
+        assert!(load(&fresh).noise_suppression);
+        assert_eq!(
+            load(&fresh).vad_threshold,
+            crate::denoise::DEFAULT_VAD_THRESHOLD
+        );
         fs::write(path(&dir), "not json").unwrap();
         assert_eq!(load(&dir).hive_url, "");
         let _ = fs::remove_dir_all(&dir);

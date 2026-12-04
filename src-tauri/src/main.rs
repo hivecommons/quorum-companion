@@ -15,6 +15,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod denoise;
 mod hive;
 mod settings;
 mod speech;
@@ -99,6 +100,8 @@ struct SettingsView {
     offer_on_call: bool,
     listening_chime: bool,
     speech_device: String,
+    noise_suppression: bool,
+    vad_threshold: f32,
     has_token: bool,
 }
 
@@ -166,11 +169,14 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         offer_on_call: s.offer_on_call,
         listening_chime: s.listening_chime,
         speech_device: s.speech_device,
+        noise_suppression: s.noise_suppression,
+        vad_threshold: s.vad_threshold,
         has_token,
     })
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn save_settings(
     app: AppHandle,
     hive_url: String,
@@ -178,6 +184,8 @@ fn save_settings(
     offer_on_call: bool,
     listening_chime: bool,
     speech_device: String,
+    noise_suppression: bool,
+    vad_threshold: f32,
     token: Option<String>,
 ) -> Result<SettingsView, String> {
     let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
@@ -190,6 +198,8 @@ fn save_settings(
             offer_on_call,
             listening_chime,
             speech_device: speech_device.trim().to_string(),
+            noise_suppression,
+            vad_threshold: vad_threshold.clamp(0.0, 1.0),
         },
     )?;
     if let Some(t) = token {
@@ -328,7 +338,14 @@ fn start_blocking(
     let stop = Arc::new(AtomicBool::new(false));
 
     let (tx, rx) = mpsc::sync_channel::<(Channel, Vec<u8>)>(SEND_QUEUE);
-    spawn_reader(app.clone(), stdout, last_log, tx, stop.clone());
+    spawn_reader(
+        app.clone(),
+        stdout,
+        last_log,
+        tx,
+        stop.clone(),
+        denoise::FilterConfig::from_settings(saved.noise_suppression, saved.vad_threshold),
+    );
     spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
     let speaker = spawn_speaker(
         app.clone(),
@@ -400,14 +417,30 @@ fn spawn_reader(
     last_log: Option<Receiver<String>>,
     tx: SyncSender<(Channel, Vec<u8>)>,
     stop: Arc<AtomicBool>,
+    filter: denoise::FilterConfig,
 ) {
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         let mut chunkers: HashMap<Channel, Chunker> = HashMap::new();
+        // One filter per channel: Silero keeps streaming state, and only the mic is denoised.
+        let mut filters: HashMap<Channel, denoise::CaptureFilter> = HashMap::from([
+            (Channel::Mic, denoise::CaptureFilter::new(true, filter)),
+            (Channel::Call, denoise::CaptureFilter::new(false, filter)),
+        ]);
+        if filter.enabled && filters.values().any(|f| !f.vad_active()) {
+            let _ = app.emit(
+                "capture-warning",
+                "speech detection is unavailable; audio is sent without the speech filter",
+            );
+        }
         loop {
             match audio::read_frame(&mut reader) {
                 Ok(Some((channel, pcm))) => {
-                    for chunk in chunkers.entry(channel).or_default().push(&pcm) {
+                    let filtered = match filters.get_mut(&channel) {
+                        Some(f) => f.process(&pcm),
+                        None => pcm,
+                    };
+                    for chunk in chunkers.entry(channel).or_default().push(&filtered) {
                         if tx.try_send((channel, chunk)).is_err() {
                             let _ = app.emit(
                                 "capture-warning",
@@ -420,6 +453,15 @@ fn spawn_reader(
                 Err(e) => {
                     let _ = app.emit("capture-error", format!("capture helper: {e}"));
                     break;
+                }
+            }
+        }
+        // Filters buffer up to one 32 ms window; flush their tails before the chunks' last part.
+        for (channel, mut f) in filters {
+            let rest = f.flush();
+            if !rest.is_empty() {
+                for chunk in chunkers.entry(channel).or_default().push(&rest) {
+                    let _ = tx.try_send((channel, chunk));
                 }
             }
         }

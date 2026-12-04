@@ -19,6 +19,11 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 # bus; it persists across reboots, unlike the kernel keyutils store.
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 url = "2"
+# Capture-path speech filter (denoise.rs). Silero VAD is a small C port with its MIT weights
+# embedded (no ONNX Runtime, no downloaded model); RNNoise is Xiph's through nnnoiseless
+# (BSD-3-Clause). Default features are off so we do not pull each crate's CLI/example deps.
+silero-vad-crs = "0.4.0"
+nnnoiseless = { version = "0.5.2", default-features = false }
 
 [profile.release]
 lto = true
