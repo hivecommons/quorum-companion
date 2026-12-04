@@ -121,7 +121,9 @@ data and RNNoise's ~88 KB. Expect the app bundle to grow by roughly 2 MB, not th
 
 `NOTICE` lists Silero (MIT), `silero-vad-crs` and its vendored C port (MIT), `nnnoiseless`
 (BSD-3-Clause), and RNNoise (BSD-3-Clause). No Meetily source was copied; no Natively source was
-read. FOSSA runs on the PR; the new dependencies are MIT and BSD-3-Clause.
+read. This repository has no FOSSA workflow, so no FOSSA scan ran; the two new crates are MIT and
+BSD-3-Clause and both are recorded in `NOTICE`. A FOSSA scan is still the gate before a downstream
+project with that requirement adopts them.
 
 ## Contract impact
 
@@ -137,12 +139,17 @@ bundle) and needs:
    and quorum's `QUORUM_COMPANION_EARLY_MS` pause is reached, score the trailing ~8 s with
    smart-turn and, if the turn is complete, tell the hive to finalize early. That is a **new
    additive event** (a "turn complete" hint with the channel and sample offset), not a change to
-   the audio call.
+   the audio call. smart-turn v3 is Whisper Tiny based, about 8M parameters and about 8 MB in its
+   int8 CPU export (BSD-2-Clause), and only runs after Silero has already reported silence.
 2. `ort` in the companion, pinned: `silero` 0.7.0 compiles only with `ort = "=2.0.0-rc.12"`
    (rc.15 changed `Session::builder`), and its ONNX Runtime must be bundled and located at
    runtime, so macOS `.app`/Windows `.msi`/Linux `.deb` packaging all need the dylib and rpath
    work. That packaging cost is the main open question for C, not the model itself.
 3. Barge-in (RFC Q5): quorum cancels a queued clip when the turn model reports a new speaker.
-   The hook is in quorum's companion `say` queue (`src/companion/adapter.ts`), not in this repo.
+   The hook is quorum's companion `say` chain (`src/companion/adapter.ts`: `sayChain` and
+   `PendingSpeech.settle`): a new-speaker signal settles the pending say with a `cancelled`
+   outcome, and the outbox gains an additive `cancel_speech` field so the companion stops the clip
+   it is playing. That is a `quorum.contract/v1.x` addition, in quorum and the companion, not in
+   this repo.
 4. The same fixture can score C: add `live.persona_timings` for the addressed phrases and count
    false early ends against the truth intervals.
