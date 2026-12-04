@@ -18,6 +18,12 @@ A hive gap answer (409 with an expected sequence) is handled silently: the
 channel jumps to the sequence the hive wants and the audio in between is lost,
 not resent. A hole in the transcript with no message is usually this.
 
+If instead quiet speech or the edges of words are missing, check the speech
+filter. It is on by default and sends what it judges to be non-speech as
+silence. In Settings, lower **Speech detection sensitivity** (a lower value
+keeps more quiet speech), or untick **Clean up audio on this computer before
+sending it**, save, and start a new capture.
+
 ## Capture helper
 
 1. Read the warning in the window: helper log lines are shown as warnings and

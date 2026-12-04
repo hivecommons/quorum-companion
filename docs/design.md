@@ -122,4 +122,4 @@ Mitigation:
 
 ## Not in v1
 
-Spoken replies (virtual microphone), Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression, auto-start at login, a menu-bar-only mode.
+Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression, auto-start at login, a menu-bar-only mode.
