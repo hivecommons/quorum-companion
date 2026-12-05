@@ -15,8 +15,8 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 async function loadWindow() {
   const elements = new Map();
   const listeners = new Map();
-  const element = () => ({
-    hidden: false,
+  const element = (hidden = false) => ({
+    hidden,
     options: [],
     selectedOptions: [],
     dataset: {},
@@ -24,7 +24,8 @@ async function loadWindow() {
     appendChild() {},
   });
   const $ = (id) => {
-    if (!elements.has(id)) elements.set(id, element());
+    // As in ui/index.html, the prompt and live sections start hidden.
+    if (!elements.has(id)) elements.set(id, element(id === "prompt" || id === "live"));
     return elements.get(id);
   };
   const replies = {
@@ -41,7 +42,7 @@ async function loadWindow() {
         event: { listen: (name, handler) => listeners.set(name, handler) },
       },
     },
-    document: { getElementById: $, createElement: element },
+    document: { getElementById: $, createElement: () => element() },
   });
   await settle();
   const emit = async (name, payload) => {
@@ -62,6 +63,7 @@ test("another app's call ending leaves the consent prompt open", async () => {
 test("the prompted app's call ending closes the consent prompt", async () => {
   const { $, emit } = await loadWindow();
   await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  assert.strictEqual($("prompt").hidden, false);
   await emit("call-ended", { bundle_id: "zoom", app: "zoom" });
   assert.strictEqual($("prompt").hidden, true);
   assert.strictEqual($("idle").hidden, false);
