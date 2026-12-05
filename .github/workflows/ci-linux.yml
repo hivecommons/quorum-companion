@@ -27,6 +27,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Window script tests
+        run: node --test scripts/ci/ui_prompt.test.js
       - name: System libraries (WebKitGTK for Tauri, D-Bus for the Secret Service keyring)
         run: |
           sudo apt-get update

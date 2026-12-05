@@ -257,8 +257,9 @@ listen("call-started", (e) => {
   if (!$("live").hidden) return;
   ask(e.payload);
 });
-listen("call-ended", () => {
-  if (!$("prompt").hidden) show("idle");
+listen("call-ended", (e) => {
+  // Detection tracks apps separately: only the prompted app's call ending closes the prompt.
+  if (!$("prompt").hidden && pending && pending.bundle_id === e.payload.bundle_id) show("idle");
 });
 listen("replies", (e) => addReplies(e.payload));
 listen("speech", (e) => addReplies([{ text: String(e.payload) }], true));
