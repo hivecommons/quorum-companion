@@ -618,8 +618,12 @@ fn spawn_replies(
                         let _ = speaker.send(clip);
                     }
                     if r.state != "live" {
-                        let _ = app.emit("meeting-ended", r.state);
-                        stop_session(&app, false);
+                        // A poll still in flight at Stop answers late: this session is already
+                        // over, and ending "the session" now could end the next one.
+                        if ends_session(stop.load(Ordering::SeqCst)) {
+                            let _ = app.emit("meeting-ended", r.state);
+                            stop_session(&app, false);
+                        }
                         return;
                     }
                 }
@@ -630,6 +634,11 @@ fn spawn_replies(
             thread::sleep(REPLIES_POLL);
         }
     });
+}
+
+/// Whether a "meeting no longer live" poll answer still concerns a running session.
+fn ends_session(stop_requested: bool) -> bool {
+    !stop_requested
 }
 
 /// Ends the capture; with `tell_hive` the companion meeting is ended on the hive too.
@@ -747,8 +756,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_stopped, helper_log_line, reserve_start, should_emit, stopped_on_its_own,
-        CAPTURE_STOPPED,
+        capture_stopped, ends_session, helper_log_line, reserve_start, should_emit,
+        stopped_on_its_own, CAPTURE_STOPPED,
     };
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
@@ -809,6 +818,12 @@ mod tests {
             stopped_on_its_own(false, || None),
             Some(CAPTURE_STOPPED.to_string())
         );
+    }
+
+    #[test]
+    fn a_late_poll_answer_after_stop_ends_nothing() {
+        assert!(!ends_session(true));
+        assert!(ends_session(false));
     }
 
     #[test]
