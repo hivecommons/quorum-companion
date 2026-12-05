@@ -359,6 +359,46 @@ mod tests {
         }
     }
 
+    /// Runs non-silent pseudo-noise through the call channel (Silero only, so a kept window is
+    /// byte-identical to its input) in frames that straddle the VAD window.
+    fn gate_noise(vad_threshold: f32) -> (Vec<u8>, Vec<u8>) {
+        let mut f = CaptureFilter::new(
+            false,
+            FilterConfig {
+                vad_threshold,
+                ..config(true)
+            },
+        );
+        assert!(f.vad_active(), "the embedded model must load");
+        let mut seed = 1u32;
+        let pcm: Vec<u8> = (0..4000)
+            .flat_map(|_| {
+                seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
+                ((seed >> 16) as i16 / 4).to_le_bytes()
+            })
+            .collect();
+        let mut out = Vec::new();
+        for frame in pcm.chunks(700) {
+            out.extend(f.process(frame));
+        }
+        out.extend(f.flush());
+        (pcm, out)
+    }
+
+    #[test]
+    fn kept_windows_come_out_unchanged_and_in_order() {
+        // Every probability is at least 0, so every window counts as speech.
+        let (pcm, out) = gate_noise(0.0);
+        assert_eq!(out, pcm);
+    }
+
+    #[test]
+    fn windows_below_the_threshold_become_digital_silence() {
+        // Noise never reaches a probability of 1, so no window counts as speech.
+        let (pcm, out) = gate_noise(1.0);
+        assert_eq!(out, vec![0u8; pcm.len()]);
+    }
+
     #[test]
     fn digital_silence_stays_silent() {
         let mut f = CaptureFilter::new(true, config(true));
