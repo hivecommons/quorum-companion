@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Ending a capture with the speech filter on no longer crashes the audio reader when the leftover audio is longer than one 32 ms speech-detection window. Before, the last partial chunk of each channel was never sent, and a capture helper that stopped on its own could leave the session open ([#76](https://github.com/hivecommons/quorum-companion/issues/76)).
+
 - The companion now cleans up captured audio on the laptop before sending it: a high-pass filter and RNNoise noise suppression on the microphone, and Silero speech detection on both channels. Windows without speech go out as digital silence, so the upload contract and the hive's segmenter are unchanged. This fixes the noisy-room case where background noise held an utterance open and merged separate speakers into one segment; in the synthetic Spike A fixture the energy-only baselines merged all five utterances into one and the new stage recovered all five. On by default, with a switch and a speech-detection sensitivity under Settings; it fails open if the model cannot load (no audio is silenced; the microphone high-pass and noise suppression still run) ([hivecommons/hive#21409](https://github.com/hivecommons/hive/issues/21409), [SPIKE-A.md](SPIKE-A.md)).
 
 - A spoken reply whose `duration_ms` is out of range (longer than an hour, or too large to time) is now reported failed with `unplayable_duration`, so the hive falls back to chat for it. Before, it could crash Betty's voice for the rest of the meeting: that clip and every later one were neither played nor reported, and none fell back to chat ([#61](https://github.com/hivecommons/quorum-companion/issues/61)).

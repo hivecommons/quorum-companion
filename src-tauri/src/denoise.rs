@@ -193,6 +193,8 @@ impl CaptureFilter {
             let denoised = self.denoise_block(&block);
             self.window.extend_from_slice(&denoised[..valid]);
         }
+        // The tail can push the leftover past one window; only the last partial one is padded.
+        self.drain_windows(&mut out);
         if !self.window.is_empty() {
             let valid = self.window.len();
             let mut block = std::mem::take(&mut self.window);
@@ -221,12 +223,17 @@ impl CaptureFilter {
             block.resize(RNNOISE_FRAME_16K, 0);
             let denoised = self.denoise_block(&block);
             self.window.extend_from_slice(&denoised);
-            while self.window.len() >= VAD_WINDOW {
-                let rest = self.window.split_off(VAD_WINDOW);
-                let block = std::mem::replace(&mut self.window, rest);
-                self.push_window(&block, VAD_WINDOW, out);
-            }
+            self.drain_windows(out);
             self.frame.reserve(RNNOISE_FRAME_16K);
+        }
+    }
+
+    /// Scores every whole VAD window buffered so far.
+    fn drain_windows(&mut self, out: &mut Vec<u8>) {
+        while self.window.len() >= VAD_WINDOW {
+            let rest = self.window.split_off(VAD_WINDOW);
+            let block = std::mem::replace(&mut self.window, rest);
+            self.push_window(&block, VAD_WINDOW, out);
         }
     }
 
@@ -339,6 +346,17 @@ mod tests {
         }
         got += f.flush().len();
         assert_eq!(sent, got);
+    }
+
+    #[test]
+    fn flushes_a_tail_longer_than_one_vad_window() {
+        for is_mic in [true, false] {
+            let mut f = CaptureFilter::new(is_mic, config(true));
+            // 580 samples: 480 wait in the VAD window and 100 in the 10 ms frame.
+            let mut got = f.process(&[0u8; 1160]).len();
+            got += f.flush().len();
+            assert_eq!(got, 1160);
+        }
     }
 
     #[test]
