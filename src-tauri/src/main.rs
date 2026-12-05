@@ -600,7 +600,17 @@ fn spawn_replies(
         let mut after = 0;
         let mut chime = tone::ToneGate::default();
         while !stop.load(Ordering::SeqCst) {
-            match api.replies(&meeting_id, after) {
+            let answer = api.replies(&meeting_id, after);
+            // A poll still in flight at Stop answers late: this session is already over, so
+            // nothing from it may reach the window or end the next session.
+            if !poll_applies(stop.load(Ordering::SeqCst)) {
+                // The speaker still reports a late clip as not played, so the hive uses chat.
+                if let Some(clip) = answer.ok().and_then(|r| r.speech) {
+                    let _ = speaker.send(clip);
+                }
+                return;
+            }
+            match answer {
                 Ok(r) => {
                     after = r.next_seq;
                     if r.tone {
@@ -618,12 +628,8 @@ fn spawn_replies(
                         let _ = speaker.send(clip);
                     }
                     if r.state != "live" {
-                        // A poll still in flight at Stop answers late: this session is already
-                        // over, and ending "the session" now could end the next one.
-                        if ends_session(stop.load(Ordering::SeqCst)) {
-                            let _ = app.emit("meeting-ended", r.state);
-                            stop_session(&app, false);
-                        }
+                        let _ = app.emit("meeting-ended", r.state);
+                        stop_session(&app, false);
                         return;
                     }
                 }
@@ -636,8 +642,8 @@ fn spawn_replies(
     });
 }
 
-/// Whether a "meeting no longer live" poll answer still concerns a running session.
-fn ends_session(stop_requested: bool) -> bool {
+/// Whether a poll answer or error still concerns a running session.
+fn poll_applies(stop_requested: bool) -> bool {
     !stop_requested
 }
 
@@ -756,7 +762,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_stopped, ends_session, helper_log_line, reserve_start, should_emit,
+        capture_stopped, helper_log_line, poll_applies, reserve_start, should_emit,
         stopped_on_its_own, CAPTURE_STOPPED,
     };
     use std::sync::atomic::AtomicBool;
@@ -821,9 +827,9 @@ mod tests {
     }
 
     #[test]
-    fn a_late_poll_answer_after_stop_ends_nothing() {
-        assert!(!ends_session(true));
-        assert!(ends_session(false));
+    fn a_late_poll_answer_after_stop_is_ignored() {
+        assert!(!poll_applies(true));
+        assert!(poll_applies(false));
     }
 
     #[test]

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A replies poll still in flight when you press Stop is now ignored when it answers late. Before, a late "meeting ended" answer could end a newly started session; late lines, the listening chime or a poll error could also still reach the window after Stop.
+
 - The consent prompt now stays open when a different meeting app stops using the microphone. Before, any app's call ending closed the prompt, and the call it was asking about was not offered again.
 
 - Ending a capture with the speech filter on no longer crashes the audio reader when the leftover audio is longer than one 32 ms speech-detection window. Before, the last partial chunk of each channel was never sent, and a capture helper that stopped on its own could leave the session open ([#76](https://github.com/hivecommons/quorum-companion/issues/76)).
