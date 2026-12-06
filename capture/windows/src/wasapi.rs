@@ -337,7 +337,7 @@ pub fn run_play(id: &str) -> ! {
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Activated(Arc<(Mutex<bool>, Condvar)>);
 
-impl IActivateAudioInterfaceCompletionHandler_Impl for Activated {
+impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
     fn ActivateCompleted(
         &self,
         _operation: Option<&IActivateAudioInterfaceAsyncOperation>,
