@@ -18,6 +18,16 @@ Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows p
 
 What leaves your computer: only the audio of a capture you started, only to the hive URL you configured. The companion token is kept in the macOS keychain or in Windows Credential Manager (a generic credential under `dev.hivecommons.quorum-companion`). Settings (hive URL, your display name, the listening chime) are in `~/Library/Application Support/dev.hivecommons.quorum-companion/` on macOS and `%APPDATA%\dev.hivecommons.quorum-companion\` on Windows.
 
+## Diagnostics
+
+Runtime faults (a capture helper that stopped, audio the hive refused or the companion could not send, a replies poll or a spoken reply that failed) are written as one JSON object per line to a local file, so they can still be read after the window is closed or the app restarted:
+
+- macOS: `~/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log`
+- Windows: `%APPDATA%\dev.hivecommons.quorum-companion\diagnostics.log`
+- Linux: `~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`
+
+Each line has `at` (UTC), `component` (`capture`, `send`, `speech`, `poll`, `detect`), `kind` (`network`, `gap`, `status`, `config`, `capture`, `speech`, `internal`), `operation`, `error`, `version`, the retry `attempt` and, for a hive answer, the HTTP `status`. The file is a bounded ring: it never grows past 256 KiB, and when it passes that it is compacted to the newest 500 entries, dropping the oldest first. It is local only and is never sent anywhere, and it holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens: hive reply text and network errors are not copied, and any URL is replaced with `[url]`. The window keeps showing the same warnings as before. The app also exposes a `recent_diagnostics` command (the newest 50 entries) for support tooling.
+
 ## Betty's voice (virtual microphone)
 
 Betty can also speak in a call, but only when you allow it for that meeting and only through a virtual microphone you installed yourself. The companion never installs, bundles or configures an audio driver.

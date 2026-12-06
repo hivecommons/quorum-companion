@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Capture and send faults are now also kept in a durable local diagnostics log (`diagnostics.log` in the app data directory), so they can be read after the window is closed or the app restarted. Each line records the UTC time, component, kind, operation, error, version, retry attempt and HTTP status, and the file is a bounded ring (never past 256 KiB; compacted to the newest 500 entries when it passes that). It is local only and holds no meeting ids, transcript or reply text, audio, URLs or tokens; the window still shows the same warnings, and a `recent_diagnostics` command returns the newest entries. The runbook now points at the file ([#82](https://github.com/hivecommons/quorum-companion/issues/82)).
+
 - A replies poll still in flight when you press Stop is now ignored when it answers late. Before, a late "meeting ended" answer could end a newly started session; late lines, the listening chime or a poll error could also still reach the window after Stop.
 
 - The consent prompt now stays open when a different meeting app stops using the microphone. Before, any app's call ending closed the prompt, and the call it was asking about was not offered again.

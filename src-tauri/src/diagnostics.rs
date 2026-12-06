@@ -1,0 +1,342 @@
+//! A small, bounded, local record of runtime faults.
+//!
+//! Every fault the companion reports to the window (a capture helper that stopped, audio the hive
+//! refused or the app could not send, a replies poll or a spoken reply that failed) is also
+//! appended here as one JSON object per line, so it can be read after the window has closed or the
+//! app has restarted. The file is a ring: once it grows past `MAX_BYTES` it is compacted to the
+//! newest `KEEP_LINES` lines, so it never grows without bound. It is local only; nothing is sent
+//! off the computer.
+//!
+//! Privacy (CONTRIBUTING.md, consent): a record must never hold meeting ids, participant names,
+//! transcript or reply text, audio, URLs or tokens. Callers pass bounded fields only, hive status
+//! replies and network errors are not copied, and [`sanitize`] caps the text and replaces any URL
+//! with `[url]`.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+/// The log file's name inside the app data directory.
+pub const FILE_NAME: &str = "diagnostics.log";
+/// The file is compacted once it grows past this, keeping it small.
+pub const MAX_BYTES: u64 = 256 * 1024;
+/// How many of the newest lines a compaction keeps.
+pub const KEEP_LINES: usize = 500;
+/// How many characters of an error survive [`sanitize`].
+pub const MAX_ERROR_CHARS: usize = 200;
+/// How many records the `recent_diagnostics` command returns.
+pub const RECENT_LIMIT: usize = 50;
+
+/// Serializes appends and compactions: faults are recorded from several threads at once.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Which part of the companion the fault came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Component {
+    Capture,
+    Send,
+    Speech,
+    Poll,
+    Detect,
+}
+
+impl Component {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Component::Capture => "capture",
+            Component::Send => "send",
+            Component::Speech => "speech",
+            Component::Poll => "poll",
+            Component::Detect => "detect",
+        }
+    }
+}
+
+/// What kind of fault it was, coarse enough to be safe to record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Network,
+    Gap,
+    Status,
+    Config,
+    Capture,
+    Speech,
+    Internal,
+}
+
+impl Kind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Kind::Network => "network",
+            Kind::Gap => "gap",
+            Kind::Status => "status",
+            Kind::Config => "config",
+            Kind::Capture => "capture",
+            Kind::Speech => "speech",
+            Kind::Internal => "internal",
+        }
+    }
+}
+
+/// One fault, as written to the log and read back from it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Record {
+    /// UTC, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub at: String,
+    pub component: String,
+    pub kind: String,
+    pub operation: String,
+    /// The sanitized message; see [`sanitize`].
+    pub error: String,
+    /// The companion's version when the fault was recorded.
+    pub version: String,
+    /// The send attempt that failed (0 when the fault is not a retry).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempt: u32,
+    /// The hive's HTTP status, when the fault was an answer rather than a transport error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<u16>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl Record {
+    /// A fault at the current time with no retry attempt and no HTTP status.
+    pub fn new(
+        component: Component,
+        kind: Kind,
+        operation: &str,
+        error: &str,
+        version: &str,
+    ) -> Record {
+        Record {
+            at: now(),
+            component: component.as_str().to_string(),
+            kind: kind.as_str().to_string(),
+            operation: operation.to_string(),
+            error: sanitize(error),
+            version: version.to_string(),
+            attempt: 0,
+            status: None,
+        }
+    }
+}
+
+pub fn path(dir: &Path) -> PathBuf {
+    dir.join(FILE_NAME)
+}
+
+/// Appends one fault, compacting the file when it has grown past `MAX_BYTES`. Best effort: a
+/// diagnostics failure is never worth failing a capture over.
+pub fn record(dir: &Path, entry: &Record) -> Result<(), String> {
+    let line = serde_json::to_string(entry).map_err(|e| e.to_string())?;
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let file = path(dir);
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&file)
+        .map_err(|e| e.to_string())?;
+    writeln!(f, "{line}").map_err(|e| e.to_string())?;
+    drop(f);
+    if fs::metadata(&file).map(|m| m.len()).unwrap_or(0) > MAX_BYTES {
+        compact(&file).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The newest `limit` faults, oldest first. A torn or corrupt line (for example from a crash
+/// during an append) is skipped, and a missing file reads as no faults.
+pub fn recent(dir: &Path, limit: usize) -> Vec<Record> {
+    let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(body) = fs::read_to_string(path(dir)) else {
+        return Vec::new();
+    };
+    let mut records: Vec<Record> = body
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    if records.len() > limit {
+        records.drain(..records.len() - limit);
+    }
+    records
+}
+
+/// Keeps the newest `KEEP_LINES` lines, and drops the oldest of those until the file fits
+/// `MAX_BYTES`. Written to a temporary file and renamed so a crash cannot leave a half file.
+fn compact(file: &Path) -> std::io::Result<()> {
+    let body = fs::read_to_string(file)?;
+    let mut lines: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.len() > KEEP_LINES {
+        lines.drain(..lines.len() - KEEP_LINES);
+    }
+    let mut start = 0;
+    let mut total: usize = lines.iter().map(|l| l.len() + 1).sum();
+    while total > MAX_BYTES as usize && start + 1 < lines.len() {
+        total -= lines[start].len() + 1;
+        start += 1;
+    }
+    let kept = lines[start..].join("\n");
+    let tmp = file.with_extension("log.tmp");
+    fs::write(&tmp, format!("{kept}\n"))?;
+    fs::rename(&tmp, file)
+}
+
+/// Caps the text at `MAX_ERROR_CHARS` and replaces each URL with `[url]`, so a record cannot
+/// carry a hive URL or a token embedded in one.
+pub fn sanitize(text: &str) -> String {
+    truncate(&redact_urls(text), MAX_ERROR_CHARS)
+}
+
+fn redact_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = find_url(rest) {
+        out.push_str(&rest[..pos]);
+        out.push_str("[url]");
+        rest = &rest[pos..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn find_url(text: &str) -> Option<usize> {
+    match (text.find("http://"), text.find("https://")) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars).collect();
+    out.push_str("...");
+    out
+}
+
+/// The current UTC time in the record's `YYYY-MM-DDTHH:MM:SSZ` form.
+pub fn now() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0);
+    timestamp(ms)
+}
+
+/// Milliseconds since the Unix epoch as a UTC timestamp (no date dependency, one small function).
+fn timestamp(ms: u64) -> String {
+    let secs = ms / 1000;
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let (h, mi, s) = (rem / 3_600, (rem % 3_600) / 60, rem % 60);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("qc-diagnostics-{name}-{}", std::process::id()))
+    }
+
+    fn sample(attempt: u32) -> Record {
+        Record {
+            at: "2026-12-06T12:00:00Z".into(),
+            component: Component::Send.as_str().into(),
+            kind: Kind::Network.as_str().into(),
+            operation: "audio send".into(),
+            error: "cannot reach the hive".into(),
+            version: "0.2.0".into(),
+            attempt,
+            status: None,
+        }
+    }
+
+    #[test]
+    fn a_fault_is_readable_after_the_window_is_gone() {
+        let dir = temp("survive");
+        let _ = fs::remove_dir_all(&dir);
+        record(&dir, &sample(0)).unwrap();
+        // A fresh read of the file alone, as after the window closed or the app restarted.
+        let back = recent(&dir, 10);
+        assert_eq!(back, vec![sample(0)]);
+        assert_eq!(back[0].at, "2026-12-06T12:00:00Z");
+        assert_eq!(back[0].component, "send");
+        assert_eq!(back[0].kind, "network");
+        assert_eq!(back[0].version, "0.2.0");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_log_is_a_bounded_ring() {
+        let dir = temp("bounded");
+        let _ = fs::remove_dir_all(&dir);
+        for attempt in 0..3_000u32 {
+            record(&dir, &sample(attempt)).unwrap();
+        }
+        let size = fs::metadata(path(&dir)).unwrap().len();
+        assert!(size <= MAX_BYTES, "the log grew to {size} bytes");
+        let all = recent(&dir, usize::MAX);
+        // Compaction dropped the oldest entries, and the newest fault survives.
+        assert!(all.len() < 3_000, "no compaction happened");
+        assert!(all.first().unwrap().attempt > 0, "old entries were kept");
+        assert_eq!(all.last().unwrap().attempt, 2_999);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_torn_line_is_skipped_when_reading() {
+        let dir = temp("torn");
+        let _ = fs::remove_dir_all(&dir);
+        record(&dir, &sample(1)).unwrap();
+        // Simulate a crash mid-append: a valid line followed by a line cut off before the end.
+        let mut body = fs::read_to_string(path(&dir)).unwrap();
+        body.push_str("{\"at\":\"2026-12-06T12:00:01Z\"\n");
+        fs::write(path(&dir), body).unwrap();
+        assert_eq!(recent(&dir, 10), vec![sample(1)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn urls_are_redacted_and_long_text_is_capped() {
+        assert_eq!(
+            sanitize("cannot reach https://hive.example/x?token=abc after 750 ms"),
+            "cannot reach [url] after 750 ms"
+        );
+        assert!(!sanitize("http://h.example/b").contains("h.example"));
+        let long = sanitize(&"x".repeat(MAX_ERROR_CHARS + 100));
+        assert_eq!(long.chars().count(), MAX_ERROR_CHARS + 3);
+    }
+
+    #[test]
+    fn timestamps_are_utc() {
+        assert_eq!(timestamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(timestamp(1_767_225_600_000), "2026-01-01T00:00:00Z");
+        assert_eq!(
+            timestamp(1_767_225_600_000 + 86_400_000),
+            "2026-01-02T00:00:00Z"
+        );
+    }
+}

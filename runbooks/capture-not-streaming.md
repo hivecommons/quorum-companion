@@ -8,6 +8,19 @@ The app starts the per-OS capture helper (`quorum-capture`), reads its frames,
 cuts them into one-second chunks per channel and posts each chunk to the hive
 in order. Three things can fail, and the window shows which one:
 
+After the fact (the window was closed, or the app restarted), read the same
+faults from the durable local log described in the README, "Diagnostics":
+
+- macOS: `~/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log`
+- Windows: `%APPDATA%\dev.hivecommons.quorum-companion\diagnostics.log`
+- Linux: `~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`
+
+It is bounded (at most 256 KiB; compacted to the newest 500 entries when it
+passes that) and holds no meeting ids,
+transcripts, audio, URLs or tokens. Each line names the component
+(`capture`, `send`, `poll`, ...), the operation, the kind (`network`, `gap`,
+`status`, ...), the retry attempt and the HTTP status when there was one.
+
 | Window message | Meaning | Where to look |
 |---|---|---|
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |

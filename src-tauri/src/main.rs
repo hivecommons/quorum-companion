@@ -16,6 +16,7 @@
 
 mod audio;
 mod denoise;
+mod diagnostics;
 mod hive;
 mod settings;
 mod speech;
@@ -35,6 +36,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use audio::{Channel, Chunker};
+use diagnostics::{Component, Kind};
 use hive::{Hive, HiveError, Speech, StartRequest};
 
 const HELPER: &str = "quorum-capture";
@@ -57,6 +59,9 @@ const REPLIES_POLL: Duration = Duration::from_secs(2);
 const HELPER_LOG_PREFIX: &str = "quorum-capture: ";
 /// How long the reader waits for the helper's last log line once its stdout has closed.
 const LAST_LOG_WAIT: Duration = Duration::from_secs(1);
+const VAD_UNAVAILABLE: &str =
+    "speech detection is unavailable; audio is sent without the speech filter";
+const QUEUE_FULL: &str = "the hive is not keeping up; some audio was dropped";
 
 struct Session {
     meeting_id: String,
@@ -157,6 +162,62 @@ fn client(app: &AppHandle) -> Result<Hive, String> {
     }
     let token = settings::token(&s.hive_url).unwrap_or_default();
     Hive::new(&s.hive_url, &token).map_err(|e| e.to_string())
+}
+
+/// Appends one fault to the durable local log (diagnostics.rs); a diagnostics failure is ignored.
+fn record_fault(
+    app: &AppHandle,
+    component: Component,
+    kind: Kind,
+    operation: &str,
+    error: &str,
+    attempt: u32,
+    status: Option<u16>,
+) {
+    let Ok(dir) = app.path().app_data_dir() else {
+        return;
+    };
+    let mut entry = diagnostics::Record::new(
+        component,
+        kind,
+        operation,
+        error,
+        &app.package_info().version.to_string(),
+    );
+    entry.attempt = attempt;
+    entry.status = status;
+    let _ = diagnostics::record(&dir, &entry);
+}
+
+/// [`record_fault`] for a fault that is neither a retry nor an HTTP answer.
+fn fault(app: &AppHandle, component: Component, kind: Kind, operation: &str, error: &str) {
+    record_fault(app, component, kind, operation, error, 0, None);
+}
+
+/// How a hive error is recorded: the kind, the HTTP status when there is one, and a message that
+/// carries no hive reply text, URL or token (the window still shows the full error).
+fn hive_fault(e: &HiveError) -> (Kind, Option<u16>, String) {
+    match e {
+        HiveError::Gap { expected } => (
+            Kind::Gap,
+            None,
+            format!("chunk out of order; the hive expects {expected}"),
+        ),
+        HiveError::Status { status, .. } => (
+            Kind::Status,
+            Some(*status),
+            format!("hive answered {status}"),
+        ),
+        HiveError::Network(_) => (Kind::Network, None, "cannot reach the hive".to_string()),
+        HiveError::Config(message) => (Kind::Config, None, message.clone()),
+    }
+}
+
+/// The most recent faults recorded on this computer (diagnostics.rs), for support.
+#[tauri::command]
+fn recent_diagnostics(app: AppHandle) -> Result<Vec<diagnostics::Record>, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(diagnostics::recent(&dir, diagnostics::RECENT_LIMIT))
 }
 
 #[tauri::command]
@@ -312,19 +373,33 @@ fn start_blocking(
     let hive = Arc::new(client(&app)?);
     let saved = settings::load(&config_dir(&app)?);
     let speech_allowed = speech::allowed_field(speech_tick, &saved.speech_device);
-    let meeting = hive
-        .start(&StartRequest {
-            title: &title,
-            app: &app_name,
-            host_name: &saved.host_name,
-            consent_version: &consent_version,
-            consent_attested: true,
-            speech_allowed,
-        })
-        .map_err(|e| e.to_string())?;
+    let meeting = match hive.start(&StartRequest {
+        title: &title,
+        app: &app_name,
+        host_name: &saved.host_name,
+        consent_version: &consent_version,
+        consent_attested: true,
+        speech_allowed,
+    }) {
+        Ok(meeting) => meeting,
+        Err(e) => {
+            let (kind, status, error) = hive_fault(&e);
+            record_fault(
+                &app,
+                Component::Send,
+                kind,
+                "start meeting",
+                &error,
+                0,
+                status,
+            );
+            return Err(e.to_string());
+        }
+    };
     let mut helper = match spawn_helper(&["capture", &bundle_id], Stdio::piped()) {
         Ok(h) => h,
         Err(e) => {
+            fault(&app, Component::Capture, Kind::Capture, "start helper", &e);
             let _ = hive.end(&meeting.id);
             return Err(e);
         }
@@ -399,6 +474,7 @@ fn spawn_helper_log(app: AppHandle, stderr: std::process::ChildStderr) -> Receiv
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             if let Some(text) = helper_log_line(&line) {
                 let _ = app.emit("capture-warning", text);
+                fault(&app, Component::Capture, Kind::Capture, "helper log", text);
                 last = Some(text.to_string());
             }
         }
@@ -428,9 +504,13 @@ fn spawn_reader(
             (Channel::Call, denoise::CaptureFilter::new(false, filter)),
         ]);
         if filter.enabled && filters.values().any(|f| !f.vad_active()) {
-            let _ = app.emit(
-                "capture-warning",
-                "speech detection is unavailable; audio is sent without the speech filter",
+            let _ = app.emit("capture-warning", VAD_UNAVAILABLE);
+            fault(
+                &app,
+                Component::Capture,
+                Kind::Capture,
+                "speech filter",
+                VAD_UNAVAILABLE,
             );
         }
         loop {
@@ -442,16 +522,28 @@ fn spawn_reader(
                     };
                     for chunk in chunkers.entry(channel).or_default().push(&filtered) {
                         if tx.try_send((channel, chunk)).is_err() {
-                            let _ = app.emit(
-                                "capture-warning",
-                                "the hive is not keeping up; some audio was dropped",
+                            let _ = app.emit("capture-warning", QUEUE_FULL);
+                            fault(
+                                &app,
+                                Component::Send,
+                                Kind::Internal,
+                                "queue audio",
+                                QUEUE_FULL,
                             );
                         }
                     }
                 }
                 Ok(None) => break,
                 Err(e) => {
-                    let _ = app.emit("capture-error", format!("capture helper: {e}"));
+                    let message = format!("capture helper: {e}");
+                    let _ = app.emit("capture-error", &message);
+                    fault(
+                        &app,
+                        Component::Capture,
+                        Kind::Capture,
+                        "read frame",
+                        &message,
+                    );
                     break;
                 }
             }
@@ -472,7 +564,14 @@ fn spawn_reader(
         }
         let reason = || last_log.and_then(|rx| rx.recv_timeout(LAST_LOG_WAIT).ok());
         if let Some(message) = stopped_on_its_own(stop.load(Ordering::SeqCst), reason) {
-            let _ = app.emit("capture-error", message);
+            let _ = app.emit("capture-error", &message);
+            fault(
+                &app,
+                Component::Capture,
+                Kind::Capture,
+                "capture stopped",
+                &message,
+            );
             stop_session(&app, true);
         }
     });
@@ -512,14 +611,42 @@ fn spawn_sender(
                         break;
                     }
                     Err(HiveError::Gap { expected }) if expected != *seq => {
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            Kind::Gap,
+                            "audio send",
+                            &format!("chunk out of order; the hive expects {expected}"),
+                            0,
+                            None,
+                        );
                         *seq = expected;
                     }
                     Err(HiveError::Network(_)) if attempt < SEND_RETRIES => {
                         attempt += 1;
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            Kind::Network,
+                            "audio send",
+                            "cannot reach the hive",
+                            attempt,
+                            None,
+                        );
                         thread::sleep(RETRY_DELAY);
                     }
                     Err(e) => {
+                        let (kind, status, error) = hive_fault(&e);
                         let _ = app.emit("capture-warning", e.to_string());
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            kind,
+                            "audio send",
+                            &error,
+                            attempt,
+                            status,
+                        );
                         *seq += 1;
                         break;
                     }
@@ -569,7 +696,17 @@ fn spawn_speaker(
                 Err(r) => Some(speech::clip_reason(r)),
             };
             if let Err(e) = api.speech(&meeting_id, clip.id, outcome.is_ok(), reason.as_deref()) {
+                let (kind, status, error) = hive_fault(&e);
                 let _ = app.emit("capture-warning", e.to_string());
+                record_fault(
+                    &app,
+                    Component::Send,
+                    kind,
+                    "report speech",
+                    &error,
+                    0,
+                    status,
+                );
             }
             match outcome {
                 Ok(()) => {
@@ -577,7 +714,15 @@ fn spawn_speaker(
                 }
                 // Not worth a warning when the person never opted in: the reply arrives as chat.
                 Err(r) if plan.allowed && r != speech::STOPPED => {
-                    let _ = app.emit("capture-warning", format!("Betty could not speak: {r}"));
+                    let message = format!("Betty could not speak: {r}");
+                    let _ = app.emit("capture-warning", &message);
+                    fault(
+                        &app,
+                        Component::Speech,
+                        Kind::Speech,
+                        "play reply",
+                        &message,
+                    );
                 }
                 Err(_) => {}
             }
@@ -634,7 +779,17 @@ fn spawn_replies(
                     }
                 }
                 Err(e) => {
+                    let (kind, status, error) = hive_fault(&e);
                     let _ = app.emit("capture-warning", e.to_string());
+                    record_fault(
+                        &app,
+                        Component::Poll,
+                        kind,
+                        "poll replies",
+                        &error,
+                        0,
+                        status,
+                    );
                 }
             }
             thread::sleep(REPLIES_POLL);
@@ -660,11 +815,19 @@ fn stop_session(app: &AppHandle, tell_hive: bool) {
     let _ = session.helper.kill();
     let _ = session.helper.wait();
     if tell_hive {
-        if let Ok(hive) = client(app) {
-            let _ = hive.end(&session.meeting_id);
-        }
+        end_meeting(app, &session.meeting_id);
     }
     let _ = app.emit("session-stopped", session.meeting_id);
+}
+
+/// Ends the companion meeting on the hive; a failure is recorded but never shown, as Stop and
+/// quit cannot wait on it.
+fn end_meeting(app: &AppHandle, meeting_id: &str) {
+    let Ok(hive) = client(app) else { return };
+    if let Err(e) = hive.end(meeting_id) {
+        let (kind, status, error) = hive_fault(&e);
+        record_fault(app, Component::Send, kind, "end meeting", &error, 0, status);
+    }
 }
 
 #[tauri::command]
@@ -686,6 +849,7 @@ fn start_detector(app: &AppHandle) {
     let mut child = match spawn_helper(&["detect"], Stdio::inherit()) {
         Ok(c) => c,
         Err(e) => {
+            fault(app, Component::Detect, Kind::Internal, "start detector", &e);
             let _ = app.emit("capture-error", e);
             return;
         }
@@ -738,7 +902,8 @@ fn main() {
             list_outputs,
             current_session,
             start_capture,
-            stop_capture
+            stop_capture,
+            recent_diagnostics
         ])
         .setup(|app| {
             start_detector(app.handle());
@@ -762,8 +927,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_stopped, helper_log_line, poll_applies, reserve_start, should_emit,
-        stopped_on_its_own, CAPTURE_STOPPED,
+        capture_stopped, helper_log_line, hive_fault, poll_applies, reserve_start, should_emit,
+        stopped_on_its_own, HiveError, CAPTURE_STOPPED,
     };
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
@@ -838,5 +1003,32 @@ mod tests {
             stopped_on_its_own(true, || panic!("the last log is not read")),
             None
         );
+    }
+
+    #[test]
+    fn a_hive_status_fault_keeps_the_status_but_not_the_reply_text() {
+        let e = HiveError::Status {
+            status: 403,
+            message: "meeting 4242: the transcript says hello (https://hive.example/x?token=abc)"
+                .into(),
+        };
+        let (kind, status, error) = hive_fault(&e);
+        assert_eq!(kind, crate::diagnostics::Kind::Status);
+        assert_eq!(status, Some(403));
+        assert!(!error.contains("4242"));
+        assert!(!error.contains("hello"));
+        assert!(!error.contains("https://"));
+    }
+
+    #[test]
+    fn a_network_fault_does_not_record_the_hive_url() {
+        let e = HiveError::Network(
+            "error sending request for url (https://hive.example/api/companion)".into(),
+        );
+        let (kind, status, error) = hive_fault(&e);
+        assert_eq!(kind, crate::diagnostics::Kind::Network);
+        assert_eq!(status, None);
+        assert!(!error.contains("https://"));
+        assert!(!error.contains("hive.example"));
     }
 }
