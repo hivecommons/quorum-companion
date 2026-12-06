@@ -422,6 +422,7 @@ fn start_blocking(
         denoise::FilterConfig::from_settings(saved.noise_suppression, saved.vad_threshold),
     );
     spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
+    let barge = Arc::new(speech::Barge::default());
     let speaker = spawn_speaker(
         app.clone(),
         hive.clone(),
@@ -431,8 +432,16 @@ fn start_blocking(
             device: saved.speech_device,
         },
         stop.clone(),
+        barge.clone(),
     );
-    spawn_replies(app.clone(), hive, meeting.id.clone(), stop.clone(), speaker);
+    spawn_replies(
+        app.clone(),
+        hive,
+        meeting.id.clone(),
+        stop.clone(),
+        speaker,
+        barge,
+    );
 
     let view = SessionView {
         meeting_id: meeting.id.clone(),
@@ -663,11 +672,16 @@ struct SpeechPlan {
 }
 
 /// Plays one clip into the chosen device through the helper's `play` mode, or says why not.
-fn play_clip(plan: &SpeechPlan, clip: &Speech, stop: &AtomicBool) -> Result<(), String> {
+fn play_clip(
+    plan: &SpeechPlan,
+    clip: &Speech,
+    stop: &AtomicBool,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let wav = speech::gate(plan.allowed, &plan.device, &clip.audio)?;
     let mut command = helper_command()?;
     command.args(["play", &plan.device]);
-    speech::play(command, &wav, clip.duration_ms, stop)
+    speech::play_cancellable(command, &wav, clip.duration_ms, stop, cancel)
 }
 
 /// Plays spoken replies strictly one at a time in arrival order (the hive's spoken AI disclosure
@@ -681,16 +695,25 @@ fn spawn_speaker(
     meeting_id: String,
     plan: SpeechPlan,
     stop: Arc<AtomicBool>,
+    barge: Arc<speech::Barge>,
 ) -> mpsc::Sender<Speech> {
     let (tx, rx) = mpsc::channel::<Speech>();
     thread::spawn(move || {
         for clip in rx {
             // Stop is checked again while the clip plays, so Stop cuts it off mid-sentence.
+            // A clip cancelled (barge-in) while queued is dropped, and one cancelled while
+            // playing is cut off; neither is reported, quorum settled it as cancelled already.
+            let Some(abort) = barge.begin(clip.id) else {
+                continue;
+            };
             let outcome = if stop.load(Ordering::SeqCst) {
                 Err(speech::STOPPED.to_string())
             } else {
-                play_clip(&plan, &clip, &stop)
+                play_clip(&plan, &clip, &stop, &abort)
             };
+            if barge.finish(clip.id) || outcome == Err(speech::CANCELLED.to_string()) {
+                continue;
+            }
             let reason = match &outcome {
                 Ok(()) => None,
                 Err(r) => Some(speech::clip_reason(r)),
@@ -740,6 +763,7 @@ fn spawn_replies(
     meeting_id: String,
     stop: Arc<AtomicBool>,
     speaker: mpsc::Sender<Speech>,
+    barge: Arc<speech::Barge>,
 ) {
     thread::spawn(move || {
         let mut after = 0;
@@ -751,6 +775,7 @@ fn spawn_replies(
             if !poll_applies(stop.load(Ordering::SeqCst)) {
                 // The speaker still reports a late clip as not played, so the hive uses chat.
                 if let Some(clip) = answer.ok().and_then(|r| r.speech) {
+                    barge.queued(clip.id);
                     let _ = speaker.send(clip);
                 }
                 return;
@@ -769,7 +794,12 @@ fn spawn_replies(
                     if !r.lines.is_empty() {
                         let _ = app.emit("replies", r.lines);
                     }
+                    // Stop the named clip first, then queue the newer one.
+                    if let Some(c) = &r.cancel_speech {
+                        barge.cancel(c.id);
+                    }
                     if let Some(clip) = r.speech {
+                        barge.queued(clip.id);
                         let _ = speaker.send(clip);
                     }
                     if r.state != "live" {

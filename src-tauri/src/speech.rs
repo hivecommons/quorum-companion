@@ -8,9 +8,11 @@
 //! device is chosen. The companion never installs an audio driver and never plays a clip on the
 //! default output.
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -26,6 +28,8 @@ pub const BAD_AUDIO: &str = "unreadable_audio";
 pub const TIMED_OUT: &str = "playback_timed_out";
 /// Reason reported for a clip cut short (or never started) because the person pressed Stop.
 pub const STOPPED: &str = "stopped";
+/// Internal outcome of a clip the hive cancelled (barge-in); it is never reported to the hive.
+pub const CANCELLED: &str = "cancelled";
 /// Reason reported for a clip whose `duration_ms` is past `MAX_CLIP` or gives no usable deadline.
 pub const BAD_DURATION: &str = "unplayable_duration";
 /// Quorum keeps a reason to its first 200 characters.
@@ -36,6 +40,73 @@ const PLAY_POLL: Duration = Duration::from_millis(50);
 /// The longest clip played. A spoken reply is a sentence or two; anything near this is a broken
 /// `duration_ms`, and a deadline that far out would hold the speaker for every later clip.
 const MAX_CLIP: Duration = Duration::from_secs(60 * 60);
+
+/// Which clips are waiting or playing, so a `cancel_speech` from the hive can stop the right one.
+/// A clip is known from the moment it is queued until it finishes; an id that is not known (it
+/// already finished, or never arrived) is ignored.
+#[derive(Default)]
+pub struct Barge {
+    state: Mutex<BargeState>,
+}
+
+#[derive(Default)]
+struct BargeState {
+    known: HashSet<u64>,
+    cancelled: HashSet<u64>,
+    playing: Option<u64>,
+    abort: Arc<AtomicBool>,
+}
+
+impl Barge {
+    /// Notes a clip as queued for the speaker.
+    pub fn queued(&self, id: u64) {
+        if let Ok(mut s) = self.state.lock() {
+            s.known.insert(id);
+        }
+    }
+
+    /// Cancels clip `id`: a playing clip is stopped, a queued one is dropped when its turn
+    /// comes, an unknown or finished one is ignored. True when something was cancelled.
+    pub fn cancel(&self, id: u64) -> bool {
+        let Ok(mut s) = self.state.lock() else {
+            return false;
+        };
+        if !s.known.contains(&id) {
+            return false;
+        }
+        if s.playing == Some(id) {
+            s.abort.store(true, Ordering::SeqCst);
+        } else {
+            s.cancelled.insert(id);
+        }
+        true
+    }
+
+    /// The speaker is about to play `id`: `None` when it was cancelled while queued, else the
+    /// flag that turns true if it is cancelled while playing.
+    pub fn begin(&self, id: u64) -> Option<Arc<AtomicBool>> {
+        let mut s = self.state.lock().ok()?;
+        if s.cancelled.remove(&id) {
+            s.known.remove(&id);
+            return None;
+        }
+        s.playing = Some(id);
+        s.abort = Arc::new(AtomicBool::new(false));
+        Some(s.abort.clone())
+    }
+
+    /// The speaker is done with `id`; true when it was cancelled meanwhile.
+    pub fn finish(&self, id: u64) -> bool {
+        let Ok(mut s) = self.state.lock() else {
+            return false;
+        };
+        s.known.remove(&id);
+        if s.playing == Some(id) {
+            s.playing = None;
+        }
+        s.abort.load(Ordering::SeqCst)
+    }
+}
 
 /// One audio output device from the helper's `outputs` mode.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -124,10 +195,22 @@ pub fn decode_base64(s: &str) -> Option<Vec<u8>> {
 /// the helper is killed as soon as `stop` is set so no audio goes into the call after Stop. A
 /// non-zero exit is the first line the helper wrote on stderr.
 pub fn play(
+    command: Command,
+    wav: &[u8],
+    duration_ms: u64,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    play_cancellable(command, wav, duration_ms, stop, &AtomicBool::new(false))
+}
+
+/// Like `play`, and `cancel` (the hive's `cancel_speech` for this clip) also kills the helper at
+/// once and answers `CANCELLED`.
+pub fn play_cancellable(
     mut command: Command,
     wav: &[u8],
     duration_ms: u64,
     stop: &AtomicBool,
+    cancel: &AtomicBool,
 ) -> Result<(), String> {
     if stop.load(Ordering::SeqCst) {
         return Err(STOPPED.into());
@@ -165,6 +248,11 @@ pub fn play(
             let _ = child.kill();
             let _ = child.wait();
             return Err(STOPPED.into());
+        }
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CANCELLED.into());
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -315,5 +403,56 @@ mod tests {
         assert_eq!(got, Err(STOPPED.into()));
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(play(sh("exit 0"), b"RIFF", 0, &stop), Err(STOPPED.into()));
+    }
+
+    #[test]
+    fn cancel_hits_a_queued_or_playing_clip_and_ignores_the_rest() {
+        let barge = Barge::default();
+        assert!(!barge.cancel(9), "unknown id");
+        barge.queued(1);
+        barge.queued(2);
+        let abort = barge.begin(1).expect("clip 1 plays");
+        assert!(barge.cancel(1));
+        assert!(abort.load(Ordering::SeqCst));
+        assert!(barge.finish(1));
+        assert!(barge.cancel(2));
+        assert!(barge.begin(2).is_none(), "queued clip is dropped");
+        assert!(!barge.cancel(1), "finished id is ignored");
+    }
+
+    #[test]
+    fn an_uncancelled_clip_plays_as_before() {
+        let barge = Barge::default();
+        barge.queued(1);
+        let abort = barge.begin(1).unwrap();
+        assert!(!abort.load(Ordering::SeqCst));
+        assert!(!barge.finish(1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_kills_a_clip_in_flight() {
+        let stop = AtomicBool::new(false);
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let presser = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let got = play_cancellable(
+            sh("cat >/dev/null; exec sleep 30"),
+            b"RIFF",
+            60_000,
+            &stop,
+            &cancel,
+        );
+        presser.join().unwrap();
+        assert_eq!(got, Err(CANCELLED.into()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        // No cancel: a normal clip still plays to the end.
+        let idle = AtomicBool::new(false);
+        let ok = play_cancellable(sh("[ $(wc -c) -eq 4 ]"), b"RIFF", 0, &stop, &idle);
+        assert_eq!(ok, Ok(()));
     }
 }
