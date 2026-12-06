@@ -194,6 +194,7 @@ pub fn decode_base64(s: &str) -> Option<Vec<u8>> {
 /// own thread so a helper that never reads stdin cannot hold the speaker past that deadline, and
 /// the helper is killed as soon as `stop` is set so no audio goes into the call after Stop. A
 /// non-zero exit is the first line the helper wrote on stderr.
+#[cfg(test)]
 pub fn play(
     command: Command,
     wav: &[u8],
