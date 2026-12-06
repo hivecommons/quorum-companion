@@ -90,14 +90,9 @@ pub struct Replies {
     #[serde(default)]
     pub speech: Option<Speech>,
     /// Stop playing this clip now (once; barge-in, quorum docs/contract.md "Companion audio").
+    /// Quorum sends the clip id as a bare number: `"cancel_speech":3`.
     #[serde(default)]
-    pub cancel_speech: Option<CancelSpeech>,
-}
-
-/// The clip the hive wants stopped; quorum already settled its `say` as cancelled.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-pub struct CancelSpeech {
-    pub id: u64,
+    pub cancel_speech: Option<u64>,
 }
 
 /// A spoken reply (quorum docs/contract.md, "Companion audio"): `audio` is a base64 WAV file
@@ -344,11 +339,12 @@ mod tests {
         let none: Replies = serde_json::from_str(r#"{"next_seq":0,"state":"live"}"#).unwrap();
         assert_eq!(none.speech, None);
         assert_eq!(none.cancel_speech, None);
+        // Quorum sends the id as a bare number; hive relays it unchanged (hive#21916).
         let both: Replies = serde_json::from_str(
-            r#"{"next_seq":1,"state":"live","cancel_speech":{"id":4},"speech":{"id":5}}"#,
+            r#"{"next_seq":1,"state":"live","cancel_speech":4,"speech":{"id":5}}"#,
         )
         .unwrap();
-        assert_eq!(both.cancel_speech, Some(CancelSpeech { id: 4 }));
+        assert_eq!(both.cancel_speech, Some(4));
         assert_eq!(both.speech.map(|c| c.id), Some(5));
     }
 

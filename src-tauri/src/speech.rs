@@ -41,11 +41,29 @@ const PLAY_POLL: Duration = Duration::from_millis(50);
 /// `duration_ms`, and a deadline that far out would hold the speaker for every later clip.
 const MAX_CLIP: Duration = Duration::from_secs(60 * 60);
 
+/// Read `QUORUM_BARGE_IN` (default false) the way quorum does: 1, true, yes or on.
+pub fn barge_in_enabled() -> bool {
+    parse_barge_in(std::env::var("QUORUM_BARGE_IN").ok().as_deref())
+}
+
+/// Whether a `QUORUM_BARGE_IN` value turns barge-in on. Anything else, including unset, is off.
+pub fn parse_barge_in(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim),
+        Some(v) if v.eq_ignore_ascii_case("1")
+            || v.eq_ignore_ascii_case("true")
+            || v.eq_ignore_ascii_case("yes")
+            || v.eq_ignore_ascii_case("on")
+    )
+}
+
 /// Which clips are waiting or playing, so a `cancel_speech` from the hive can stop the right one.
 /// A clip is known from the moment it is queued until it finishes; an id that is not known (it
-/// already finished, or never arrived) is ignored.
+/// already finished, or never arrived) is ignored. Off unless `QUORUM_BARGE_IN` is set on the
+/// companion as well as on quorum, so enabling it on one side alone changes nothing.
 #[derive(Default)]
 pub struct Barge {
+    enabled: bool,
     state: Mutex<BargeState>,
 }
 
@@ -58,6 +76,17 @@ struct BargeState {
 }
 
 impl Barge {
+    pub fn new(enabled: bool) -> Barge {
+        Barge {
+            enabled,
+            state: Mutex::new(BargeState::default()),
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
     /// Notes a clip as queued for the speaker.
     pub fn queued(&self, id: u64) {
         if let Ok(mut s) = self.state.lock() {
@@ -68,6 +97,9 @@ impl Barge {
     /// Cancels clip `id`: a playing clip is stopped, a queued one is dropped when its turn
     /// comes, an unknown or finished one is ignored. True when something was cancelled.
     pub fn cancel(&self, id: u64) -> bool {
+        if !self.enabled() {
+            return false;
+        }
         let Ok(mut s) = self.state.lock() else {
             return false;
         };
@@ -408,7 +440,7 @@ mod tests {
 
     #[test]
     fn cancel_hits_a_queued_or_playing_clip_and_ignores_the_rest() {
-        let barge = Barge::default();
+        let barge = Barge::new(true);
         assert!(!barge.cancel(9), "unknown id");
         barge.queued(1);
         barge.queued(2);
@@ -422,8 +454,42 @@ mod tests {
     }
 
     #[test]
+    fn a_cancellation_leaves_a_different_clip_playing() {
+        let barge = Barge::new(true);
+        barge.queued(1);
+        barge.queued(2);
+        let abort = barge.begin(1).unwrap();
+        assert!(barge.cancel(2), "clip 2 is queued");
+        assert!(!abort.load(Ordering::SeqCst), "clip 1 must keep playing");
+        assert!(!barge.finish(1));
+        assert!(barge.begin(2).is_none());
+    }
+
+    #[test]
+    fn nothing_happens_when_barge_in_is_off() {
+        let barge = Barge::new(false);
+        barge.queued(1);
+        let abort = barge.begin(1).unwrap();
+        assert!(!barge.cancel(1), "the field is ignored with the flag off");
+        assert!(!abort.load(Ordering::SeqCst));
+        assert!(!barge.finish(1));
+    }
+
+    #[test]
+    fn the_setting_matches_quorums_values_and_defaults_off() {
+        for on in ["1", "true", "TRUE", " yes ", "on"] {
+            assert!(parse_barge_in(Some(on)), "{on}");
+        }
+        for off in ["0", "false", "no", "off", "", "banana"] {
+            assert!(!parse_barge_in(Some(off)), "{off}");
+        }
+        assert!(!parse_barge_in(None));
+        assert!(!Barge::default().enabled());
+    }
+
+    #[test]
     fn an_uncancelled_clip_plays_as_before() {
-        let barge = Barge::default();
+        let barge = Barge::new(true);
         barge.queued(1);
         let abort = barge.begin(1).unwrap();
         assert!(!abort.load(Ordering::SeqCst));

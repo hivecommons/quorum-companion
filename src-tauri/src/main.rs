@@ -422,7 +422,7 @@ fn start_blocking(
         denoise::FilterConfig::from_settings(saved.noise_suppression, saved.vad_threshold),
     );
     spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
-    let barge = Arc::new(speech::Barge::default());
+    let barge = Arc::new(speech::Barge::new(speech::barge_in_enabled()));
     let speaker = spawn_speaker(
         app.clone(),
         hive.clone(),
@@ -795,8 +795,8 @@ fn spawn_replies(
                         let _ = app.emit("replies", r.lines);
                     }
                     // Stop the named clip first, then queue the newer one.
-                    if let Some(c) = &r.cancel_speech {
-                        barge.cancel(c.id);
+                    if let Some(id) = r.cancel_speech {
+                        barge.cancel(id);
                     }
                     if let Some(clip) = r.speech {
                         barge.queued(clip.id);
