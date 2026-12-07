@@ -295,12 +295,17 @@ pub struct SmartTurn {
     session: Session,
 }
 
-/// A one-thread session with every graph optimization, as the sidecar configures it.
+/// A one-thread session with every graph optimization, as the sidecar configures it, plus the
+/// precise quantized matmul. The model is int8 quantized, and on x86-64 CPUs without VNNI ONNX
+/// Runtime's default U8S8 matmul can saturate (the likely reason one known input scored 0.15
+/// instead of the sidecar's 0.89 on a Linux CI runner). ONNX Runtime applies this only where that
+/// overflow can happen (x86-64 without VNNI), so Apple Silicon and VNNI CPUs score as before.
 fn session(model: &Path) -> ort::Result<Session> {
     let mut builder = Session::builder()?
         .with_optimization_level(GraphOptimizationLevel::All)?
         .with_intra_threads(1)?
-        .with_inter_threads(1)?;
+        .with_inter_threads(1)?
+        .with_precise_qmm()?;
     builder.commit_from_file(model)
 }
 

@@ -60,6 +60,9 @@ jobs:
       - name: Rust format, lint and tests (app)
         working-directory: src-tauri
         run: |
+          # The smart-turn parity test depends on the CPU's quantized matmul path; record it.
+          grep -m1 'model name' /proc/cpuinfo
+          grep -o -m1 -w -e avx512_vnni -e avx_vnni /proc/cpuinfo || echo "no VNNI"
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
