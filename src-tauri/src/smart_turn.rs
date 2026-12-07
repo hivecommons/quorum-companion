@@ -353,7 +353,9 @@ impl SmartTurn {
             .first()
             .ok_or_else(|| "smart-turn returned an empty output".to_string())?;
         if !(0.0..=1.0).contains(&probability) {
-            return Err(format!("smart-turn returned {probability}, not a probability"));
+            return Err(format!(
+                "smart-turn returned {probability}, not a probability"
+            ));
         }
         Ok(probability)
     }
@@ -525,9 +527,15 @@ mod tests {
         let paths = ModelPaths::bundled(Path::new("res"));
         assert_eq!(paths.model, Path::new("res/smart-turn").join(MODEL_FILE));
         if cfg!(target_os = "macos") {
-            assert_eq!(paths.runtime, Path::new("res/../Frameworks").join(RUNTIME_FILE));
+            assert_eq!(
+                paths.runtime,
+                Path::new("res/../Frameworks").join(RUNTIME_FILE)
+            );
         } else {
-            assert_eq!(paths.runtime, Path::new("res/smart-turn").join(RUNTIME_FILE));
+            assert_eq!(
+                paths.runtime,
+                Path::new("res/smart-turn").join(RUNTIME_FILE)
+            );
         }
     }
 
