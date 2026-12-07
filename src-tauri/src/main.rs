@@ -19,6 +19,7 @@ mod denoise;
 mod diagnostics;
 mod hive;
 mod settings;
+mod smart_turn;
 mod speech;
 mod tone;
 
