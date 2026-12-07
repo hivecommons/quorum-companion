@@ -32,3 +32,23 @@ RNNoise (BSD-3-Clause)
   Copyright (c) 2017-2018 Jean-Marc Valin
   Copyright (c) 2005-2017 Xiph.Org Foundation
   https://gitlab.xiph.org/xiph/rnnoise
+
+Smart-turn (src-tauri/src/smart_turn.rs, dormant: nothing in the capture path calls it yet)
+uses the components below. The library and the model are downloaded at build time by
+scripts/fetch-smart-turn.sh, pinned by SHA-256, and shipped in the app bundle.
+
+ONNX Runtime (MIT)
+  Copyright (c) Microsoft Corporation
+  https://github.com/microsoft/onnxruntime
+  Shipped as a dynamic library, loaded at runtime. Its LICENSE and ThirdPartyNotices.txt are
+  shipped next to it (smart-turn/onnxruntime-LICENSE.txt and
+  smart-turn/onnxruntime-ThirdPartyNotices.txt in the app's resources).
+
+ort (MIT OR Apache-2.0)
+  Copyright (c) 2023-2026 pyke.io
+  https://github.com/pykeio/ort
+  Rust bindings for ONNX Runtime.
+
+smart-turn v3.2 model (BSD-2-Clause)
+  Copyright (c) 2024-2025, Daily
+  https://huggingface.co/pipecat-ai/smart-turn-v3

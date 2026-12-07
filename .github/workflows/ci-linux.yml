@@ -74,9 +74,25 @@ jobs:
           dpkg-deb -f "$deb" Depends > /tmp/deb-depends.txt
           cat /tmp/deb-depends.txt >&2
           grep -q pipewire-bin /tmp/deb-depends.txt
+          grep -q 'smart-turn/libonnxruntime.so$' /tmp/deb-contents.txt
+          grep -q 'smart-turn/smart-turn-v3.2-cpu.onnx$' /tmp/deb-contents.txt
           helper=capture/linux/target/x86_64-unknown-linux-gnu/release/quorum-capture
           # No PipeWire on the runner: list still prints one JSON array.
           "$helper" list < /dev/null | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin), list)'
+      - name: Smart-turn self-test from the .deb and the AppImage (bundled ONNX Runtime, one inference)
+        run: |
+          set -euo pipefail
+          bundle="$PWD/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle"
+          # The .deb unpacked as dpkg would install it: the app finds ../lib/<product>/ from /usr/bin.
+          dpkg-deb -x "$(ls "$bundle"/deb/*.deb)" /tmp/deb-root
+          exe="$(find /tmp/deb-root/usr/bin -type f ! -name 'quorum-capture*' | head -n1)"
+          "$exe" --smart-turn-selftest < /dev/null
+          # The AppImage's own tree, without FUSE.
+          appimage="$(ls "$bundle"/appimage/*.AppImage)"
+          chmod +x "$appimage"
+          (cd /tmp && "$appimage" --appimage-extract > /dev/null)
+          exe="$(find /tmp/squashfs-root/usr/bin -type f ! -name 'quorum-capture*' | head -n1)"
+          "$exe" --smart-turn-selftest < /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: quorum-companion-linux-x64

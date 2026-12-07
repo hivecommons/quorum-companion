@@ -109,6 +109,11 @@ jobs:
           cp "$release"/bundle/msi/*.msi "dist/QuorumCompanion-${version}-windows-x64.msi"
           cp "$release/quorum-companion.exe" "portable/Quorum Companion.exe"
           cp capture/windows/target/x86_64-pc-windows-msvc/release/quorum-capture.exe portable/
+          # smart-turn's ONNX Runtime and model, where the app looks for them next to the exe.
+          mkdir -p portable/smart-turn
+          cp src-tauri/smart-turn/onnxruntime.dll src-tauri/smart-turn/smart-turn-v3.2-cpu.onnx \
+            src-tauri/smart-turn/onnxruntime-LICENSE.txt \
+            src-tauri/smart-turn/onnxruntime-ThirdPartyNotices.txt portable/smart-turn/
           (cd portable && 7z a -tzip "../dist/QuorumCompanion-${version}-windows-x64.zip" .)
           # prove the assets are real (this is the part a dry run exists to exercise)
           listing="$(7z l "dist/QuorumCompanion-${version}-windows-x64.zip")"

@@ -2,6 +2,8 @@
 /src-tauri/target
 /src-tauri/gen
 /src-tauri/binaries
+# smart-turn's ONNX Runtime and model, staged by scripts/fetch-smart-turn.sh
+/src-tauri/smart-turn
 /src-tauri/icons
 /build
 .DS_Store

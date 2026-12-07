@@ -40,6 +40,11 @@
     "externalBin": [
       "binaries/quorum-capture"
     ],
+    "resources": {
+      "smart-turn/smart-turn-v3.2-cpu.onnx": "smart-turn/smart-turn-v3.2-cpu.onnx",
+      "smart-turn/onnxruntime-LICENSE.txt": "smart-turn/onnxruntime-LICENSE.txt",
+      "smart-turn/onnxruntime-ThirdPartyNotices.txt": "smart-turn/onnxruntime-ThirdPartyNotices.txt"
+    },
     "linux": {
       "deb": {
         "depends": ["pipewire-bin", "pulseaudio-utils", "libdbus-1-3"]

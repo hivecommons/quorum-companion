@@ -56,6 +56,13 @@ jobs:
           rc=0
           "$app/Contents/MacOS/quorum-capture" play no-such-device < /dev/null || rc=$?
           test "$rc" -eq 2
+      - name: Smart-turn self-test from the .app (bundled ONNX Runtime, one inference)
+        run: |
+          app="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Quorum Companion.app"
+          test -f "$app/Contents/Frameworks/libonnxruntime.dylib"
+          test -f "$app/Contents/Resources/smart-turn/smart-turn-v3.2-cpu.onnx"
+          exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          "$app/Contents/MacOS/$exe" --smart-turn-selftest < /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Nothing downloads this artifact, and the tests above already passed. A transient
         # upload error (for example ETIMEDOUT on FinalizeArtifact) must not turn the run red.
@@ -105,6 +112,24 @@ jobs:
           test -f "$release/quorum-companion.exe"
           helper=capture/windows/target/x86_64-pc-windows-msvc/release/quorum-capture.exe
           "$helper" list < /dev/null
+      - name: Smart-turn self-test from the .msi (bundled ONNX Runtime, one inference)
+        shell: pwsh
+        run: |
+          # Unpack the .msi with an administrative install (no system changes) and run the
+          # installed app the way the Start menu would, so the runtime is located as in the field.
+          $msi = Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi | Select-Object -First 1
+          $dest = Join-Path $env:RUNNER_TEMP 'msi-root'
+          $unpack = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$($msi.FullName)`"", '/qn', "TARGETDIR=`"$dest`"")
+          if ($unpack.ExitCode -ne 0) { throw "msiexec /a exited $($unpack.ExitCode)" }
+          Get-ChildItem $dest -Recurse -File | ForEach-Object { Write-Host $_.FullName }
+          $exe = Get-ChildItem $dest -Recurse -Filter *.exe | Where-Object { $_.Name -notlike 'quorum-capture*' } | Select-Object -First 1
+          if (-not $exe) { throw 'no app executable in the .msi' }
+          if (-not (Test-Path (Join-Path $exe.DirectoryName 'smart-turn/onnxruntime.dll'))) { throw 'onnxruntime.dll is not next to the app in the .msi' }
+          $out = Join-Path $env:RUNNER_TEMP 'selftest.out'
+          $err = Join-Path $env:RUNNER_TEMP 'selftest.err'
+          $run = Start-Process $exe.FullName -Wait -PassThru -NoNewWindow -ArgumentList '--smart-turn-selftest' -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out, $err
+          if ($run.ExitCode -ne 0) { throw "smart-turn self-test exited $($run.ExitCode)" }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"

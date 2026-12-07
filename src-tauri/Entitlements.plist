@@ -4,5 +4,10 @@
 <dict>
   <key>com.apple.security.device.audio-input</key>
   <true/>
+  <!-- smart-turn loads the bundled ONNX Runtime (Contents/Frameworks/libonnxruntime.dylib) at
+       runtime. The app is ad-hoc or self-signed, so it has no Apple Team ID and the hardened
+       runtime's library validation would refuse that library. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
 </dict>
 </plist>

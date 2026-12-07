@@ -1,12 +1,14 @@
-//! Smart-turn's audio front end: the Whisper-compatible log-mel features that smart-turn v3.2
-//! (`smart-turn-v3.2-cpu.onnx`, pipecat-ai/smart-turn-v3) takes as input.
+//! Smart-turn v3.2 (`smart-turn-v3.2-cpu.onnx`, pipecat-ai/smart-turn-v3) in process: the
+//! Whisper-compatible log-mel front end and the ONNX inference that turns its features into a
+//! turn-completion probability.
 //!
 //! This is C2 groundwork for hivecommons/hive#21472 and is dormant: nothing in the capture path
-//! calls it yet. The ONNX inference that consumes these features, and the hook at
-//! `QUORUM_COMPANION_EARLY_MS`, are separate steps.
+//! calls it yet. The hook at `QUORUM_COMPANION_EARLY_MS` is a separate step. The only caller is
+//! the bundle self-test (`--smart-turn-selftest`), which CI runs on each OS to prove the bundled
+//! ONNX Runtime loads and scores a known input.
 //!
-//! It reproduces what the quorum sidecar (`tools/smart-turn/server.py`) does with HuggingFace's
-//! `WhisperFeatureExtractor(chunk_length=8)` and `do_normalize=True`:
+//! The front end reproduces what the quorum sidecar (`tools/smart-turn/server.py`) does with
+//! HuggingFace's `WhisperFeatureExtractor(chunk_length=8)` and `do_normalize=True`:
 //!
 //! 1. keep the last 8 s of 16 kHz mono audio, or zero-pad on the left to 8 s (left, so the end of
 //!    the turn sits at the end of the window, which is what the model was trained on);
@@ -19,10 +21,21 @@
 //! parity test checks it against features the extractor produced
 //! (`fixtures/smart-turn/make_mel_reference.py`); model numbers are not trusted unless it passes.
 //! The FFT is a small mixed-radix one written here (400 = 2^4 * 5^2), so there is no new
-//! dependency.
+//! dependency for it.
+//!
+//! Inference uses `ort` with `load-dynamic`: ONNX Runtime is not linked into the binary but loaded
+//! at runtime from the copy the bundle ships (`scripts/fetch-smart-turn.sh` stages it, and the
+//! model, into `src-tauri/smart-turn/`). The session runs on one thread with every graph
+//! optimization, as the sidecar does, and the model's single output is already the probability.
 
-// Dormant until the in-process inference step calls it (hivecommons/hive#21472).
+// Dormant until the `QUORUM_COMPANION_EARLY_MS` hook calls it (hivecommons/hive#21472).
 #![cfg_attr(not(test), allow(dead_code))]
+
+use std::path::{Path, PathBuf};
+
+use ort::session::builder::GraphOptimizationLevel;
+use ort::session::Session;
+use ort::value::Tensor;
 
 use std::f64::consts::PI;
 
@@ -229,6 +242,150 @@ fn mel_filters() -> Vec<f64> {
     filters
 }
 
+/// The model file, under the `smart-turn` resource directory.
+pub const MODEL_FILE: &str = "smart-turn-v3.2-cpu.onnx";
+
+/// ONNX Runtime's library file for this OS, as `scripts/fetch-smart-turn.sh` stages it.
+#[cfg(target_os = "macos")]
+pub const RUNTIME_FILE: &str = "libonnxruntime.dylib";
+#[cfg(target_os = "windows")]
+pub const RUNTIME_FILE: &str = "onnxruntime.dll";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub const RUNTIME_FILE: &str = "libonnxruntime.so";
+
+/// The model's input name.
+const INPUT_NAME: &str = "input_features";
+
+/// Where the ONNX Runtime library and the model are.
+#[derive(Debug, Clone)]
+pub struct ModelPaths {
+    pub runtime: PathBuf,
+    pub model: PathBuf,
+}
+
+impl ModelPaths {
+    /// Where the bundle puts them, given the app's resource directory: the model under
+    /// `smart-turn/` in the resources everywhere; the runtime next to it on Linux (`.deb`,
+    /// AppImage) and Windows (`.msi`), and in `Contents/Frameworks` on macOS, where the bundler
+    /// signs it with the app.
+    pub fn bundled(resource_dir: &Path) -> Self {
+        let runtime = if cfg!(target_os = "macos") {
+            resource_dir.join("../Frameworks").join(RUNTIME_FILE)
+        } else {
+            resource_dir.join("smart-turn").join(RUNTIME_FILE)
+        };
+        ModelPaths {
+            runtime,
+            model: resource_dir.join("smart-turn").join(MODEL_FILE),
+        }
+    }
+
+    /// Both files in one directory, as `scripts/fetch-smart-turn.sh` stages them.
+    pub fn staged(dir: &Path) -> Self {
+        ModelPaths {
+            runtime: dir.join(RUNTIME_FILE),
+            model: dir.join(MODEL_FILE),
+        }
+    }
+}
+
+/// Smart-turn v3.2 with its front end: audio in, turn-completion probability out.
+pub struct SmartTurn {
+    mel: LogMel,
+    session: Session,
+}
+
+/// A one-thread session with every graph optimization, as the sidecar configures it.
+fn session(model: &Path) -> ort::Result<Session> {
+    let mut builder = Session::builder()?
+        .with_optimization_level(GraphOptimizationLevel::All)?
+        .with_intra_threads(1)?
+        .with_inter_threads(1)?;
+    builder.commit_from_file(model)
+}
+
+fn describe(context: &str, path: &Path, error: impl std::fmt::Display) -> String {
+    format!("{context} {}: {error}", path.display())
+}
+
+impl SmartTurn {
+    /// Loads ONNX Runtime from `paths.runtime` (once per process; later calls reuse the first
+    /// library) and the model from `paths.model`.
+    pub fn load(paths: &ModelPaths) -> Result<Self, String> {
+        let environment = ort::init_from(&paths.runtime)
+            .map_err(|e| describe("loading ONNX Runtime from", &paths.runtime, e))?;
+        // false only means an environment already exists, which is fine to share.
+        let _ = environment.with_name("smart-turn").commit();
+        let session = session(&paths.model)
+            .map_err(|e| describe("loading the smart-turn model from", &paths.model, e))?;
+        Ok(SmartTurn {
+            mel: LogMel::new(),
+            session,
+        })
+    }
+
+    /// Probability that the turn ending at the end of `audio` (16 kHz mono in -1..1, only the
+    /// last 8 s are used) is complete.
+    pub fn probability(&mut self, audio: &[f32]) -> Result<f32, String> {
+        let features = self.mel.features(audio);
+        self.probability_of_features(features)
+    }
+
+    /// Probability for `[N_MELS][N_FRAMES]` row-major log-mel features.
+    pub fn probability_of_features(&mut self, features: Vec<f32>) -> Result<f32, String> {
+        if features.len() != N_MELS * N_FRAMES {
+            return Err(format!(
+                "expected {} features, got {}",
+                N_MELS * N_FRAMES,
+                features.len()
+            ));
+        }
+        let input = Tensor::from_array(([1usize, N_MELS, N_FRAMES], features))
+            .map_err(|e| format!("building the input tensor: {e}"))?;
+        let outputs = self
+            .session
+            .run(ort::inputs![INPUT_NAME => input])
+            .map_err(|e| format!("running smart-turn: {e}"))?;
+        let (_, values) = outputs[0]
+            .try_extract_tensor::<f32>()
+            .map_err(|e| format!("reading the smart-turn output: {e}"))?;
+        let probability = *values
+            .first()
+            .ok_or_else(|| "smart-turn returned an empty output".to_string())?;
+        if !(0.0..=1.0).contains(&probability) {
+            return Err(format!("smart-turn returned {probability}, not a probability"));
+        }
+        Ok(probability)
+    }
+}
+
+/// The bundle self-test: loads the bundled runtime and model, scores one second of silence and
+/// prints the probability. Returns the process exit code (0 on success). CI runs it from the
+/// installed `.app`, `.msi`, `.deb` and AppImage, so a runtime that is missing, cannot be
+/// located or will not load fails the build. Not reachable from the capture path.
+pub fn selftest(resource_dir: Result<PathBuf, String>) -> i32 {
+    let result = resource_dir.and_then(|dir| {
+        let paths = ModelPaths::bundled(&dir);
+        let mut model = SmartTurn::load(&paths)?;
+        let probability = model.probability(&[0.0; SAMPLE_RATE_HZ])?;
+        Ok((paths, probability))
+    });
+    match result {
+        Ok((paths, probability)) => {
+            println!(
+                "smart-turn ok: runtime {}, model {}, silence probability {probability:.6}",
+                paths.runtime.display(),
+                paths.model.display()
+            );
+            0
+        }
+        Err(error) => {
+            eprintln!("smart-turn self-test failed: {error}");
+            1
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,5 +464,77 @@ mod tests {
             }
             assert!((got.0 - want.0).abs() < 1e-9 && (got.1 - want.1).abs() < 1e-9);
         }
+    }
+
+    /// Probabilities the quorum sidecar's onnxruntime gave for known inputs. Regenerate with
+    /// `fixtures/smart-turn/make_probability_reference.py`.
+    const PROBABILITY_REFERENCE: &str =
+        include_str!("../fixtures/smart-turn/probability_reference.json");
+    /// The front end is within 1e-4 of the extractor and CPU kernels differ slightly by OS.
+    const PROBABILITY_TOLERANCE: f32 = 2e-3;
+
+    /// The runtime and model `scripts/fetch-smart-turn.sh` staged for the build. The build
+    /// scripts (and so CI on every OS) stage them before `cargo test`; this fails, rather than
+    /// skips, when they are missing, so CI cannot pass without running the model.
+    fn staged_model() -> SmartTurn {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("smart-turn");
+        SmartTurn::load(&ModelPaths::staged(&dir)).unwrap_or_else(|e| {
+            panic!("{e} (run scripts/fetch-smart-turn.sh to stage ONNX Runtime and the model)")
+        })
+    }
+
+    fn reference_probability(key: &str) -> f32 {
+        let reference: serde_json::Value = serde_json::from_str(PROBABILITY_REFERENCE).unwrap();
+        reference[key].as_f64().unwrap() as f32
+    }
+
+    #[test]
+    fn scores_known_inputs_like_the_sidecar() {
+        let mut model = staged_model();
+
+        let silence = model.probability(&[0.0; SAMPLE_RATE_HZ]).unwrap();
+        let want = reference_probability("silence");
+        assert!(
+            (silence - want).abs() <= PROBABILITY_TOLERANCE,
+            "silence: got {silence}, sidecar {want}"
+        );
+
+        let reference: serde_json::Value = serde_json::from_str(REFERENCE).unwrap();
+        let audio: Vec<f32> = reference["pcm_s16"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap() as f32 / 32768.0)
+            .collect();
+        let glide = model.probability(&audio).unwrap();
+        let want = reference_probability("mel_reference");
+        assert!(
+            (glide - want).abs() <= PROBABILITY_TOLERANCE,
+            "mel_reference input: got {glide}, sidecar {want}"
+        );
+    }
+
+    #[test]
+    fn rejects_features_of_the_wrong_size() {
+        let mut model = staged_model();
+        assert!(model.probability_of_features(vec![0.0; 10]).is_err());
+    }
+
+    #[test]
+    fn bundled_paths_follow_each_bundle_layout() {
+        let paths = ModelPaths::bundled(Path::new("res"));
+        assert_eq!(paths.model, Path::new("res/smart-turn").join(MODEL_FILE));
+        if cfg!(target_os = "macos") {
+            assert_eq!(paths.runtime, Path::new("res/../Frameworks").join(RUNTIME_FILE));
+        } else {
+            assert_eq!(paths.runtime, Path::new("res/smart-turn").join(RUNTIME_FILE));
+        }
+    }
+
+    #[test]
+    fn selftest_fails_without_a_runtime() {
+        let missing = std::env::temp_dir().join("quorum-smart-turn-no-such-dir");
+        assert_eq!(selftest(Ok(missing)), 1);
+        assert_eq!(selftest(Err("no resource dir".into())), 1);
     }
 }

@@ -24,6 +24,10 @@ url = "2"
 # (BSD-3-Clause). Default features are off so we do not pull each crate's CLI/example deps.
 silero-vad-crs = "0.4.0"
 nnnoiseless = { version = "0.5.2", default-features = false }
+# Smart-turn inference (smart_turn.rs), dormant until the early-turn hook. Pinned: the rc API moves
+# between release candidates (SPIKE-A.md). `load-dynamic` loads the ONNX Runtime library the
+# bundle ships (scripts/fetch-smart-turn.sh) instead of linking or downloading one at build time.
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["load-dynamic", "api-24"] }
 
 [profile.release]
 lto = true

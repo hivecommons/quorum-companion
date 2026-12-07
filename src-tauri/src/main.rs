@@ -922,6 +922,17 @@ fn start_detector(app: &AppHandle) {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    // Bundle self-test for CI: load the bundled ONNX Runtime and smart-turn model and score one
+    // input, then exit. Runs before any window, capture helper or network use.
+    if std::env::args().nth(1).as_deref() == Some("--smart-turn-selftest") {
+        let resource_dir = tauri::utils::platform::resource_dir(
+            context.package_info(),
+            &tauri::utils::Env::default(),
+        )
+        .map_err(|e| format!("locating the resource directory: {e}"));
+        std::process::exit(smart_turn::selftest(resource_dir));
+    }
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
@@ -940,7 +951,7 @@ fn main() {
             start_detector(app.handle());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the companion")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {

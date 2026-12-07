@@ -1,0 +1,7 @@
+{
+  "generator": "make_probability_reference.py",
+  "onnxruntime": "1.24.4",
+  "transformers": "5.25.1",
+  "silence": 0.987037,
+  "mel_reference": 0.893491
+}
