@@ -296,10 +296,13 @@ pub struct SmartTurn {
 }
 
 /// A one-thread session with every graph optimization, as the sidecar configures it, plus the
-/// precise quantized matmul. The model is int8 quantized, and on x86-64 CPUs without VNNI ONNX
-/// Runtime's default U8S8 matmul can saturate (the likely reason one known input scored 0.15
-/// instead of the sidecar's 0.89 on a Linux CI runner). ONNX Runtime applies this only where that
-/// overflow can happen (x86-64 without VNNI), so Apple Silicon and VNNI CPUs score as before.
+/// precise quantized matmul, which the sidecar does not set. The model is int8 quantized, and on
+/// x86-64 CPUs without VNNI ONNX Runtime's default U8S8 matmul can saturate. That is a suspected,
+/// not a confirmed, cause of one known input scoring 0.15 instead of the sidecar's 0.89 on a
+/// Linux CI runner whose CPU was not recorded. ONNX Runtime applies the setting only where that
+/// overflow can happen (x86-64 without VNNI), so on Apple Silicon and VNNI CPUs the session is
+/// the sidecar's. On x86-64 without VNNI the companion intentionally differs from a sidecar
+/// without the setting.
 fn session(model: &Path) -> ort::Result<Session> {
     let mut builder = Session::builder()?
         .with_optimization_level(GraphOptimizationLevel::All)?
@@ -474,7 +477,9 @@ mod tests {
     }
 
     /// Probabilities the quorum sidecar's onnxruntime gave for known inputs. Regenerate with
-    /// `fixtures/smart-turn/make_probability_reference.py`.
+    /// `fixtures/smart-turn/make_probability_reference.py`. ONNX Runtime picks its int8 matmul
+    /// kernel by CPU (on x86-64, with or without VNNI), so a mismatch can depend on the machine
+    /// the test runs on: the assertions name the CPU so a failure can be traced to one.
     const PROBABILITY_REFERENCE: &str =
         include_str!("../fixtures/smart-turn/probability_reference.json");
     /// The front end is within 1e-4 of the extractor and CPU kernels differ slightly by OS.
@@ -490,6 +495,27 @@ mod tests {
         })
     }
 
+    /// The CPU the test runs on, for parity failure messages. VNNI is read from `/proc/cpuinfo`
+    /// and so is only known on Linux; GitHub-hosted runners do not pin a CPU model.
+    fn cpu() -> String {
+        let info = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        let model = info
+            .lines()
+            .find(|line| line.starts_with("model name"))
+            .and_then(|line| line.split(':').nth(1))
+            .map(str::trim)
+            .unwrap_or("model unknown");
+        let has_vnni = info
+            .split_whitespace()
+            .any(|flag| flag == "avx512_vnni" || flag == "avx_vnni");
+        let vnni = match (info.is_empty(), has_vnni) {
+            (true, _) => "unknown",
+            (false, true) => "yes",
+            (false, false) => "no",
+        };
+        format!("{} {model}, VNNI {vnni}", std::env::consts::ARCH)
+    }
+
     fn reference_probability(key: &str) -> f32 {
         let reference: serde_json::Value = serde_json::from_str(PROBABILITY_REFERENCE).unwrap();
         reference[key].as_f64().unwrap() as f32
@@ -503,7 +529,8 @@ mod tests {
         let want = reference_probability("silence");
         assert!(
             (silence - want).abs() <= PROBABILITY_TOLERANCE,
-            "silence: got {silence}, sidecar {want}"
+            "silence: got {silence}, sidecar {want} (CPU: {})",
+            cpu()
         );
 
         let reference: serde_json::Value = serde_json::from_str(REFERENCE).unwrap();
@@ -517,7 +544,8 @@ mod tests {
         let want = reference_probability("mel_reference");
         assert!(
             (glide - want).abs() <= PROBABILITY_TOLERANCE,
-            "mel_reference input: got {glide}, sidecar {want}"
+            "mel_reference input: got {glide}, sidecar {want} (CPU: {})",
+            cpu()
         );
     }
 
