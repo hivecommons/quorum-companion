@@ -152,12 +152,14 @@ pub fn record(dir: &Path, entry: &Record) -> Result<(), String> {
 }
 
 /// The newest `limit` faults, oldest first. A torn or corrupt line (for example from a crash
-/// during an append) is skipped, and a missing file reads as no faults.
+/// during an append, even one cut inside a multibyte character) is skipped, and a missing file
+/// reads as no faults.
 pub fn recent(dir: &Path, limit: usize) -> Vec<Record> {
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(body) = fs::read_to_string(path(dir)) else {
+    let Ok(bytes) = fs::read(path(dir)) else {
         return Vec::new();
     };
+    let body = String::from_utf8_lossy(&bytes);
     let mut records: Vec<Record> = body
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
@@ -170,8 +172,10 @@ pub fn recent(dir: &Path, limit: usize) -> Vec<Record> {
 
 /// Keeps the newest `KEEP_LINES` lines, and drops the oldest of those until the file fits
 /// `MAX_BYTES`. Written to a temporary file and renamed so a crash cannot leave a half file.
+/// Invalid UTF-8 from a torn append is decoded lossily, so it cannot stop compaction.
 fn compact(file: &Path) -> std::io::Result<()> {
-    let body = fs::read_to_string(file)?;
+    let bytes = fs::read(file)?;
+    let body = String::from_utf8_lossy(&bytes);
     let mut lines: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
     if lines.len() > KEEP_LINES {
         lines.drain(..lines.len() - KEEP_LINES);
@@ -316,6 +320,28 @@ mod tests {
         body.push_str("{\"at\":\"2026-12-06T12:00:01Z\"\n");
         fs::write(path(&dir), body).unwrap();
         assert_eq!(recent(&dir, 10), vec![sample(1)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_line_torn_inside_a_multibyte_character_keeps_the_ring_readable_and_bounded() {
+        let dir = temp("torn-utf8");
+        let _ = fs::remove_dir_all(&dir);
+        record(&dir, &sample(1)).unwrap();
+        // Simulate a crash mid-append inside "é": only its first byte (0xC3) reached the file.
+        let mut body = fs::read(path(&dir)).unwrap();
+        body.extend_from_slice(b"{\"at\":\"2026-12-06T12:00:01Z\",\"error\":\"caf\xC3");
+        fs::write(path(&dir), body).unwrap();
+        assert_eq!(recent(&dir, 10), vec![sample(1)]);
+        // Later appends still compact the file back under the bound.
+        for attempt in 2..3_000u32 {
+            record(&dir, &sample(attempt)).unwrap();
+        }
+        let size = fs::metadata(path(&dir)).unwrap().len();
+        assert!(size <= MAX_BYTES, "the log grew to {size} bytes");
+        let all = recent(&dir, usize::MAX);
+        assert!(all.len() < 3_000, "no compaction happened");
+        assert_eq!(all.last().unwrap().attempt, 2_999);
         let _ = fs::remove_dir_all(&dir);
     }
 

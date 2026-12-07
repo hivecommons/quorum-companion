@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The diagnostics log now stays readable and bounded after a crash cut an append inside a multibyte character. Before, the invalid UTF-8 made the whole file unreadable: `recent_diagnostics` returned nothing and compaction failed on every append, so the file grew without bound. The torn line is now skipped and compacted away like any other corrupt line ([#87](https://github.com/hivecommons/quorum-companion/issues/87)).
+
 - Barge-in on the companion side: a replies poll's `cancel_speech:<clip id>` (quorum's barge-in) now stops that clip if it is playing and keeps it from starting if it is still queued behind an earlier one, so a person talking over Betty cuts her off instead of being talked over. Additive and off by default: the field is absent unless quorum has `QUORUM_BARGE_IN` set, and the companion only acts on it with `QUORUM_BARGE_IN` set on its own side too; without the field nothing changes and only the named clip is touched. Refs [hivecommons/hive#21473](https://github.com/hivecommons/hive/issues/21473).
 
 - Capture and send faults are now also kept in a durable local diagnostics log (`diagnostics.log` in the app data directory), so they can be read after the window is closed or the app restarted. Each line records the UTC time, component, kind, operation, error, version, retry attempt and HTTP status, and the file is a bounded ring (never past 256 KiB; compacted to the newest 500 entries when it passes that). It is local only and holds no meeting ids, transcript or reply text, audio, URLs or tokens; the window still shows the same warnings, and a `recent_diagnostics` command returns the newest entries. The runbook now points at the file ([#82](https://github.com/hivecommons/quorum-companion/issues/82)).
