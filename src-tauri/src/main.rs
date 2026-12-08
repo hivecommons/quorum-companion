@@ -779,7 +779,13 @@ fn spawn_turn(
 /// exists for another method): the signal is additive (#92), so such a hive is simply not asked
 /// again that meeting, with no warning and no fault.
 fn turn_unsupported(err: &HiveError) -> bool {
-    matches!(err, HiveError::Status { status: 404 | 405, .. })
+    matches!(
+        err,
+        HiveError::Status {
+            status: 404 | 405,
+            ..
+        }
+    )
 }
 
 /// Whether this meeting may speak, and into which device; fixed when the meeting starts.
