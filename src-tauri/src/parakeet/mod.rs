@@ -187,7 +187,10 @@ mod tests {
         // name the same bundled library.
         let res = Path::new("/res");
         let paths = Paths::new(Path::new("/data"), res);
-        assert_eq!(paths.runtime, crate::smart_turn::ModelPaths::bundled(res).runtime);
+        assert_eq!(
+            paths.runtime,
+            crate::smart_turn::ModelPaths::bundled(res).runtime
+        );
     }
 
     #[test]
