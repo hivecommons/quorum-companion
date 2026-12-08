@@ -7,10 +7,13 @@
 //! PCM chunks. Betty's replies are polled into the window, and when a poll says `tone` the window
 //! plays her listening chime (tone.rs) on this computer. When the person ticked "Let Betty speak"
 //! for this meeting and chose an output device, her spoken replies are played into that device
-//! (speech.rs) and reported back; anything not played falls back to chat. Stopping (or the hive
-//! ending the meeting, e.g. "betty leave") stops the helper. A helper that stops on its own (the
-//! meeting app quit, capture was refused, the helper crashed) ends the session like Stop, so the
-//! meeting is ended on the hive too. Nothing is captured without that confirmation.
+//! (speech.rs) and reported back; anything not played falls back to chat. When the person turned
+//! smart-turn on in Settings (off by default), each speaker pause is also scored on this computer
+//! (turn.rs) and a confident end of turn is reported to the hive as an additive hint; whenever the
+//! model cannot load or a score fails, the turn ends at the usual pause, as with it off. Stopping
+//! (or the hive ending the meeting, e.g. "betty leave") stops the helper. A helper that stops on
+//! its own (the meeting app quit, capture was refused, the helper crashed) ends the session like
+//! Stop, so the meeting is ended on the hive too. Nothing is captured without that confirmation.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -22,6 +25,7 @@ mod settings;
 mod smart_turn;
 mod speech;
 mod tone;
+mod turn;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -63,6 +67,8 @@ const LAST_LOG_WAIT: Duration = Duration::from_secs(1);
 const VAD_UNAVAILABLE: &str =
     "speech detection is unavailable; audio is sent without the speech filter";
 const QUEUE_FULL: &str = "the hive is not keeping up; some audio was dropped";
+/// Shown once when smart-turn cannot load, so the person knows turns end at the usual pause.
+const SMART_TURN_UNAVAILABLE: &str = "smart-turn is unavailable; turns end at the usual pause";
 
 struct Session {
     meeting_id: String,
@@ -108,6 +114,7 @@ struct SettingsView {
     speech_device: String,
     noise_suppression: bool,
     vad_threshold: f32,
+    smart_turn: bool,
     has_token: bool,
 }
 
@@ -233,6 +240,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         speech_device: s.speech_device,
         noise_suppression: s.noise_suppression,
         vad_threshold: s.vad_threshold,
+        smart_turn: s.smart_turn,
         has_token,
     })
 }
@@ -248,6 +256,7 @@ fn save_settings(
     speech_device: String,
     noise_suppression: bool,
     vad_threshold: f32,
+    smart_turn: bool,
     token: Option<String>,
 ) -> Result<SettingsView, String> {
     let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
@@ -262,6 +271,7 @@ fn save_settings(
             speech_device: speech_device.trim().to_string(),
             noise_suppression,
             vad_threshold: vad_threshold.clamp(0.0, 1.0),
+            smart_turn,
         },
     )?;
     if let Some(t) = token {
@@ -414,6 +424,22 @@ fn start_blocking(
     let stop = Arc::new(AtomicBool::new(false));
 
     let (tx, rx) = mpsc::sync_channel::<(Channel, Vec<u8>)>(SEND_QUEUE);
+    // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on. The
+    // default is off and the consented scorecard on hivecommons/hive#21472 governs enabling
+    // it; the worker loads the model on its own thread, so a slow or failed load never delays
+    // the capture, and the audio path is the same either way.
+    let (turn_tx, turn_rx) = mpsc::sync_channel(turn::QUEUE);
+    let early_turn = turn::hook(saved.smart_turn, turn_tx);
+    if early_turn.is_some() {
+        spawn_turn(
+            app.clone(),
+            hive.clone(),
+            meeting.id.clone(),
+            app.path().resource_dir().map_err(|e| e.to_string()),
+            turn_rx,
+            stop.clone(),
+        );
+    }
     spawn_reader(
         app.clone(),
         stdout,
@@ -421,6 +447,7 @@ fn start_blocking(
         tx,
         stop.clone(),
         denoise::FilterConfig::from_settings(saved.noise_suppression, saved.vad_threshold),
+        early_turn,
     );
     spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
     let barge = Arc::new(speech::Barge::new(speech::barge_in_enabled()));
@@ -504,6 +531,7 @@ fn spawn_reader(
     tx: SyncSender<(Channel, Vec<u8>)>,
     stop: Arc<AtomicBool>,
     filter: denoise::FilterConfig,
+    mut early_turn: Option<turn::EarlyTurn>,
 ) {
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
@@ -530,6 +558,11 @@ fn spawn_reader(
                         Some(f) => f.process(&pcm),
                         None => pcm,
                     };
+                    // The early-turn gate watches the same bytes the chunker sends, so it sees
+                    // exactly what the hive's own segmenter sees. It never blocks.
+                    if let Some(early) = early_turn.as_mut() {
+                        early.push(channel, &filtered);
+                    }
                     for chunk in chunkers.entry(channel).or_default().push(&filtered) {
                         if tx.try_send((channel, chunk)).is_err() {
                             let _ = app.emit("capture-warning", QUEUE_FULL);
@@ -659,6 +692,69 @@ fn spawn_sender(
                         );
                         *seq += 1;
                         break;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Scores each pause the early-turn hook hands over (turn.rs) and reports the ones the model
+/// calls complete, as the additive turn signal (hive.rs `turn`). The model loads on this thread:
+/// when the ONNX Runtime or the model cannot load, the person is told once and every hint is
+/// dropped, so turns end at the usual pause, exactly as with smart-turn off (the fallback; the
+/// reader keeps running regardless). A scoring error holds that one pause the same way. One
+/// failed report ends the signaling for the session: a hint is only worth anything inside the
+/// pause it names, so there is nothing to retry, and a hive that predates the signal (404) is
+/// simply never asked again. Nothing else about the session changes. The worker stops with the
+/// session, so a hint still in flight when the person pressed Stop is never sent.
+fn spawn_turn(
+    app: AppHandle,
+    api: Arc<Hive>,
+    meeting_id: String,
+    resource_dir: Result<PathBuf, String>,
+    rx: Receiver<turn::TurnHint>,
+    stop: Arc<AtomicBool>,
+) {
+    thread::spawn(move || {
+        let paths = resource_dir.map(|dir| smart_turn::ModelPaths::bundled(&dir));
+        let mut model = match paths.and_then(|paths| smart_turn::SmartTurn::load(&paths)) {
+            Ok(model) => model,
+            Err(error) => {
+                let _ = app.emit("capture-warning", SMART_TURN_UNAVAILABLE);
+                fault(
+                    &app,
+                    Component::Capture,
+                    Kind::Internal,
+                    "load smart-turn",
+                    &error,
+                );
+                return;
+            }
+        };
+        let threshold = turn::complete_threshold();
+        for hint in rx {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            match turn::report(model.probability(&hint.audio), threshold) {
+                turn::Report::Hold => {}
+                turn::Report::Complete(probability) => {
+                    if let Err(e) =
+                        api.turn(&meeting_id, hint.channel.as_str(), hint.seq, probability)
+                    {
+                        let (kind, status, error) = hive_fault(&e);
+                        let _ = app.emit("capture-warning", e.to_string());
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            kind,
+                            "report turn",
+                            &error,
+                            0,
+                            status,
+                        );
+                        return;
                     }
                 }
             }

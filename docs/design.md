@@ -49,6 +49,16 @@ Silero decides per 32 ms window whether it is speech; a window it rejects, and a
 
 Neither part cancels echo: on laptop speakers the microphone still hears the call, and Silero keeps it because it is speech. See "Echo".
 
+### Early end-of-turn (smart-turn)
+
+Off by default, and staying off until the consented real-fixture scorecard on hivecommons/hive#21472 clears the agreed bar: the Settings toggle "Detect a finished turn early" (`smart_turn` in `src-tauri/src/settings.rs`) is the switch, and that scorecard governs enabling it. When on, `turn.rs` watches each channel's outgoing audio (exactly the bytes the hive receives, after the speech filter) with quorum's own pause rule: 20 ms frames, a frame RMS of 500 on the int16 scale is speech, an utterance is speech plus its pauses until 500 ms of silence close it, and an utterance with at least 300 ms of speech that has been quiet for `QUORUM_COMPANION_EARLY_MS` (100 ms) has reached the early pause. At that moment the trailing 8 s of the channel go to a worker thread that scores them with the in-process model (`smart_turn.rs`); the reader only feeds bytes and never blocks, and the audio sent is untouched.
+
+When the model scores the turn complete (at or above the sidecar's default threshold 0.5; `QUORUM_COMPANION_SMART_TURN_THRESHOLD` overrides it for a run), the companion posts the additive turn signal:
+
+`POST /api/companion/meetings/{id}/turn?channel=call|mic&seq=N&probability=P`
+
+`seq` is the number of chunks the companion had pushed on that channel when the pause was detected, so the hive can place the hint against its own chunk sequence. The signal is additive (`quorum.contract/v1.x`): a hive that predates it answers 404, the companion stops sending it for that session, and nothing else changes for that hive. The same fallback holds whenever the model or its ONNX Runtime cannot load, a scoring call fails, or the report cannot be sent: no signal, and the turn ends at the usual pause, exactly as with the toggle off, so the previous RMS/silence behavior is both the default and the fallback. A hive that accepts the signal may finalize the speaker's line early; the hive-side handling rides with the enablement decision on hivecommons/hive#21472, so until then the signal changes nothing anywhere.
+
 ### Windows capture module
 
 `capture/windows` is a small Rust binary (the `windows` crate), built for `x86_64-pc-windows-msvc` and bundled as the Tauri sidecar `quorum-capture.exe`. It speaks the same CLI and frame protocol as the macOS helper; the app id is the meeting app's executable name in lower case (`zoom.exe`, `ms-teams.exe`, `chrome.exe`).
@@ -82,6 +92,8 @@ Hive API (owner or read-write; a companion meeting is usable only by its starter
 Hive relays the PCM to Quorum's `companion` platform, which cuts each channel at silences, transcribes it with the shared Whisper service and feeds Betty's normal live pipeline. Speaker attribution: the `mic` channel is the person, the `call` channel is "Call" (the meeting app mixes everyone else).
 
 Auth: a per-user companion token minted in the hive dashboard, sent as `X-Hive-Companion-Token`, admitted on `/api/companion/*` only, acting as the minting user at their current role (revoking the user or the token stops it at once). On hosted hives the hub lets `/api/companion/` through to the hive, which does the check. The token lives in the macOS keychain, one per hive URL.
+
+When smart-turn is on (see "Early end-of-turn (smart-turn)"), the companion also posts `POST /api/companion/meetings/{id}/turn` after a scored pause; hives that predate the signal answer 404 and the companion stops sending it.
 
 ### Echo
 

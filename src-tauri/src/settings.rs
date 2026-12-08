@@ -35,6 +35,13 @@ pub struct Settings {
     /// Silero speech probability at or above which a 32 ms window is kept, 0..=1.
     #[serde(default = "default_vad_threshold")]
     pub vad_threshold: f32,
+    /// Detect a finished turn early with the in-process smart-turn model (smart_turn.rs) and
+    /// tell the hive, so it can answer before the speaker's full pause runs out. Off by
+    /// default: the consented real-fixture scorecard on hivecommons/hive#21472 governs
+    /// enabling it. When the model or its runtime cannot load, or scoring fails, turns end at
+    /// the usual pause, as with this off.
+    #[serde(default)]
+    pub smart_turn: bool,
 }
 
 fn default_true() -> bool {
@@ -111,12 +118,15 @@ mod tests {
             speech_device: "BlackHole2ch_UID".into(),
             noise_suppression: false,
             vad_threshold: 0.7,
+            smart_turn: true,
         };
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir), s);
         // Settings saved before the chime existed keep it on.
         fs::write(path(&dir), r#"{"hive_url":"https://h.example"}"#).unwrap();
         assert!(load(&dir).listening_chime);
+        // ...and smart-turn off: it is opt-in and stays off for settings that predate it.
+        assert!(!load(&dir).smart_turn);
         // ...and no output device for spoken replies.
         assert_eq!(load(&dir).speech_device, "");
         // Settings saved before the speech filter existed turn it on with the default threshold.
@@ -129,6 +139,7 @@ mod tests {
         let fresh = std::env::temp_dir().join(format!("qc-settings-fresh-{}", std::process::id()));
         let _ = fs::remove_dir_all(&fresh);
         assert!(load(&fresh).noise_suppression);
+        assert!(!load(&fresh).smart_turn);
         assert_eq!(
             load(&fresh).vad_threshold,
             crate::denoise::DEFAULT_VAD_THRESHOLD

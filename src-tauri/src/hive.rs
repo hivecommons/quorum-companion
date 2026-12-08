@@ -248,6 +248,27 @@ impl Hive {
         Self::send(self.request(Method::POST, &format!("/api/companion/meetings/{id}/end")))?;
         Ok(())
     }
+
+    /// POST /api/companion/meetings/{id}/turn: a predicted end of turn, additive in
+    /// `quorum.contract/v1.x`. The companion's smart-turn hook (turn.rs) sends it when a
+    /// speaker's pause reached the early window and the model scored the turn complete.
+    /// `seq` is the number of chunks the companion had pushed on that channel when the pause
+    /// was detected, so the hive can place the hint against its own chunk sequence;
+    /// `probability` is the model's score. A hive that predates the signal answers 404, which
+    /// the companion takes as "not supported" and stops sending; older hives are unchanged.
+    pub fn turn(
+        &self,
+        id: &str,
+        channel: &str,
+        seq: u64,
+        probability: f32,
+    ) -> Result<(), HiveError> {
+        let path = format!(
+            "/api/companion/meetings/{id}/turn?channel={channel}&seq={seq}&probability={probability:.3}"
+        );
+        Self::send(self.request(Method::POST, &path))?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -482,6 +503,38 @@ mod tests {
         assert!(seen[0].starts_with("post /api/companion/meetings "));
         assert!(!seen[0].contains("speech_allowed"), "{}", seen[0]);
         assert!(seen[1].contains(r#""speech_allowed":true"#), "{}", seen[1]);
+    }
+
+    #[test]
+    fn a_turn_report_is_well_formed() {
+        let (base, server) = serve(vec![(200, r#"{"accepted":true}"#)]);
+        let hive = Hive::new(&base, "tok").unwrap();
+        hive.turn("m1", "mic", 3, 0.8756).unwrap();
+        let seen = server.join().unwrap();
+        assert!(
+            seen[0].starts_with(
+                "post /api/companion/meetings/m1/turn?channel=mic&seq=3&probability=0.876 "
+            ),
+            "{}",
+            seen[0]
+        );
+        assert!(
+            seen[0].contains("x-hive-companion-token: tok\r\n"),
+            "{}",
+            seen[0]
+        );
+    }
+
+    #[test]
+    fn a_hive_without_the_turn_route_answers_a_status_error() {
+        let (base, server) = serve(vec![(404, r#"{"error":"no such route"}"#)]);
+        let hive = Hive::new(&base, "tok").unwrap();
+        let err = hive.turn("m1", "call", 0, 0.9).unwrap_err();
+        assert!(
+            matches!(&err, HiveError::Status { status: 404, .. }),
+            "{err:?}"
+        );
+        server.join().unwrap();
     }
 
     #[test]

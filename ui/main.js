@@ -30,6 +30,7 @@ async function loadSettings() {
   $("chime").checked = s.listening_chime;
   $("noise-suppression").checked = s.noise_suppression;
   $("vad-threshold").value = s.vad_threshold;
+  $("smart-turn").checked = s.smart_turn;
   speechDevice = s.speech_device || "";
   selectOutput(speechDevice);
   $("settings").hidden = Boolean(s.hive_url && s.has_token);
@@ -47,6 +48,7 @@ async function saveSettings() {
       listeningChime: $("chime").checked,
       noiseSuppression: $("noise-suppression").checked,
       vadThreshold: Number.parseFloat($("vad-threshold").value) || 0,
+      smartTurn: $("smart-turn").checked,
       speechDevice: $("speech-device").value,
       token: token ? token : null,
     });

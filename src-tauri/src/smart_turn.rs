@@ -2,10 +2,10 @@
 //! Whisper-compatible log-mel front end and the ONNX inference that turns its features into a
 //! turn-completion probability.
 //!
-//! This is C2 groundwork for hivecommons/hive#21472 and is dormant: nothing in the capture path
-//! calls it yet. The hook at `QUORUM_COMPANION_EARLY_MS` is a separate step. The only caller is
-//! the bundle self-test (`--smart-turn-selftest`), which CI runs on each OS to prove the bundled
-//! ONNX Runtime loads and scores a known input.
+//! This is C2 for hivecommons/hive#21472: the early-turn hook (turn.rs) calls it, on a worker
+//! thread, when the person turned smart-turn on in Settings (off by default, so most sessions
+//! never load it), and the bundle self-test (`--smart-turn-selftest`) runs it on each OS in CI to
+//! prove the bundled ONNX Runtime loads and scores a known input.
 //!
 //! The front end reproduces what the quorum sidecar (`tools/smart-turn/server.py`) does with
 //! HuggingFace's `WhisperFeatureExtractor(chunk_length=8)` and `do_normalize=True`:
@@ -28,7 +28,7 @@
 //! model, into `src-tauri/smart-turn/`). The session runs on one thread with every graph
 //! optimization, as the sidecar does, and the model's single output is already the probability.
 
-// Dormant until the `QUORUM_COMPANION_EARLY_MS` hook calls it (hivecommons/hive#21472).
+// Test-only helpers (ModelPaths::staged) would otherwise warn in the binary.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::path::{Path, PathBuf};

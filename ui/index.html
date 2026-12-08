@@ -26,6 +26,8 @@
       <input id="vad-threshold" type="number" min="0" max="1" step="0.05" value="0.5">
     </div>
     <p class="hint">Lower values keep more quiet speech; higher values cut more background noise. Frames without speech are sent as silence, so the hive's segmentation is unchanged.</p>
+    <label class="check"><input id="smart-turn" type="checkbox"> Detect a finished turn early (smart-turn)</label>
+    <p class="hint">Off by default. When on, the companion scores each pause with its local smart-turn model and, when it is confident the speaker finished, tells your hive so Betty can answer sooner. The audio sent is unchanged. If the model cannot load, the turn ends at the usual pause, as when this is off, and hives that predate the signal ignore it.</p>
     <h2>Betty's voice</h2>
     <div class="row">
       <label for="speech-device">Speak through</label>
