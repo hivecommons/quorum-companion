@@ -705,9 +705,10 @@ fn spawn_sender(
 /// dropped, so turns end at the usual pause, exactly as with smart-turn off (the fallback; the
 /// reader keeps running regardless). A scoring error holds that one pause the same way. One
 /// failed report ends the signaling for the session: a hint is only worth anything inside the
-/// pause it names, so there is nothing to retry, and a hive that predates the signal (404) is
-/// simply never asked again. Nothing else about the session changes. The worker stops with the
-/// session, so a hint still in flight when the person pressed Stop is never sent.
+/// pause it names, so there is nothing to retry, and a hive that predates the signal (404 or
+/// 405, `turn_unsupported`) is simply never asked again, without a warning or a fault. Nothing
+/// else about the session changes. The worker stops with the session, so a hint still in flight
+/// when the person pressed Stop is never sent.
 fn spawn_turn(
     app: AppHandle,
     api: Arc<Hive>,
@@ -743,6 +744,18 @@ fn spawn_turn(
                     if let Err(e) =
                         api.turn(&meeting_id, hint.channel.as_str(), hint.seq, probability)
                     {
+                        if turn_unsupported(&e) {
+                            // A hive that predates the signal: not a fault, and nothing to
+                            // show. Returning ends signaling for this meeting, so this is
+                            // logged once per session.
+                            if cfg!(debug_assertions) {
+                                eprintln!(
+                                    "smart-turn: the hive does not take the turn signal ({e}); \
+                                     not sending it again this meeting"
+                                );
+                            }
+                            return;
+                        }
                         let (kind, status, error) = hive_fault(&e);
                         let _ = app.emit("capture-warning", e.to_string());
                         record_fault(
@@ -760,6 +773,13 @@ fn spawn_turn(
             }
         }
     });
+}
+
+/// Whether a failed turn report means this hive has no turn route (404, or 405 when the path
+/// exists for another method): the signal is additive (#92), so such a hive is simply not asked
+/// again that meeting, with no warning and no fault.
+fn turn_unsupported(err: &HiveError) -> bool {
+    matches!(err, HiveError::Status { status: 404 | 405, .. })
 }
 
 /// Whether this meeting may speak, and into which device; fixed when the meeting starts.
@@ -1066,7 +1086,7 @@ fn main() {
 mod tests {
     use super::{
         capture_stopped, helper_log_line, hive_fault, poll_applies, reserve_start, should_emit,
-        stopped_on_its_own, HiveError, CAPTURE_STOPPED,
+        stopped_on_its_own, turn_unsupported, HiveError, CAPTURE_STOPPED,
     };
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
@@ -1168,5 +1188,19 @@ mod tests {
         assert_eq!(status, None);
         assert!(!error.contains("https://"));
         assert!(!error.contains("hive.example"));
+    }
+
+    #[test]
+    fn a_hive_without_the_turn_route_is_not_a_fault() {
+        let status = |status| HiveError::Status {
+            status,
+            message: "not found".into(),
+        };
+        assert!(turn_unsupported(&status(404)));
+        assert!(turn_unsupported(&status(405)));
+        assert!(!turn_unsupported(&status(500)));
+        assert!(!turn_unsupported(&status(403)));
+        assert!(!turn_unsupported(&HiveError::Network("timed out".into())));
+        assert!(!turn_unsupported(&HiveError::Gap { expected: 3 }));
     }
 }
