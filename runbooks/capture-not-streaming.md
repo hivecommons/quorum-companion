@@ -26,8 +26,10 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
 | `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full. | Hive reachability, below |
 | `hive answered <status>: <message>` | The hive refused a request. Only when the diagnostics log names the operation `audio send` or `text segment` was a chunk or segment lost (the sender moves on); `poll replies`, `report speech` and `report turn` lose no audio. | Hive reachability, below |
-| `speech detection is unavailable; audio is sent without the speech filter` | The speech filter could not start, so audio still streams, unfiltered. Not a cause of missing audio. | Speech filter paragraph, below |
-| `smart-turn is unavailable; turns end at the usual pause` | Only with smart-turn ticked in Settings: its model could not load. Audio streams unchanged; Betty answers after the usual pause. | Reinstall the last good release if it persists |
+| `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
+| `smart-turn is unavailable; turns end at the usual pause` | Only with smart-turn ticked in Settings: its model could not load. Audio streams unchanged; Betty answers after the usual pause. If it persists, reinstall the last good release. | Not a capture fault |
+| `cannot reach the hive: <reason>` | A network error. Only for `audio send` or `text segment` (named in the diagnostics log) is it retried, and only after the retries run out is that chunk or segment lost; `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
+| `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Not a capture fault |
 
 A hive gap answer (409 with an expected sequence) is handled silently: the
 channel jumps to the sequence the hive wants and the audio in between is lost,
@@ -67,9 +69,11 @@ resume.
    Settings. It is kept in the system keyring.
 3. A `409` with a message such as `ended` means the meeting already ended on the
    hive; start a new one.
-4. Network errors are retried three times, 750 ms apart, then reported and
-   skipped. Repeated warnings point at the person's network or at the hive being
-   down, not at the app.
+4. Network errors on `audio send` and `text segment` are retried three times,
+   750 ms apart, then reported and that chunk or segment is skipped. Other
+   operations (`poll replies`, `report speech`, `report turn`) are reported on
+   the first failure, without retry. Repeated warnings point at the person's
+   network or at the hive being down, not at the app.
 5. If many people report the same status from the same hive, treat it as a hive
    incident and follow the hive's own runbooks.
 
