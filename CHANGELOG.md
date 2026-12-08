@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On-device transcription, off by default: a new Settings toggle, "Transcribe on this computer and send text, not audio" (`transcribe_locally`), transcribes each utterance on the laptop with Parakeet TDT 0.6B v3 (int8 ONNX, through the ONNX Runtime the bundle already ships for smart-turn) and sends text segments to `POST /api/companion/meetings/{id}/segments` instead of the audio, so no audio leaves the computer. The model (about 671 MB, CC-BY-4.0) is not bundled: it is downloaded from Hugging Face on first use into the app's data directory, and a model that cannot download or load ends the session start with the reason instead of falling back to uploading audio. Needs a hive whose quorum accepts text segments (`QUORUM_COMPANION_TEXT_SEGMENTS`, also off by default). With the toggle off nothing changes ([#103](https://github.com/hivecommons/quorum-companion/pull/103), refs [hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410)).
+
 - When smart-turn fails to score a pause, the first failure of each session is now written to the diagnostics log (`operation: score smart-turn`). Before, scoring errors were silently held, so a model that never produced a score looked the same as one that held every pause. Turns still end at the usual pause and only one line is written per session, so the bounded log is not flooded ([#104](https://github.com/hivecommons/quorum-companion/issues/104)).
 
 - With smart-turn on, a hive that does not serve the turn route (it answers 404 or 405) no longer shows an error at every pause or records a send fault: the companion stops sending the turn signal for that meeting, as #92 intended ([#101](https://github.com/hivecommons/quorum-companion/issues/101)).
