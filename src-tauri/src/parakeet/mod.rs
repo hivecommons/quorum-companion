@@ -56,17 +56,8 @@ pub struct Paths {
 impl Paths {
     /// Both under the app's data directory, with the runtime where the bundle puts it.
     pub fn new(data_dir: &Path, resource_dir: &Path) -> Paths {
-        let runtime = if cfg!(target_os = "macos") {
-            resource_dir
-                .join("../Frameworks")
-                .join(crate::smart_turn::RUNTIME_FILE)
-        } else {
-            resource_dir
-                .join("smart-turn")
-                .join(crate::smart_turn::RUNTIME_FILE)
-        };
         Paths {
-            runtime,
+            runtime: crate::smart_turn::bundled_runtime(resource_dir),
             model_dir: model_dir(data_dir),
         }
     }
@@ -188,6 +179,15 @@ mod tests {
             .model_dir
             .ends_with("models/parakeet/parakeet-tdt-0.6b-v3-int8"));
         assert!(!paths.model_dir.starts_with("/res"));
+    }
+
+    #[test]
+    fn the_runtime_is_the_one_smart_turn_loads() {
+        // The process loads ONNX Runtime once, from whichever model starts first, so both must
+        // name the same bundled library.
+        let res = Path::new("/res");
+        let paths = Paths::new(Path::new("/data"), res);
+        assert_eq!(paths.runtime, crate::smart_turn::ModelPaths::bundled(res).runtime);
     }
 
     #[test]

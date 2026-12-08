@@ -256,6 +256,19 @@ pub const RUNTIME_FILE: &str = "libonnxruntime.so";
 /// The model's input name.
 const INPUT_NAME: &str = "input_features";
 
+/// The ONNX Runtime library the app bundle ships, given the app's resource directory: next to
+/// the smart-turn model on Linux (`.deb`, AppImage) and Windows (`.msi`), and in
+/// `Contents/Frameworks` on macOS, where the bundler signs it with the app. Every in-process
+/// model (smart-turn, parakeet) loads this one file, so this is the only place that knows where
+/// it is.
+pub fn bundled_runtime(resource_dir: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        resource_dir.join("../Frameworks").join(RUNTIME_FILE)
+    } else {
+        resource_dir.join("smart-turn").join(RUNTIME_FILE)
+    }
+}
+
 /// Where the ONNX Runtime library and the model are.
 #[derive(Debug, Clone)]
 pub struct ModelPaths {
@@ -265,17 +278,10 @@ pub struct ModelPaths {
 
 impl ModelPaths {
     /// Where the bundle puts them, given the app's resource directory: the model under
-    /// `smart-turn/` in the resources everywhere; the runtime next to it on Linux (`.deb`,
-    /// AppImage) and Windows (`.msi`), and in `Contents/Frameworks` on macOS, where the bundler
-    /// signs it with the app.
+    /// `smart-turn/` in the resources everywhere, the runtime at [`bundled_runtime`].
     pub fn bundled(resource_dir: &Path) -> Self {
-        let runtime = if cfg!(target_os = "macos") {
-            resource_dir.join("../Frameworks").join(RUNTIME_FILE)
-        } else {
-            resource_dir.join("smart-turn").join(RUNTIME_FILE)
-        };
         ModelPaths {
-            runtime,
+            runtime: bundled_runtime(resource_dir),
             model: resource_dir.join("smart-turn").join(MODEL_FILE),
         }
     }
