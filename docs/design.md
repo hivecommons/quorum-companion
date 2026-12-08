@@ -19,8 +19,10 @@ capture/common/              quorum-capture-common: resampler, PCM conversion, f
 src-tauri/src/main.rs        Tauri app: detection, consent prompt, session, threads
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
 src-tauri/src/denoise.rs     capture speech filter: high-pass, RNNoise, Silero VAD
+src-tauri/src/diagnostics.rs bounded local diagnostics log (ring buffer) for runtime faults
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
+src-tauri/src/smart_turn.rs  Smart-turn v3.2: log-mel front end and ONNX inference for turn-completion probability (dormant; self-test only)
 src-tauri/src/tone.rs        Betty's listening chime, played locally
 src-tauri/src/speech.rs      spoken replies: output list, play-or-report gate, helper `play`
 ui/                          the window (plain HTML/JS, no remote content)
@@ -104,7 +106,9 @@ Without headphones the microphone also hears the speakers, so the call can be tr
 
 ## Signing and permissions
 
-There is no Apple Developer ID, so builds are **ad-hoc signed** (`codesign -s -`, Tauri `signingIdentity: "-"`) with the hardened runtime and the `com.apple.security.device.audio-input` entitlement, and are not notarized. Gatekeeper therefore blocks the first launch until the person clicks **Open Anyway** in System Settings, Privacy & Security. Homebrew 5 removed `--no-quarantine`, so the cask cannot skip that step.
+There is no Apple Developer ID, so builds are **ad-hoc signed** (`codesign -s -`, Tauri `signingIdentity: "-"`) with the hardened runtime and the `com.apple.security.device.audio-input` and `com.apple.security.cs.disable-library-validation` entitlements, and are not notarized. Gatekeeper therefore blocks the first launch until the person clicks **Open Anyway** in System Settings, Privacy & Security. Homebrew 5 removed `--no-quarantine`, so the cask cannot skip that step.
+
+The `com.apple.security.cs.disable-library-validation` entitlement allows the app to load the bundled ONNX Runtime library (`Contents/Frameworks/libonnxruntime.dylib`) at runtime. Without it the hardened runtime's library validation would refuse that library because the app is ad-hoc or self-signed and has no Apple Team ID.
 
 macOS ties privacy grants (Screen & System Audio Recording, Microphone) to the app's **designated requirement**. An ad-hoc signature has no stable designated requirement (it is the code hash), so every new build looks like a new app and macOS may ask again after an update.
 
@@ -117,7 +121,7 @@ Mitigation:
 
 ## Distribution
 
-- GitHub Release per tag `vX.Y.Z`: `QuorumCompanion-X.Y.Z-macos-arm64.dmg`, `.zip`, `QuorumCompanion-X.Y.Z-windows-x64.msi`, `.zip` (portable: the app and `quorum-capture.exe`), `QuorumCompanion-X.Y.Z-linux-x64.deb`, `QuorumCompanion-X.Y.Z-linux-x64.AppImage` and `SHA256SUMS`. Windows and Linux builds are unsigned.
+- GitHub Release per tag `vX.Y.Z`: `QuorumCompanion-X.Y.Z-macos-arm64.dmg`, `.zip`, `QuorumCompanion-X.Y.Z-windows-x64.msi`, `.zip` (portable: the app, `quorum-capture.exe`, and a `smart-turn/` folder containing `onnxruntime.dll`, `smart-turn-v3.2-cpu.onnx`, `onnxruntime-LICENSE.txt`, and `onnxruntime-ThirdPartyNotices.txt`), `QuorumCompanion-X.Y.Z-linux-x64.deb`, `QuorumCompanion-X.Y.Z-linux-x64.AppImage` and `SHA256SUMS`. Windows and Linux builds are unsigned.
 - Homebrew cask `quorum-companion` in `hivecommons/homebrew-hive`, pointing at the release zip with its sha256, `depends_on macos: ">= :sonoma"`, with caveats describing Open Anyway and the two permissions.
 
 ## Not in v1
