@@ -25,7 +25,9 @@ transcripts, audio, URLs or tokens. Each line names the component
 |---|---|---|
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
 | `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full. | Hive reachability, below |
-| `hive answered <status>: <message>` | The hive refused a chunk. That chunk is lost and the sender moves on. | Hive reachability, below |
+| `hive answered <status>: <message>` | The hive refused a request. Only when the diagnostics log names the operation `audio send` or `text segment` was a chunk or segment lost (the sender moves on); `poll replies`, `report speech` and `report turn` lose no audio. | Hive reachability, below |
+| `speech detection is unavailable; audio is sent without the speech filter` | The speech filter could not start, so audio still streams, unfiltered. Not a cause of missing audio. | Speech filter paragraph, below |
+| `smart-turn is unavailable; turns end at the usual pause` | Only with smart-turn ticked in Settings: its model could not load. Audio streams unchanged; Betty answers after the usual pause. | Reinstall the last good release if it persists |
 
 A hive gap answer (409 with an expected sequence) is handled silently: the
 channel jumps to the sequence the hive wants and the audio in between is lost,
