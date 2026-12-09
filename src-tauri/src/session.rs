@@ -1,0 +1,912 @@
+//! The capture session: everything that runs between the person's consent and Stop. A start
+//! opens the companion meeting on the hive and runs the helper's `capture` mode; the reader,
+//! sender, smart-turn, speaker and replies threads share state only through [`Session`] and the
+//! session's stop flag. Stopping (or the hive ending the meeting, or the helper stopping on its
+//! own) ends the helper and, when asked, the meeting on the hive. The Tauri commands that drive
+//! it live in main.rs.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::audio::{self, Channel, Chunker};
+use crate::diagnostics::{Component, Kind};
+use crate::hive::{Hive, HiveError, Speech, StartRequest};
+use crate::parakeet::{self, TextSegment};
+use crate::{
+    client, config_dir, denoise, fault, helper_command, hive_fault, record_fault, resource_dir,
+    settings, smart_turn, spawn_helper, speech, tone, turn, AppState, SessionView,
+};
+
+/// What to check when the helper stops on its own.
+#[cfg(target_os = "macos")]
+const CAPTURE_STOPPED: &str =
+    "the capture stopped (check Screen & System Audio Recording in System Settings)";
+#[cfg(windows)]
+const CAPTURE_STOPPED: &str =
+    "the capture stopped (the meeting app quit, or Windows refused process loopback)";
+#[cfg(not(any(target_os = "macos", windows)))]
+const CAPTURE_STOPPED: &str = "the capture stopped";
+/// Chunks waiting to be sent; at one second each this is two minutes of audio per channel.
+const SEND_QUEUE: usize = 240;
+const SEND_RETRIES: u32 = 3;
+const RETRY_DELAY: Duration = Duration::from_millis(750);
+const REPLIES_POLL: Duration = Duration::from_secs(2);
+/// The prefix the capture helpers put on their stderr log lines; other stderr lines (such as the
+/// `capturing` JSON event) are not meant for the person.
+const HELPER_LOG_PREFIX: &str = "quorum-capture: ";
+/// How long the reader waits for the helper's last log line once its stdout has closed.
+const LAST_LOG_WAIT: Duration = Duration::from_secs(1);
+const VAD_UNAVAILABLE: &str =
+    "speech detection is unavailable; audio is sent without the speech filter";
+const QUEUE_FULL: &str = "the hive is not keeping up; some audio was dropped";
+/// Shown once when smart-turn cannot load, so the person knows turns end at the usual pause.
+const SMART_TURN_UNAVAILABLE: &str = "smart-turn is unavailable; turns end at the usual pause";
+
+pub(crate) struct Session {
+    pub(crate) meeting_id: String,
+    pub(crate) app: String,
+    stop: Arc<AtomicBool>,
+    helper: Child,
+    /// Held open while capturing; the helper exits when it closes.
+    helper_stdin: Option<ChildStdin>,
+}
+
+/// Holds the start slot; releases it when dropped, on every exit from a start.
+pub(crate) struct StartGuard(Arc<AtomicBool>);
+
+impl Drop for StartGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Claims the start slot, or `None` when another start is already in flight.
+pub(crate) fn reserve_start(starting: &Arc<AtomicBool>) -> Option<StartGuard> {
+    starting
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .ok()
+        .map(|_| StartGuard(starting.clone()))
+}
+
+/// What leaves the computer for one captured frame: an audio chunk (today's pipeline) or, with
+/// local transcription on, a text segment the companion transcribed itself.
+#[derive(Debug)]
+enum Outbound {
+    Audio(Channel, Vec<u8>),
+    Text(TextSegment),
+}
+
+pub(crate) fn start_blocking(
+    app: AppHandle,
+    bundle_id: String,
+    app_name: String,
+    title: String,
+    consent_version: String,
+    speech_tick: bool,
+) -> Result<SessionView, String> {
+    let hive = Arc::new(client(&app)?);
+    let saved = settings::load(&config_dir(&app)?);
+    let speech_allowed = speech::allowed_field(speech_tick, &saved.speech_device);
+    // Local transcription (spike B, off by default): the model is fetched and loaded before the
+    // meeting starts, so a person who cannot use it knows at once and no meeting is left open.
+    // Nothing is captured yet, so this cannot send anything anywhere.
+    let local = saved.transcribe_locally.then(|| {
+        let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        let resource = resource_dir(&app)?;
+        let paths = parakeet::Paths::new(&data, &resource);
+        let progress_app = app.clone();
+        let engine = parakeet::prepare(&paths, |p| {
+            let _ = progress_app.emit("parakeet-download", p.percent);
+        })?;
+        Ok::<parakeet::Engine, String>(engine)
+    });
+    let local = match local {
+        Some(Ok(engine)) => Some(engine),
+        Some(Err(e)) => return Err(e),
+        None => None,
+    };
+    let meeting = match hive.start(&StartRequest {
+        title: &title,
+        app: &app_name,
+        host_name: &saved.host_name,
+        consent_version: &consent_version,
+        consent_attested: true,
+        speech_allowed,
+    }) {
+        Ok(meeting) => meeting,
+        Err(e) => {
+            let (kind, status, error) = hive_fault(&e);
+            record_fault(
+                &app,
+                Component::Send,
+                kind,
+                "start meeting",
+                &error,
+                0,
+                status,
+            );
+            return Err(e.to_string());
+        }
+    };
+    let mut helper = match spawn_helper(&["capture", &bundle_id], Stdio::piped()) {
+        Ok(h) => h,
+        Err(e) => {
+            fault(&app, Component::Capture, Kind::Capture, "start helper", &e);
+            let _ = hive.end(&meeting.id);
+            return Err(e);
+        }
+    };
+    let stdout = helper.stdout.take().ok_or("capture helper has no stdout")?;
+    let stdin = helper.stdin.take();
+    let last_log = helper
+        .stderr
+        .take()
+        .map(|e| spawn_helper_log(app.clone(), e));
+    let stop = Arc::new(AtomicBool::new(false));
+
+    // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on. The
+    // default is off and the consented scorecard on hivecommons/hive#21472 governs enabling
+    // it; the worker loads the model on its own thread, so a slow or failed load never delays
+    // the capture, and the audio path is the same either way.
+    let (turn_tx, turn_rx) = mpsc::sync_channel(turn::QUEUE);
+    let early_turn = turn::hook(saved.smart_turn, turn_tx);
+    if early_turn.is_some() {
+        spawn_turn(
+            app.clone(),
+            hive.clone(),
+            meeting.id.clone(),
+            app.path().resource_dir().map_err(|e| e.to_string()),
+            turn_rx,
+            stop.clone(),
+        );
+    }
+    let (tx, rx) = mpsc::sync_channel::<Outbound>(SEND_QUEUE);
+    spawn_reader(
+        app.clone(),
+        stdout,
+        last_log,
+        tx,
+        stop.clone(),
+        denoise::FilterConfig::from_settings(saved.noise_suppression, saved.vad_threshold),
+        early_turn,
+        local,
+    );
+    spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
+    let barge = Arc::new(speech::Barge::new(speech::barge_in_enabled()));
+    let speaker = spawn_speaker(
+        app.clone(),
+        hive.clone(),
+        meeting.id.clone(),
+        SpeechPlan {
+            allowed: speech_allowed == Some(true),
+            device: saved.speech_device,
+        },
+        stop.clone(),
+        barge.clone(),
+    );
+    spawn_replies(
+        app.clone(),
+        hive,
+        meeting.id.clone(),
+        stop.clone(),
+        speaker,
+        barge,
+    );
+
+    let view = SessionView {
+        meeting_id: meeting.id.clone(),
+        app: app_name.clone(),
+    };
+    let state = app.state::<AppState>();
+    *state.session.lock().map_err(|e| e.to_string())? = Some(Session {
+        meeting_id: meeting.id,
+        app: app_name,
+        stop,
+        helper,
+        helper_stdin: stdin,
+    });
+    let _ = app.emit("session-started", view.clone());
+    Ok(view)
+}
+
+/// The person-facing text of one helper stderr line, or `None` for a line that is not a log line.
+fn helper_log_line(line: &str) -> Option<&str> {
+    let text = line.trim_end().strip_prefix(HELPER_LOG_PREFIX)?.trim();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Why the capture stopped: the generic hint, plus the helper's own last log line when it gave
+/// one (for example a refused permission or a meeting app that quit).
+fn capture_stopped(last_log: Option<&str>) -> String {
+    match last_log {
+        Some(reason) => format!("{CAPTURE_STOPPED}: {reason}"),
+        None => CAPTURE_STOPPED.to_string(),
+    }
+}
+
+/// Shows the capture helper's log lines in the window as warnings. A packaged app has no
+/// terminal, so without this they would be lost. The last one is sent once stderr closes.
+fn spawn_helper_log(app: AppHandle, stderr: std::process::ChildStderr) -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut last = None;
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if let Some(text) = helper_log_line(&line) {
+                let _ = app.emit("capture-warning", text);
+                fault(&app, Component::Capture, Kind::Capture, "helper log", text);
+                last = Some(text.to_string());
+            }
+        }
+        if let Some(text) = last {
+            let _ = tx.send(text);
+        }
+    });
+    rx
+}
+
+/// Reads helper frames into per-channel chunks for the sender; at the end of the stream (the
+/// helper stopped) the remaining audio is flushed. With local transcription on, the filtered PCM
+/// goes to the local pipeline instead of the chunker: utterances are transcribed on this
+/// computer and only their text is queued for the sender.
+#[allow(clippy::too_many_arguments)]
+fn spawn_reader(
+    app: AppHandle,
+    stdout: std::process::ChildStdout,
+    last_log: Option<Receiver<String>>,
+    tx: SyncSender<Outbound>,
+    stop: Arc<AtomicBool>,
+    filter: denoise::FilterConfig,
+    mut early_turn: Option<turn::EarlyTurn>,
+    local: Option<parakeet::Engine>,
+) {
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut chunkers: HashMap<Channel, Chunker> = HashMap::new();
+        // One filter per channel: Silero keeps streaming state, and only the mic is denoised.
+        let mut filters: HashMap<Channel, denoise::CaptureFilter> = HashMap::from([
+            (Channel::Mic, denoise::CaptureFilter::new(true, filter)),
+            (Channel::Call, denoise::CaptureFilter::new(false, filter)),
+        ]);
+        if filter.enabled && filters.values().any(|f| !f.vad_active()) {
+            let _ = app.emit("capture-warning", VAD_UNAVAILABLE);
+            fault(
+                &app,
+                Component::Capture,
+                Kind::Capture,
+                "speech filter",
+                VAD_UNAVAILABLE,
+            );
+        }
+        // The segmenters are built here, on the capture thread (Silero keeps raw pointers that
+        // must not cross threads); the engine was loaded before the meeting started. The
+        // pipeline lives only on this thread, so it needs no Arc.
+        let local = local.and_then(|engine| {
+            let threshold = filter.vad_threshold;
+            match parakeet::LocalTranscription::new(engine, threshold) {
+                Ok(pipeline) => Some(Mutex::new(pipeline)),
+                Err(e) => {
+                    // The person asked for local transcription and it cannot run: end the
+                    // session rather than silently uploading the audio instead.
+                    let message = format!("local transcription stopped: {e}");
+                    let _ = app.emit("capture-error", &message);
+                    fault(
+                        &app,
+                        Component::Capture,
+                        Kind::Internal,
+                        "local transcription",
+                        &message,
+                    );
+                    stop_session(&app, true);
+                    None
+                }
+            }
+        });
+        loop {
+            match audio::read_frame(&mut reader) {
+                Ok(Some((channel, pcm))) => {
+                    let filtered = match filters.get_mut(&channel) {
+                        Some(f) => f.process(&pcm),
+                        None => pcm,
+                    };
+                    // The early-turn gate watches the same bytes the chunker sends, so it sees
+                    // exactly what the hive's own segmenter sees. It never blocks.
+                    if let Some(early) = early_turn.as_mut() {
+                        early.push(channel, &filtered);
+                    }
+                    match &local {
+                        Some(pipeline) => {
+                            let segments = pipeline
+                                .lock()
+                                .ok()
+                                .map(|mut p| p.push(channel, &filtered))
+                                .unwrap_or_default();
+                            for segment in segments {
+                                if tx.try_send(Outbound::Text(segment)).is_err() {
+                                    let _ = app.emit("capture-warning", QUEUE_FULL);
+                                    fault(
+                                        &app,
+                                        Component::Send,
+                                        Kind::Internal,
+                                        "queue text segment",
+                                        QUEUE_FULL,
+                                    );
+                                }
+                            }
+                        }
+                        None => {
+                            for chunk in chunkers.entry(channel).or_default().push(&filtered) {
+                                if tx.try_send(Outbound::Audio(channel, chunk)).is_err() {
+                                    let _ = app.emit("capture-warning", QUEUE_FULL);
+                                    fault(
+                                        &app,
+                                        Component::Send,
+                                        Kind::Internal,
+                                        "queue audio",
+                                        QUEUE_FULL,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    let message = format!("capture helper: {e}");
+                    let _ = app.emit("capture-error", &message);
+                    fault(
+                        &app,
+                        Component::Capture,
+                        Kind::Capture,
+                        "read frame",
+                        &message,
+                    );
+                    break;
+                }
+            }
+        }
+        // Filters buffer up to one 32 ms window; flush their tails before the chunks' last part.
+        for (channel, mut f) in filters {
+            let rest = f.flush();
+            if rest.is_empty() {
+                continue;
+            }
+            match &local {
+                Some(pipeline) => {
+                    let segments = pipeline
+                        .lock()
+                        .ok()
+                        .map(|mut p| p.push(channel, &rest))
+                        .unwrap_or_default();
+                    for segment in segments {
+                        let _ = tx.try_send(Outbound::Text(segment));
+                    }
+                }
+                None => {
+                    for chunk in chunkers.entry(channel).or_default().push(&rest) {
+                        let _ = tx.try_send(Outbound::Audio(channel, chunk));
+                    }
+                }
+            }
+        }
+        match &local {
+            Some(pipeline) => {
+                // The capture stopped, so the open utterances are transcribed and sent whole.
+                let segments = pipeline
+                    .lock()
+                    .ok()
+                    .map(|mut p| p.flush())
+                    .unwrap_or_default();
+                for segment in segments {
+                    let _ = tx.send(Outbound::Text(segment));
+                }
+            }
+            None => {
+                for (channel, mut c) in chunkers {
+                    if let Some(rest) = c.flush() {
+                        let _ = tx.send(Outbound::Audio(channel, rest));
+                    }
+                }
+            }
+        }
+        let reason = || last_log.and_then(|rx| rx.recv_timeout(LAST_LOG_WAIT).ok());
+        if let Some(message) = stopped_on_its_own(stop.load(Ordering::SeqCst), reason) {
+            let _ = app.emit("capture-error", &message);
+            fault(
+                &app,
+                Component::Capture,
+                Kind::Capture,
+                "capture stopped",
+                &message,
+            );
+            stop_session(&app, true);
+        }
+    });
+}
+
+/// What to do once the helper's stdout ends. `None` when the stop was asked for (Stop, quit or
+/// the hive ending the meeting), which ends the session itself. Otherwise the helper stopped on
+/// its own: the reason to show, after which the session is ended like Stop, so the meeting is
+/// ended on the hive and the window returns to idle. The helper's last log line is only read then.
+fn stopped_on_its_own(
+    stop_requested: bool,
+    last_log: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    if stop_requested {
+        return None;
+    }
+    Some(capture_stopped(last_log().as_deref()))
+}
+
+/// Posts chunks and text segments in order per channel. A gap answer moves the channel to the
+/// seq the hive wants (the audio in between is lost, not resent); network errors are retried a
+/// few times.
+fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receiver<Outbound>) {
+    thread::spawn(move || {
+        let mut seqs: HashMap<Channel, u64> = HashMap::new();
+        for outbound in rx {
+            let (channel, operation) = match &outbound {
+                Outbound::Audio(channel, _) => (*channel, "audio send"),
+                Outbound::Text(segment) => (segment.channel, "text segment"),
+            };
+            let seq = seqs.entry(channel).or_insert(0);
+            let mut attempt = 0;
+            loop {
+                let result = match &outbound {
+                    Outbound::Audio(channel, pcm) => {
+                        hive.audio(&meeting_id, channel.as_str(), *seq, pcm.clone())
+                    }
+                    Outbound::Text(segment) => hive.segment(
+                        &meeting_id,
+                        segment.channel.as_str(),
+                        *seq,
+                        segment.start_ms,
+                        segment.end_ms,
+                        Some(segment.speech_end_ms),
+                        &segment.text,
+                    ),
+                };
+                match result {
+                    Ok(()) => {
+                        *seq += 1;
+                        break;
+                    }
+                    Err(HiveError::Gap { expected }) if expected != *seq => {
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            Kind::Gap,
+                            operation,
+                            &format!(
+                                "{} out of order; the hive expects {expected}",
+                                if matches!(outbound, Outbound::Text(_)) {
+                                    "segment"
+                                } else {
+                                    "chunk"
+                                }
+                            ),
+                            0,
+                            None,
+                        );
+                        *seq = expected;
+                    }
+                    Err(HiveError::Network(_)) if attempt < SEND_RETRIES => {
+                        attempt += 1;
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            Kind::Network,
+                            operation,
+                            "cannot reach the hive",
+                            attempt,
+                            None,
+                        );
+                        thread::sleep(RETRY_DELAY);
+                    }
+                    Err(e) => {
+                        let (kind, status, error) = hive_fault(&e);
+                        let _ = app.emit("capture-warning", e.to_string());
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            kind,
+                            operation,
+                            &error,
+                            attempt,
+                            status,
+                        );
+                        *seq += 1;
+                        break;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Scores each pause the early-turn hook hands over (turn.rs) and reports the ones the model
+/// calls complete, as the additive turn signal (hive.rs `turn`). The model loads on this thread:
+/// when the ONNX Runtime or the model cannot load, the person is told once and every hint is
+/// dropped, so turns end at the usual pause, exactly as with smart-turn off (the fallback; the
+/// reader keeps running regardless). A scoring error holds that one pause the same way; the
+/// session's first one is also recorded in the diagnostics log, so a model that never scores is
+/// visible there. One failed report ends the signaling for the session: a hint is only worth
+/// anything inside the pause it names, so there is nothing to retry, and a hive that predates the
+/// signal (404 or 405, `turn_unsupported`) is simply never asked again, without a warning or a
+/// fault. Nothing else about the session changes. The worker stops with the session, so a hint
+/// still in flight when the person pressed Stop is never sent.
+fn spawn_turn(
+    app: AppHandle,
+    api: Arc<Hive>,
+    meeting_id: String,
+    resource_dir: Result<PathBuf, String>,
+    rx: Receiver<turn::TurnHint>,
+    stop: Arc<AtomicBool>,
+) {
+    thread::spawn(move || {
+        let paths = resource_dir.map(|dir| smart_turn::ModelPaths::bundled(&dir));
+        let mut model = match paths.and_then(|paths| smart_turn::SmartTurn::load(&paths)) {
+            Ok(model) => model,
+            Err(error) => {
+                let _ = app.emit("capture-warning", SMART_TURN_UNAVAILABLE);
+                fault(
+                    &app,
+                    Component::Capture,
+                    Kind::Internal,
+                    "load smart-turn",
+                    &error,
+                );
+                return;
+            }
+        };
+        let threshold = turn::complete_threshold();
+        let mut scoring_faults = turn::ScoringFaults::default();
+        for hint in rx {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let probability = model.probability(&hint.audio);
+            if let Some(error) = scoring_faults.first(&probability) {
+                fault(
+                    &app,
+                    Component::Capture,
+                    Kind::Internal,
+                    "score smart-turn",
+                    error,
+                );
+            }
+            match turn::report(probability, threshold) {
+                turn::Report::Hold => {}
+                turn::Report::Complete(probability) => {
+                    if let Err(e) =
+                        api.turn(&meeting_id, hint.channel.as_str(), hint.seq, probability)
+                    {
+                        if turn_unsupported(&e) {
+                            // A hive that predates the signal: not a fault, and nothing to
+                            // show. Returning ends signaling for this meeting, so this is
+                            // logged once per session.
+                            if cfg!(debug_assertions) {
+                                eprintln!(
+                                    "smart-turn: the hive does not take the turn signal ({e}); \
+                                     not sending it again this meeting"
+                                );
+                            }
+                            return;
+                        }
+                        let (kind, status, error) = hive_fault(&e);
+                        let _ = app.emit("capture-warning", e.to_string());
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            kind,
+                            "report turn",
+                            &error,
+                            0,
+                            status,
+                        );
+                        return;
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Whether a failed turn report means this hive has no turn route (404, or 405 when the path
+/// exists for another method): the signal is additive (#92), so such a hive is simply not asked
+/// again that meeting, with no warning and no fault.
+fn turn_unsupported(err: &HiveError) -> bool {
+    matches!(
+        err,
+        HiveError::Status {
+            status: 404 | 405,
+            ..
+        }
+    )
+}
+
+/// Whether this meeting may speak, and into which device; fixed when the meeting starts.
+struct SpeechPlan {
+    allowed: bool,
+    device: String,
+}
+
+/// Plays one clip into the chosen device through the helper's `play` mode, or says why not.
+fn play_clip(
+    plan: &SpeechPlan,
+    clip: &Speech,
+    stop: &AtomicBool,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let wav = speech::gate(plan.allowed, &plan.device, &clip.audio)?;
+    let mut command = helper_command()?;
+    command.args(["play", &plan.device]);
+    speech::play_cancellable(command, &wav, clip.duration_ms, stop, cancel)
+}
+
+/// Plays spoken replies strictly one at a time in arrival order (the hive's spoken AI disclosure
+/// comes first, so it is always played first) and reports each one played or failed. A clip
+/// that may not be played (no tick, no device, unreadable audio, a failed playback, or the
+/// person pressed Stop before or while it played) is reported failed with the reason, so the
+/// hive falls back to chat. A played clip's text is shown in the window's reply list.
+fn spawn_speaker(
+    app: AppHandle,
+    api: Arc<Hive>,
+    meeting_id: String,
+    plan: SpeechPlan,
+    stop: Arc<AtomicBool>,
+    barge: Arc<speech::Barge>,
+) -> mpsc::Sender<Speech> {
+    let (tx, rx) = mpsc::channel::<Speech>();
+    thread::spawn(move || {
+        for clip in rx {
+            // Stop is checked again while the clip plays, so Stop cuts it off mid-sentence.
+            // A clip cancelled (barge-in) while queued is dropped, and one cancelled while
+            // playing is cut off; neither is reported, quorum settled it as cancelled already.
+            let Some(abort) = barge.begin(clip.id) else {
+                continue;
+            };
+            let outcome = if stop.load(Ordering::SeqCst) {
+                Err(speech::STOPPED.to_string())
+            } else {
+                play_clip(&plan, &clip, &stop, &abort)
+            };
+            if barge.finish(clip.id) || outcome == Err(speech::CANCELLED.to_string()) {
+                continue;
+            }
+            let reason = match &outcome {
+                Ok(()) => None,
+                Err(r) => Some(speech::clip_reason(r)),
+            };
+            if let Err(e) = api.speech(&meeting_id, clip.id, outcome.is_ok(), reason.as_deref()) {
+                let (kind, status, error) = hive_fault(&e);
+                let _ = app.emit("capture-warning", e.to_string());
+                record_fault(
+                    &app,
+                    Component::Send,
+                    kind,
+                    "report speech",
+                    &error,
+                    0,
+                    status,
+                );
+            }
+            match outcome {
+                Ok(()) => {
+                    let _ = app.emit("speech", clip.text);
+                }
+                // Not worth a warning when the person never opted in: the reply arrives as chat.
+                Err(r) if plan.allowed && r != speech::STOPPED => {
+                    let message = format!("Betty could not speak: {r}");
+                    let _ = app.emit("capture-warning", &message);
+                    fault(
+                        &app,
+                        Component::Speech,
+                        Kind::Speech,
+                        "play reply",
+                        &message,
+                    );
+                }
+                Err(_) => {}
+            }
+        }
+    });
+    tx
+}
+
+/// Polls Betty's lines into the window until the session stops or the hive ends the meeting,
+/// asks the window to play the listening chime when a poll says `tone` (unless the person
+/// turned it off, or a chime is still playing), and queues each spoken reply for the speaker.
+fn spawn_replies(
+    app: AppHandle,
+    api: Arc<Hive>,
+    meeting_id: String,
+    stop: Arc<AtomicBool>,
+    speaker: mpsc::Sender<Speech>,
+    barge: Arc<speech::Barge>,
+) {
+    thread::spawn(move || {
+        let mut after = 0;
+        let mut chime = tone::ToneGate::default();
+        while !stop.load(Ordering::SeqCst) {
+            let answer = api.replies(&meeting_id, after);
+            // A poll still in flight at Stop answers late: this session is already over, so
+            // nothing from it may reach the window or end the next session.
+            if !poll_applies(stop.load(Ordering::SeqCst)) {
+                // The speaker still reports a late clip as not played, so the hive uses chat.
+                if let Some(clip) = answer.ok().and_then(|r| r.speech) {
+                    barge.queued(clip.id);
+                    let _ = speaker.send(clip);
+                }
+                return;
+            }
+            match answer {
+                Ok(r) => {
+                    after = r.next_seq;
+                    if r.tone {
+                        let enabled = config_dir(&app)
+                            .map(|d| settings::load(&d).listening_chime)
+                            .unwrap_or(true);
+                        chime.offer(enabled, Instant::now(), || {
+                            let _ = app.emit("listening-tone", ());
+                        });
+                    }
+                    if !r.lines.is_empty() {
+                        let _ = app.emit("replies", r.lines);
+                    }
+                    // Stop the named clip first, then queue the newer one.
+                    if let Some(id) = r.cancel_speech {
+                        barge.cancel(id);
+                    }
+                    if let Some(clip) = r.speech {
+                        barge.queued(clip.id);
+                        let _ = speaker.send(clip);
+                    }
+                    if r.state != "live" {
+                        let _ = app.emit("meeting-ended", r.state);
+                        stop_session(&app, false);
+                        return;
+                    }
+                }
+                Err(e) => {
+                    let (kind, status, error) = hive_fault(&e);
+                    let _ = app.emit("capture-warning", e.to_string());
+                    record_fault(
+                        &app,
+                        Component::Poll,
+                        kind,
+                        "poll replies",
+                        &error,
+                        0,
+                        status,
+                    );
+                }
+            }
+            thread::sleep(REPLIES_POLL);
+        }
+    });
+}
+
+/// Whether a poll answer or error still concerns a running session.
+fn poll_applies(stop_requested: bool) -> bool {
+    !stop_requested
+}
+
+/// Ends the capture; with `tell_hive` the companion meeting is ended on the hive too.
+pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
+    let state = app.state::<AppState>();
+    let session = match state.session.lock() {
+        Ok(mut s) => s.take(),
+        Err(_) => None,
+    };
+    let Some(mut session) = session else { return };
+    session.stop.store(true, Ordering::SeqCst);
+    drop(session.helper_stdin.take());
+    let _ = session.helper.kill();
+    let _ = session.helper.wait();
+    if tell_hive {
+        end_meeting(app, &session.meeting_id);
+    }
+    let _ = app.emit("session-stopped", session.meeting_id);
+}
+
+/// Ends the companion meeting on the hive; a failure is recorded but never shown, as Stop and
+/// quit cannot wait on it.
+fn end_meeting(app: &AppHandle, meeting_id: &str) {
+    let Ok(hive) = client(app) else { return };
+    if let Err(e) = hive.end(meeting_id) {
+        let (kind, status, error) = hive_fault(&e);
+        record_fault(app, Component::Send, kind, "end meeting", &error, 0, status);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        capture_stopped, helper_log_line, poll_applies, reserve_start, stopped_on_its_own,
+        turn_unsupported, HiveError, CAPTURE_STOPPED,
+    };
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_second_start_is_refused_while_one_is_in_flight() {
+        let starting = Arc::new(AtomicBool::new(false));
+        let first = reserve_start(&starting).expect("first start reserves the slot");
+        assert!(reserve_start(&starting).is_none());
+        drop(first);
+        assert!(reserve_start(&starting).is_some());
+    }
+
+    #[test]
+    fn only_helper_log_lines_reach_the_window() {
+        assert_eq!(
+            helper_log_line(
+                "quorum-capture: microphone access denied: capturing the call audio only\r\n"
+            ),
+            Some("microphone access denied: capturing the call audio only")
+        );
+        assert_eq!(
+            helper_log_line(r#"{"event":"capturing","bundle_id":"us.zoom.xos"}"#),
+            None
+        );
+        assert_eq!(helper_log_line("quorum-capture:   "), None);
+        assert_eq!(helper_log_line("thread panicked"), None);
+    }
+
+    #[test]
+    fn a_stopped_capture_names_the_helpers_last_reason() {
+        assert_eq!(capture_stopped(None), CAPTURE_STOPPED);
+        assert_eq!(
+            capture_stopped(Some("call audio stopped: device removed")),
+            format!("{CAPTURE_STOPPED}: call audio stopped: device removed")
+        );
+    }
+    #[test]
+    fn a_helper_that_stops_on_its_own_ends_the_session() {
+        assert_eq!(
+            stopped_on_its_own(false, || Some("the meeting app quit".to_string())),
+            Some(format!("{CAPTURE_STOPPED}: the meeting app quit"))
+        );
+        assert_eq!(
+            stopped_on_its_own(false, || None),
+            Some(CAPTURE_STOPPED.to_string())
+        );
+    }
+
+    #[test]
+    fn a_late_poll_answer_after_stop_is_ignored() {
+        assert!(!poll_applies(true));
+        assert!(poll_applies(false));
+    }
+
+    #[test]
+    fn a_requested_stop_is_left_alone() {
+        assert_eq!(
+            stopped_on_its_own(true, || panic!("the last log is not read")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_hive_without_the_turn_route_is_not_a_fault() {
+        let status = |status| HiveError::Status {
+            status,
+            message: "not found".into(),
+        };
+        assert!(turn_unsupported(&status(404)));
+        assert!(turn_unsupported(&status(405)));
+        assert!(!turn_unsupported(&status(500)));
+        assert!(!turn_unsupported(&status(403)));
+        assert!(!turn_unsupported(&HiveError::Network("timed out".into())));
+        assert!(!turn_unsupported(&HiveError::Gap { expected: 3 }));
+    }
+}

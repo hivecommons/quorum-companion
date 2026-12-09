@@ -8,8 +8,8 @@
 //! RMS of 500 on the int16 scale counts as speech, an utterance is speech plus its pauses until
 //! 500 ms of silence close it, and the hook fires when an utterance with at least 300 ms of speech
 //! has been quiet for `QUORUM_COMPANION_EARLY_MS` (100 ms). Scoring and the report to the hive run
-//! on a worker thread (spawned in main.rs); the reader only feeds bytes and never blocks, and the
-//! audio itself is untouched.
+//! on a worker thread (spawned in session.rs); the reader only feeds bytes and never blocks, and
+//! the audio itself is untouched.
 //!
 //! The whole stage sits behind the Settings toggle `smart_turn`, off by default: the consented
 //! real-fixture scorecard on hivecommons/hive#21472 governs enabling it. Whenever the model or its

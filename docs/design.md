@@ -16,11 +16,12 @@ capture/macos/main.swift     quorum-capture helper (Swift): detect | list | capt
 capture/windows/             quorum-capture.exe helper (Rust, WASAPI): detect | list | capture <exe> | outputs | play <id>
 capture/linux/               quorum-capture helper (Rust, PipeWire command line tools): detect | list | capture <app> | outputs | play <device>
 capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers
-src-tauri/src/main.rs        Tauri app: detection, consent prompt, session, threads
+src-tauri/src/main.rs        Tauri app: commands, detection, consent prompt
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
 src-tauri/src/denoise.rs     capture speech filter: high-pass, RNNoise, Silero VAD
 src-tauri/src/diagnostics.rs bounded local diagnostics log (ring buffer) for runtime faults
 src-tauri/src/hive.rs        hive companion API client
+src-tauri/src/session.rs     capture session: start, reader/sender/turn/speaker/replies threads, stop
 src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
 src-tauri/src/smart_turn.rs  Smart-turn v3.2: log-mel front end and ONNX inference for turn-completion probability (dormant; self-test only)
 src-tauri/src/tone.rs        Betty's listening chime, played locally
