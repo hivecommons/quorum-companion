@@ -7,49 +7,60 @@
 // - the tokio download state machine (watch channels, cancellation tokens, revision counters)
 //   became one blocking function under a mutex, matching the companion's std-thread style;
 // - a failed or cancelled download leaves the partial files on disk and a retry resumes them.
+// - every artifact is also pinned by SHA-256 (#113), checked after a download and before a load.
 // The model catalog (the pinned HuggingFace revision and the exact artifact byte sizes), the
-// exact-size validation and the Range-resume behavior are Meetily's unchanged.
+// exact-size validation and the Range-resume behavior are otherwise Meetily's.
 
 //! The Parakeet model on disk: one pinned int8 export, downloaded on first use (never bundled),
-//! validated by exact byte sizes, with partial downloads resumed.
+//! validated by exact byte sizes and SHA-256, with partial downloads resumed.
 //!
 //! The model is Parakeet TDT 0.6B v3 (NVIDIA NeMo, CC-BY-4.0) as an int8 ONNX export by
-//! istupakov, pinned to one HuggingFace revision. Four artifacts, 670,619,706 bytes in all; the
-//! exact sizes double as the integrity check (a size that does not match means a truncated or
-//! corrupted file, which is deleted and re-fetched).
+//! istupakov, pinned to one HuggingFace revision. Four artifacts, 670,619,706 bytes in all. The
+//! exact sizes are the cheap check (a truncated file is resumed); the SHA-256 pins are the
+//! integrity check, run once a download completes and again before the model is loaded into
+//! ONNX Runtime. A file whose digest does not match is deleted so the next attempt re-fetches
+//! it, the same bar `scripts/fetch-smart-turn.sh` holds the smart-turn model to.
 
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use sha2::{Digest, Sha256};
+
 use crate::parakeet::model::{ParakeetError, ParakeetModel};
 
 /// The one model the companion uses: Parakeet TDT 0.6B v3, int8 ONNX.
 pub const MODEL_NAME: &str = "parakeet-tdt-0.6b-v3-int8";
 
-/// One file of the export, with the exact byte count a complete download has.
+/// One file of the export, with the exact byte count and the SHA-256 (lowercase hex) a complete
+/// download has.
 struct Artifact {
     filename: &'static str,
     exact_bytes: u64,
+    sha256: &'static str,
 }
 
 const ARTIFACTS: &[Artifact] = &[
     Artifact {
         filename: "encoder-model.int8.onnx",
         exact_bytes: 652_183_999,
+        sha256: "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09",
     },
     Artifact {
         filename: "decoder_joint-model.int8.onnx",
         exact_bytes: 18_202_004,
+        sha256: "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70",
     },
     Artifact {
         filename: "nemo128.onnx",
         exact_bytes: 139_764,
+        sha256: "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f",
     },
     Artifact {
         filename: "vocab.txt",
         exact_bytes: 93_939,
+        sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
     },
 ];
 
@@ -103,6 +114,43 @@ fn validate(model_dir: &Path) -> Result<(), String> {
             return Err(format!(
                 "{} has {len} bytes, expected {}",
                 artifact.filename, artifact.exact_bytes
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The SHA-256 of the file at `path`, lowercase hex.
+fn sha256_hex(path: &Path) -> std::io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buf)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Every artifact present with its pinned size and SHA-256. A file whose digest does not match
+/// is deleted, so the next download fetches it again instead of trusting its size.
+fn verify(model_dir: &Path) -> Result<(), String> {
+    validate(model_dir)?;
+    verify_artifacts(model_dir, ARTIFACTS)
+}
+
+fn verify_artifacts(model_dir: &Path, artifacts: &[Artifact]) -> Result<(), String> {
+    for artifact in artifacts {
+        let path = model_dir.join(artifact.filename);
+        let actual = sha256_hex(&path).map_err(|e| format!("{}: {e}", artifact.filename))?;
+        if actual != artifact.sha256 {
+            let _ = fs::remove_file(&path);
+            return Err(format!(
+                "{} failed its SHA-256 check (got {actual}); deleted it so a retry re-fetches it",
+                artifact.filename
             ));
         }
     }
@@ -210,7 +258,7 @@ pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<
             ));
         }
     }
-    validate(model_dir)?;
+    verify(model_dir)?;
     progress(Progress {
         downloaded_bytes: TOTAL_BYTES,
         total_bytes: TOTAL_BYTES,
@@ -246,6 +294,8 @@ impl Engine {
         if !is_downloaded(model_dir) {
             download(model_dir, |_| {})?;
         }
+        // The pinned digests, not the sizes, decide what reaches ONNX Runtime's parser.
+        verify(model_dir)?;
         let model = ParakeetModel::new(model_dir, runtime).map_err(|e| e.to_string())?;
         *self.model.lock().map_err(|e| e.to_string())? = Some(model);
         Ok(())
@@ -295,6 +345,62 @@ mod tests {
         assert!(validate(&dir).is_err());
         fs::remove_file(dir.join("vocab.txt")).unwrap();
         assert!(validate(&dir).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_catalog_pins_a_sha256_for_every_artifact() {
+        for a in ARTIFACTS {
+            assert_eq!(a.sha256.len(), 64, "{}", a.filename);
+            let hex = a.sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
+            assert!(hex, "{}", a.filename);
+        }
+    }
+
+    #[test]
+    fn a_right_sized_file_with_the_wrong_digest_is_rejected_and_deleted() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-sha-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // SHA-256 of the three bytes "abc".
+        let pinned = [Artifact {
+            filename: "vocab.txt",
+            exact_bytes: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        }];
+        fs::write(dir.join("vocab.txt"), b"abc").unwrap();
+        assert!(verify_artifacts(&dir, &pinned).is_ok());
+        assert!(dir.join("vocab.txt").exists());
+        // Same length, different bytes: the size check alone would pass it.
+        fs::write(dir.join("vocab.txt"), b"abd").unwrap();
+        let err = verify_artifacts(&dir, &pinned).unwrap_err();
+        assert!(err.contains("SHA-256"), "{err}");
+        assert!(!dir.join("vocab.txt").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_real_catalog_rejects_zero_filled_files_of_the_pinned_sizes() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-zero-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // The small artifacts only: enough to show verify() runs the digests after the sizes.
+        let small: Vec<&Artifact> = ARTIFACTS
+            .iter()
+            .filter(|a| a.exact_bytes < 1_000_000)
+            .collect();
+        for a in &small {
+            fs::write(dir.join(a.filename), vec![0u8; a.exact_bytes as usize]).unwrap();
+        }
+        for a in small {
+            let one = [Artifact {
+                filename: a.filename,
+                exact_bytes: a.exact_bytes,
+                sha256: a.sha256,
+            }];
+            assert!(verify_artifacts(&dir, &one).is_err(), "{}", a.filename);
+            assert!(!dir.join(a.filename).exists(), "{}", a.filename);
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

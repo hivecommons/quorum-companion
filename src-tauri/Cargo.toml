@@ -30,6 +30,9 @@ nnnoiseless = { version = "0.5.2", default-features = false }
 # The `ndarray` feature is also used by the Parakeet engine (parakeet/, spike B), which shares the
 # same bundled runtime; ndarray is already a dependency of ort, so this adds no new crate.
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["load-dynamic", "api-24", "ndarray"] }
+# SHA-256 pins for the Parakeet model download (parakeet/engine.rs). 0.10 is already in the
+# lockfile through Tauri, so this adds no new crate.
+sha2 = "0.10"
 # Parakeet inference tensors (parakeet/model.rs, from Meetily, MIT). Same version ort resolves.
 ndarray = "0.17"
 
