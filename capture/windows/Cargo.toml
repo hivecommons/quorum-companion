@@ -31,7 +31,7 @@ features = [
 # generated code needs windows-core in this crate's dependency graph by that name.
 # Kept in lockstep with the `windows` version above (same release train).
 [target.'cfg(windows)'.dependencies.windows-core]
-version = "0.58"
+version = "0.101"
 
 [profile.release]
 lto = true
