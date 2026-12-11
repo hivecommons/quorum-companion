@@ -23,7 +23,9 @@ src-tauri/src/diagnostics.rs bounded local diagnostics log (ring buffer) for run
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/session.rs     capture session: start, reader/sender/turn/speaker/replies threads, stop
 src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
-src-tauri/src/smart_turn.rs  Smart-turn v3.2: log-mel front end and ONNX inference for turn-completion probability (dormant; self-test only)
+src-tauri/src/smart_turn.rs  Smart-turn v3.2: log-mel front end and ONNX inference for turn-completion probability, and the bundled ONNX Runtime location
+src-tauri/src/turn.rs        early end-of-turn hook: pause rule per channel, scored by smart_turn.rs (behind the `smart_turn` setting)
+src-tauri/src/parakeet/      on-device transcription (Parakeet TDT, behind the `transcribe_locally` setting): model download, segmenter, engine
 src-tauri/src/tone.rs        Betty's listening chime, played locally
 src-tauri/src/speech.rs      spoken replies: output list, play-or-report gate, helper `play`
 ui/                          the window (plain HTML/JS, no remote content)

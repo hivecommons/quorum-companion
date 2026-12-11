@@ -492,4 +492,41 @@ mod tests {
         assert!(!error.contains("https://"));
         assert!(!error.contains("hive.example"));
     }
+
+    #[test]
+    fn every_app_module_has_a_line_in_the_design_parts_map() {
+        // docs/design.md "Parts" is the module map; it drifted twice (#97, #119) because nothing
+        // tied it to the source tree. Every file and module directory here needs its own line.
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let design = std::fs::read_to_string(crate_dir.join("../docs/design.md")).unwrap();
+        let parts = design
+            .split("## Parts")
+            .nth(1)
+            .and_then(|rest| rest.split("```").nth(1))
+            .expect("docs/design.md has a fenced Parts block");
+        let listed: Vec<&str> = parts
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .collect();
+        let mut missing = Vec::new();
+        for entry in std::fs::read_dir(crate_dir.join("src")).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            let path = if entry.file_type().unwrap().is_dir() {
+                format!("src-tauri/src/{name}/")
+            } else if name.ends_with(".rs") {
+                format!("src-tauri/src/{name}")
+            } else {
+                continue;
+            };
+            if !listed.contains(&path.as_str()) {
+                missing.push(path);
+            }
+        }
+        missing.sort();
+        assert!(
+            missing.is_empty(),
+            "add these to the Parts block in docs/design.md: {missing:?}"
+        );
+    }
 }
