@@ -139,7 +139,7 @@ impl Segmenter {
             self.window.push(sample);
             if self.window.len() >= WINDOW {
                 let block = std::mem::replace(&mut self.window, Vec::with_capacity(WINDOW));
-                if let Some(u) = self.push_window(block) {
+                if let Some(u) = self.push_window(block, WINDOW) {
                     done.push(u);
                 }
             }
@@ -154,10 +154,7 @@ impl Segmenter {
             let valid = self.window.len();
             let mut block = std::mem::take(&mut self.window);
             block.resize(WINDOW, 0);
-            let utterance = self.push_window(block);
-            // A padded tail is counted as its real length.
-            self.received -= WINDOW - valid;
-            if let Some(u) = utterance {
+            if let Some(u) = self.push_window(block, valid) {
                 return Some(u);
             }
         }
@@ -165,9 +162,11 @@ impl Segmenter {
     }
 
     /// Scores one window and folds it into the open utterance. `Some` when the utterance ended.
-    fn push_window(&mut self, block: Vec<i16>) -> Option<Utterance> {
+    /// `valid` is how many leading samples of `block` are real audio (the rest is the zero
+    /// padding of a flushed partial window): only those are kept and counted on the clock.
+    fn push_window(&mut self, mut block: Vec<i16>, valid: usize) -> Option<Utterance> {
         let window_start = self.received;
-        self.received += WINDOW;
+        self.received += valid;
         let mut samples = [0.0f32; WINDOW];
         for (dst, src) in samples.iter_mut().zip(block.iter()) {
             *dst = *src as f32 / I16_MAX;
@@ -184,11 +183,12 @@ impl Segmenter {
         if speech {
             self.speech_ms += WINDOW_MS;
             self.silent_ms = 0;
-            self.speech_end_sample = window_start + WINDOW;
+            self.speech_end_sample = window_start + valid;
         } else {
             self.silent_ms += WINDOW_MS;
         }
         let length_ms = (self.frames.len() + 1) as u32 * WINDOW_MS;
+        block.truncate(valid);
         self.frames.push(block);
         if self.silent_ms >= self.config.silence_ms || length_ms >= self.config.max_segment_ms {
             return self.close();
@@ -313,8 +313,23 @@ mod tests {
         // 100 samples (about 6 ms) do not form a window; flush pads and scores them.
         s.push(&[0u8; 200]);
         let u = s.flush().expect("the open utterance is flushed");
-        assert!((u.end_ms as i64 - 500).abs() <= 64, "{}", u.end_ms);
+        // 6400 + 1600 + 100 real samples; the padding of the last window is not counted.
+        assert_eq!(u.samples.len(), 8100);
+        assert_eq!(u.end_ms, 506);
         assert!(s.flush().is_none());
+    }
+
+    #[test]
+    fn a_flushed_utterance_ends_at_the_last_real_sample() {
+        let mut s = loud_is_speech(SegmenterConfig::default());
+        // 400 ms is 12 whole windows and 256 samples left for flush to pad and score as speech.
+        assert!(s.push(&speech(400)).is_empty());
+        let u = s.flush().expect("the open utterance is flushed");
+        assert_eq!(u.samples.len(), 6400);
+        assert_eq!(u.start_ms, 0);
+        assert_eq!(u.end_ms, 400);
+        assert_eq!(u.speech_end_ms, 400);
+        assert_eq!(s.received, 6400);
     }
 
     #[test]
