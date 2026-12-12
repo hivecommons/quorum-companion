@@ -16,9 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use windows::core::imp::{BLOB, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
-use windows::core::PROPVARIANT;
-use windows::core::{implement, Error, IUnknown, Interface, Result, BSTR, HRESULT, PCWSTR};
+use windows::core::{implement, Error, IUnknown, InRef, Interface, Result, HRESULT, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE};
 use windows::Win32::Media::Audio::{
@@ -34,6 +32,10 @@ use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
     VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX,
 };
+use windows::Win32::System::Com::StructuredStorage::{
+    PropVariantToBSTR, PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
+};
+use windows::Win32::System::Com::BLOB;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
@@ -213,7 +215,7 @@ fn outputs() -> Result<Vec<serde_json::Value>> {
         let name = unsafe {
             let store = device.OpenPropertyStore(STGM_READ)?;
             let value = store.GetValue(&PKEY_Device_FriendlyName)?;
-            BSTR::try_from(&value)?.to_string()
+            String::try_from(PropVariantToBSTR(&value)?)?
         };
         out.push(json!({"id": id, "virtual": playback::virtual_hint(&name), "name": name}));
     }
@@ -340,7 +342,7 @@ struct Activated(Arc<(Mutex<bool>, Condvar)>);
 impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
     fn ActivateCompleted(
         &self,
-        _operation: Option<&IActivateAudioInterfaceAsyncOperation>,
+        _operation: InRef<'_, IActivateAudioInterfaceAsyncOperation>,
     ) -> Result<()> {
         let (done, signal) = &*self.0;
         if let Ok(mut done) = done.lock() {
@@ -364,23 +366,21 @@ fn process_loopback_client(pid: u32) -> Result<IAudioClient> {
     };
     // A VT_BLOB PROPVARIANT pointing at `params`; ManuallyDrop because the blob is ours, not
     // CoTaskMem memory PropVariantClear could free.
-    let prop = ManuallyDrop::new(unsafe {
-        PROPVARIANT::from_raw(windows::core::imp::PROPVARIANT {
-            Anonymous: PROPVARIANT_0 {
-                Anonymous: PROPVARIANT_0_0 {
-                    vt: VT_BLOB.0,
-                    wReserved1: 0,
-                    wReserved2: 0,
-                    wReserved3: 0,
-                    Anonymous: PROPVARIANT_0_0_0 {
-                        blob: BLOB {
-                            cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-                            pBlobData: &mut params as *mut AUDIOCLIENT_ACTIVATION_PARAMS as *mut u8,
-                        },
+    let prop = ManuallyDrop::new(PROPVARIANT {
+        Anonymous: PROPVARIANT_0 {
+            Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
+                vt: VT_BLOB,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: PROPVARIANT_0_0_0 {
+                    blob: BLOB {
+                        cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+                        pBlobData: &mut params as *mut AUDIOCLIENT_ACTIVATION_PARAMS as *mut u8,
                     },
                 },
-            },
-        })
+            }),
+        },
     });
     let state = Arc::new((Mutex::new(false), Condvar::new()));
     let handler: IActivateAudioInterfaceCompletionHandler = Activated(state.clone()).into();
