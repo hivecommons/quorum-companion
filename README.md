@@ -4,7 +4,7 @@ A small desktop app that lets [hive](https://github.com/hivecommons/hive)'s meet
 
 It is how Betty works on Zoom without a Zoom app or bot (Zoom does not allow automated web-client bots, and the companion does not try to get around that), and it works the same for Teams, Google Meet in a browser, Webex and Slack huddles.
 
-Design and comparison: [hivecommons/hive#18596](https://github.com/hivecommons/hive/issues/18596). Streaming contract: hive [docs/meetings.md, "Desktop companion"](https://github.com/hivecommons/hive/blob/v5/src/docs/meetings.md) and quorum [docs/contract.md, "Companion audio"](https://github.com/hivecommons/quorum/blob/main/docs/contract.md).
+Design and comparison: [hivecommons/hive#18596](https://github.com/hivecommons/hive/issues/18596). Streaming contract: hive [docs/meetings.md, "Desktop companion"](https://github.com/hivecommons/hive/blob/HEAD/src/docs/meetings.md) and quorum [docs/contract.md, "Companion audio"](https://github.com/hivecommons/quorum/blob/main/docs/contract.md).
 
 Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows prototype** (x64, Windows 10 version 2004 or later, WASAPI process loopback) and **Linux prototype** (x86_64, PipeWire). Windows and Linux are experimental: they build in CI but have not been verified on a real call. To help verify, follow [Verify on Windows](docs/verify-windows.md) or [Verify on Linux](docs/verify-linux.md).
 
