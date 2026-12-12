@@ -33,9 +33,12 @@
 
 use std::path::{Path, PathBuf};
 
+use ort::environment::Environment;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
+
+use crate::ort_runtime;
 
 use std::f64::consts::PI;
 
@@ -309,8 +312,8 @@ pub struct SmartTurn {
 /// overflow can happen (x86-64 without VNNI), so on Apple Silicon and VNNI CPUs the session is
 /// the sidecar's. On x86-64 without VNNI the companion intentionally differs from a sidecar
 /// without the setting.
-fn session(model: &Path) -> ort::Result<Session> {
-    let mut builder = Session::builder()?
+fn session(environment: &Environment, model: &Path) -> ort::Result<Session> {
+    let mut builder = Session::builder(environment)?
         .with_optimization_level(GraphOptimizationLevel::All)?
         .with_intra_threads(1)?
         .with_inter_threads(1)?
@@ -326,11 +329,9 @@ impl SmartTurn {
     /// Loads ONNX Runtime from `paths.runtime` (once per process; later calls reuse the first
     /// library) and the model from `paths.model`.
     pub fn load(paths: &ModelPaths) -> Result<Self, String> {
-        let environment = ort::init_from(&paths.runtime)
+        let environment = ort_runtime::environment(&paths.runtime)
             .map_err(|e| describe("loading ONNX Runtime from", &paths.runtime, e))?;
-        // false only means an environment already exists, which is fine to share.
-        let _ = environment.with_name("smart-turn").commit();
-        let session = session(&paths.model)
+        let session = session(&environment, &paths.model)
             .map_err(|e| describe("loading the smart-turn model from", &paths.model, e))?;
         Ok(SmartTurn {
             mel: LogMel::new(),

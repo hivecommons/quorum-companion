@@ -21,6 +21,7 @@ mod audio;
 mod denoise;
 mod diagnostics;
 mod hive;
+mod ort_runtime;
 mod parakeet;
 mod session;
 mod settings;

@@ -19,11 +19,14 @@
 //! predicted duration, so long silences are skipped in a few steps instead of one per frame.
 
 use ndarray::{Array, Array1, Array2, Array3, ArrayD, ArrayViewD, IxDyn};
-use ort::execution_providers::CPUExecutionProvider;
+use ort::environment::Environment;
+use ort::ep::CPU;
 use ort::inputs;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::TensorRef;
+
+use crate::ort_runtime;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -109,13 +112,12 @@ impl ParakeetModel {
     /// Runtime dynamic library the app bundle ships (shared with smart-turn); the first load
     /// initializes `ort`, later loads reuse it.
     pub fn new<P: AsRef<Path>>(model_dir: P, runtime: P) -> Result<Self, ParakeetError> {
-        let environment = ort::init_from(runtime.as_ref())
-            .map_err(|e| ParakeetError::RuntimeUnavailable(e.to_string()))?;
-        // false only means an environment already exists, which is fine to share.
-        let _ = environment.with_name("parakeet").commit();
-        let encoder = Self::init_session(&model_dir, "encoder-model", true)?;
-        let decoder_joint = Self::init_session(&model_dir, "decoder_joint-model", true)?;
-        let preprocessor = Self::init_session(&model_dir, "nemo128", false)?;
+        let environment = ort_runtime::environment(runtime.as_ref())
+            .map_err(ParakeetError::RuntimeUnavailable)?;
+        let encoder = Self::init_session(&environment, &model_dir, "encoder-model", true)?;
+        let decoder_joint =
+            Self::init_session(&environment, &model_dir, "decoder_joint-model", true)?;
+        let preprocessor = Self::init_session(&environment, &model_dir, "nemo128", false)?;
 
         let (vocab, blank_idx) = Self::load_vocab(&model_dir)?;
         let vocab_size = vocab.len();
@@ -131,11 +133,12 @@ impl ParakeetModel {
     }
 
     fn init_session<P: AsRef<Path>>(
+        environment: &Environment,
         model_dir: P,
         model_name: &str,
         try_quantized: bool,
     ) -> Result<Session, ParakeetError> {
-        let providers = vec![CPUExecutionProvider::default().build()];
+        let providers = vec![CPU::default().build()];
 
         // The int8 export first, the regular one as a fallback.
         let model_filename = if try_quantized {
@@ -149,7 +152,7 @@ impl ParakeetModel {
             format!("{}.onnx", model_name)
         };
 
-        let session = Session::builder()?
+        let session = Session::builder(environment)?
             .with_optimization_level(GraphOptimizationLevel::Level3)?
             .with_execution_providers(providers)?
             .with_parallel_execution(true)?

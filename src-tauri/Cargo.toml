@@ -5,7 +5,8 @@ description = "Desktop companion for hive's Betty: streams your own meeting app'
 license = "Apache-2.0"
 repository = "https://github.com/hivecommons/quorum-companion"
 edition = "2021"
-rust-version = "1.80"
+# `ort` 2.0.0-rc.14 and later require 1.92, so the app cannot build on the older MSRV.
+rust-version = "1.92"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -29,7 +30,7 @@ nnnoiseless = { version = "0.5.2", default-features = false }
 # bundle ships (scripts/fetch-smart-turn.sh) instead of linking or downloading one at build time.
 # The `ndarray` feature is also used by the Parakeet engine (parakeet/, spike B), which shares the
 # same bundled runtime; ndarray is already a dependency of ort, so this adds no new crate.
-ort = { version = "=2.0.0-rc.12", default-features = false, features = ["load-dynamic", "api-24", "ndarray"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24", "ndarray"] }
 # SHA-256 pins for the Parakeet model download (parakeet/engine.rs). 0.10 is already in the
 # lockfile through Tauri, so this adds no new crate.
 sha2 = "0.11"
