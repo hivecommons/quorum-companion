@@ -206,7 +206,7 @@ pub fn decode_base64(s: &str) -> Option<Vec<u8>> {
         .strip_suffix(b"==")
         .or_else(|| clean.strip_suffix(b"="))
         .unwrap_or(&clean[..]);
-    if body.len() % 4 == 1 || (clean.len() != body.len() && clean.len() % 4 != 0) {
+    if body.len() % 4 == 1 || (clean.len() != body.len() && !clean.len().is_multiple_of(4)) {
         return None;
     }
     let mut out = Vec::with_capacity(body.len() * 3 / 4);

@@ -53,8 +53,10 @@ fn paths() -> Paths {
 fn read_pcm(path: &str) -> Vec<i16> {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     bytes
-        .chunks_exact(2)
-        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes(*c))
         .collect()
 }
 
@@ -65,7 +67,7 @@ fn pcm_with_pauses(pcm: &[i16], phrase_ms: usize, silence_ms: usize) -> Vec<i16>
     let mut out = Vec::new();
     for chunk in pcm.chunks(phrase) {
         out.extend_from_slice(chunk);
-        out.extend(std::iter::repeat(0i16).take(gap));
+        out.extend(std::iter::repeat_n(0i16, gap));
     }
     out
 }
