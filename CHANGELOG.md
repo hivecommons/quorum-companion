@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The app crate now declares `rust-version = "1.92"` (was 1.80), the Rust that `ort` 2.0.0-rc.15 needs, so an older toolchain stops at Cargo's clear version error instead of failing inside `ort`. The capture crates stay at 1.80 ([#131](https://github.com/hivecommons/quorum-companion/issues/131)).
+
 - With on-device transcription on, the last utterance of a channel at the end of a capture now ends at the last sample actually captured. Before, the zero padding of its final 32 ms window was kept in the utterance, so its `end_ms` (and sometimes `speech_end_ms`) sent to the segments route could be up to 31 ms past the end of the channel's audio ([#121](https://github.com/hivecommons/quorum-companion/issues/121)).
 
 - The on-device transcription model is now checked against a pinned SHA-256 for each of its four files, after it downloads and again before it is loaded, instead of by file size alone. A file of the right size with the wrong content is deleted and downloaded again on the next try, so only the pinned Hugging Face export reaches ONNX Runtime ([#113](https://github.com/hivecommons/quorum-companion/issues/113)).

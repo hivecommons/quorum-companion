@@ -196,11 +196,11 @@ impl Gate {
                 None => self.pending = Some(low),
             }
         }
-        let mut pairs = rest.chunks_exact(2);
-        for pair in &mut pairs {
-            self.sample(i16::from_le_bytes([pair[0], pair[1]]), out);
+        let (pairs, remainder) = rest.as_chunks::<2>();
+        for pair in pairs {
+            self.sample(i16::from_le_bytes(*pair), out);
         }
-        self.pending = pairs.remainder().first().copied();
+        self.pending = remainder.first().copied();
     }
 
     /// Pushes one sample into the tail and, when it completes a 20 ms frame, closes the frame.
@@ -295,7 +295,7 @@ mod tests {
         let samples = ms * smart_turn::SAMPLE_RATE_HZ / 1000;
         (0..samples)
             .flat_map(|i| {
-                let value = if level == 0 || i % 2 == 0 {
+                let value = if level == 0 || i.is_multiple_of(2) {
                     level
                 } else {
                     -level

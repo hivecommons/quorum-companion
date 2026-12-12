@@ -121,7 +121,7 @@ impl LogMel {
             for (value, (re, im)) in power.iter_mut().zip(&spectrum) {
                 *value = re * re + im * im;
             }
-            for (mel, filter) in self.filters.chunks_exact(N_BINS).enumerate() {
+            for (mel, filter) in self.filters.as_chunks::<N_BINS>().0.iter().enumerate() {
                 let energy: f64 = filter.iter().zip(&power).map(|(w, p)| w * p).sum();
                 log_mel[mel * N_FRAMES + index] = energy.max(MEL_FLOOR).log10();
             }
@@ -165,7 +165,7 @@ fn reflect_pad(samples: &[f64], pad: usize) -> Vec<f64> {
 fn smallest_factor(n: usize) -> usize {
     let mut p = 2;
     while p * p <= n {
-        if n % p == 0 {
+        if n.is_multiple_of(p) {
             return p;
         }
         p += 1;
@@ -232,7 +232,7 @@ fn mel_filters() -> Vec<f64> {
         .collect();
     let nyquist = SAMPLE_RATE_HZ as f64 / 2.0;
     let mut filters = vec![0.0f64; N_MELS * N_BINS];
-    for (mel, row) in filters.chunks_exact_mut(N_BINS).enumerate() {
+    for (mel, row) in filters.as_chunks_mut::<N_BINS>().0.iter_mut().enumerate() {
         let (low, center, high) = (edges[mel], edges[mel + 1], edges[mel + 2]);
         let norm = 2.0 / (high - low);
         for (bin, weight) in row.iter_mut().enumerate() {

@@ -258,7 +258,7 @@ impl CaptureFilter {
         let mut down = [0.0f32; RNNOISE_FRAME_48K];
         rnnoise.process_frame(&mut down, &up);
         let mut out = Vec::with_capacity(block.len());
-        for triple in down.chunks_exact(3) {
+        for triple in down.as_chunks::<3>().0 {
             out.push(clamp_i16((triple[0] + triple[1] + triple[2]) / 3.0));
         }
         out
