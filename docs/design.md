@@ -15,7 +15,7 @@ Recommendation and comparison: [hivecommons/hive#18596](https://github.com/hivec
 capture/macos/main.swift     quorum-capture helper (Swift): detect | list | capture <bundle-id> | outputs | play <device-uid>
 capture/windows/             quorum-capture.exe helper (Rust, WASAPI): detect | list | capture <exe> | outputs | play <id>
 capture/linux/               quorum-capture helper (Rust, PipeWire command line tools): detect | list | capture <app> | outputs | play <device>
-capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers
+capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers and the host's frame reader (`src-tauri`)
 src-tauri/src/main.rs        Tauri app: commands, detection, consent prompt
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
 src-tauri/src/denoise.rs     capture speech filter: high-pass, RNNoise, Silero VAD
