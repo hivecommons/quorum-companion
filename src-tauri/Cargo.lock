@@ -3026,6 +3026,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quorum-capture-common"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "quorum-companion"
 version = "0.2.0"
 dependencies = [
@@ -3033,6 +3040,7 @@ dependencies = [
  "ndarray",
  "nnnoiseless",
  "ort",
+ "quorum-capture-common",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

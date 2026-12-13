@@ -5,6 +5,7 @@
 //! mono s16le PCM. The chunker groups each channel's PCM into chunks of `CHUNK_BYTES`, the unit
 //! of `POST /api/companion/meetings/{id}/audio`.
 
+use quorum_capture_common::{CHANNEL_CALL, CHANNEL_MIC};
 use std::io::{self, Read};
 
 /// One second of 16 kHz mono 16-bit audio.
@@ -22,8 +23,8 @@ pub enum Channel {
 impl Channel {
     pub fn from_byte(b: u8) -> Option<Channel> {
         match b {
-            0 => Some(Channel::Call),
-            1 => Some(Channel::Mic),
+            CHANNEL_CALL => Some(Channel::Call),
+            CHANNEL_MIC => Some(Channel::Mic),
             _ => None,
         }
     }
@@ -91,18 +92,13 @@ impl Chunker {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn frame(channel: u8, pcm: &[u8]) -> Vec<u8> {
-        let mut f = vec![channel];
-        f.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
-        f.extend_from_slice(pcm);
-        f
-    }
+    // The writer the capture helpers use, so these tests fail if the two sides drift.
+    use quorum_capture_common::frame;
 
     #[test]
     fn reads_frames_until_a_clean_end() {
-        let mut stream = frame(0, &[1, 2, 3, 4]);
-        stream.extend(frame(1, &[5, 6]));
+        let mut stream = frame(CHANNEL_CALL, &[1, 2, 3, 4]);
+        stream.extend(frame(CHANNEL_MIC, &[5, 6]));
         let mut r = stream.as_slice();
         assert_eq!(
             read_frame(&mut r).unwrap(),

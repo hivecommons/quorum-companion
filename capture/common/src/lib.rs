@@ -1,8 +1,8 @@
 //! The wire contract between the capture helpers and the Tauri host (`src-tauri/src/audio.rs`):
 //! the 16 kHz target rate, the channel bytes, s16le encoding, the resampler and the stdout
 //! frame layout, and the WAV that `play <device>` reads from stdin. Platform-neutral, shared by
-//! the Linux and Windows helpers so they cannot drift; the macOS helper's `parseWAV` follows
-//! `parse_play_wav`.
+//! the Linux and Windows helpers and by the host's frame reader so they cannot drift; the macOS
+//! helper's `parseWAV` follows `parse_play_wav`.
 
 pub mod stdio;
 

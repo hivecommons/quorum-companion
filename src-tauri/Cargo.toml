@@ -19,6 +19,9 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 # bus; it persists across reboots, unlike the kernel keyutils store.
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 url = "2"
+# The helper frame protocol (channel bytes, frame writer) shared with the capture helpers, so the
+# reader in audio.rs is built and tested against the same definitions.
+quorum-capture-common = { path = "../capture/common" }
 # Capture-path speech filter (denoise.rs). Silero VAD is a small C port with its MIT weights
 # embedded (no ONNX Runtime, no downloaded model); RNNoise is Xiph's through nnnoiseless
 # (BSD-3-Clause). Default features are off so we do not pull each crate's CLI/example deps.
