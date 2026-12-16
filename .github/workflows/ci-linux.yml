@@ -47,16 +47,16 @@ jobs:
         working-directory: capture/linux
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       # capture/common is a path dependency of both helpers, not a workspace member, so
       # testing a helper does not run its tests. It is platform-neutral; Linux alone is enough.
       - name: Rust format, lint and tests (shared capture crate)
         working-directory: capture/common
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Rust format, lint and tests (app)
         working-directory: src-tauri
         run: |
@@ -64,8 +64,8 @@ jobs:
           grep -m1 'model name' /proc/cpuinfo
           grep -o -m1 -w -e avx512_vnni -e avx_vnni /proc/cpuinfo || echo "no VNNI"
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Check the bundles
         run: |
           set -euo pipefail
@@ -128,7 +128,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
       - name: Build the capture helper
-        run: cargo build --release --manifest-path capture/linux/Cargo.toml
+        run: cargo build --locked --release --manifest-path capture/linux/Cargo.toml
       - name: Capture smoke test (headless PipeWire, null sink, tones from zoom and slack)
         run: |
           dbus-run-session -- scripts/ci/linux-capture-smoke.sh \

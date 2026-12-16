@@ -35,11 +35,11 @@ jobs:
         working-directory: src-tauri
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Windows capture module logic tests (platform-independent parts)
         working-directory: capture/windows
-        run: cargo test
+        run: cargo test --locked
       - name: Check the bundle
         run: |
           app="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Quorum Companion.app"
@@ -97,14 +97,14 @@ jobs:
         working-directory: capture/windows
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Rust format, lint and tests (app)
         working-directory: src-tauri
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Check the bundle
         run: |
           release=src-tauri/target/x86_64-pc-windows-msvc/release
