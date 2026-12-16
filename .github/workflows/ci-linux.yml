@@ -55,8 +55,9 @@ jobs:
         working-directory: capture/common
         run: |
           cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          # No lockfile here (see CONTRIBUTING.md): --locked would fail. Deps are pinned by the consumers' lockfiles.
+          cargo clippy --all-targets -- -D warnings
+          cargo test
       - name: Rust format, lint and tests (app)
         working-directory: src-tauri
         run: |
