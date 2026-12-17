@@ -527,4 +527,56 @@ mod tests {
         // A space before a word character is kept.
         assert_eq!(clean_text("a b"), "a b");
     }
+
+    /// Writes `vocab.txt` into a fresh per-test directory and returns the directory.
+    fn vocab_dir(name: &str, content: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("qc-vocab-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("vocab.txt"), content).unwrap();
+        dir
+    }
+
+    #[test]
+    fn load_vocab_maps_ids_swaps_the_sentencepiece_marker_and_finds_blank() {
+        let dir = vocab_dir("ok", "<unk> 0\n\u{2581}the 1\n<blk> 3\n");
+        let (vocab, blank) = ParakeetModel::load_vocab(&dir).unwrap();
+        // Sized to the largest id; an id with no line stays empty; U+2581 becomes a space.
+        assert_eq!(vocab, vec!["<unk>", " the", "", "<blk>"]);
+        assert_eq!(blank, 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_vocab_skips_malformed_lines() {
+        // A single field, a non-numeric id and a blank line are ignored, not fatal.
+        let dir = vocab_dir("skip", "lonely\nword abc\n\n<blk> 1\na 0\n");
+        let (vocab, blank) = ParakeetModel::load_vocab(&dir).unwrap();
+        assert_eq!(vocab, vec!["a", "<blk>"]);
+        assert_eq!(blank, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_vocab_without_blank_token_is_invalid_data() {
+        let dir = vocab_dir("noblank", "a 0\nb 1\n");
+        match ParakeetModel::load_vocab(&dir) {
+            Err(ParakeetError::Io(e)) => {
+                assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+                assert!(e.to_string().contains("<blk>"));
+            }
+            other => panic!("expected InvalidData, got ok={}", other.is_ok()),
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_vocab_missing_file_is_an_io_error() {
+        let dir = std::env::temp_dir().join(format!("qc-vocab-absent-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(matches!(
+            ParakeetModel::load_vocab(&dir),
+            Err(ParakeetError::Io(_))
+        ));
+    }
 }
