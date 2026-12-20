@@ -973,11 +973,23 @@ mod tests {
         };
         let audio = || Outbound::Audio(Channel::Mic, Vec::new());
         // The first "no such route" on a text segment names the missing capability...
-        assert!(segments_unsupported_note(false, &segment(), &no_such_route(404)));
+        assert!(segments_unsupported_note(
+            false,
+            &segment(),
+            &no_such_route(404)
+        ));
         // ...once per session...
-        assert!(!segments_unsupported_note(true, &segment(), &no_such_route(404)));
+        assert!(!segments_unsupported_note(
+            true,
+            &segment(),
+            &no_such_route(404)
+        ));
         // ...never for an audio chunk: that route is the contract's oldest one.
-        assert!(!segments_unsupported_note(false, &audio(), &no_such_route(404)));
+        assert!(!segments_unsupported_note(
+            false,
+            &audio(),
+            &no_such_route(404)
+        ));
         // Any other answer is an ordinary fault, not a missing capability.
         let refused = |status| HiveError::Status {
             status,
