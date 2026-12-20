@@ -116,6 +116,8 @@ Auth: a per-user companion token minted in the hive dashboard, sent as `X-Hive-C
 
 When smart-turn is on (see "Early end-of-turn (smart-turn)"), the companion also posts `POST /api/companion/meetings/{id}/turn` after a scored pause; hives that predate the signal answer 404 and the companion stops sending it.
 
+For each spoken clip the companion posts `POST /api/companion/meetings/{id}/speech?id=<clip>&status=played|failed&reason=<text>` once, after the clip was played (`status=played`) or could not be played (`status=failed`, with a `reason` so the hive falls back to chat for that clip; the reason is sent only on failure). A clip cancelled by the hive (`cancel_speech`, see "Barge-in") is reported neither played nor failed.
+
 ### Barge-in (off by default)
 
 A replies poll may carry `cancel_speech:<clip id>` (quorum's barge-in, quorum `docs/contract.md` "Companion audio"). With `QUORUM_BARGE_IN` set on the companion too (`speech::barge_in_enabled`), `speech::Barge` stops that clip if it is playing and drops it if it is still queued; a cancelled clip is never reported back. Quorum sends the field only with its own `QUORUM_BARGE_IN` set, so the pair is off unless both sides opt in.
