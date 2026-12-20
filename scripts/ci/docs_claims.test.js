@@ -37,10 +37,11 @@ test("design.md names exactly the macOS entitlements in src-tauri/Entitlements.p
 
 test("design.md's Distribution section names exactly the release assets release.yml produces", () => {
   // Full names are written as `QuorumCompanion-X.Y.Z-<platform>.<ext>`; a bare `.zip` after a
-  // full name means that name with the .zip extension.
+  // full name means that name with the .zip extension. Only the release bullets before the first
+  // "### " subsection count: later subsections (e.g. "Updates") mention extensions in prose.
   const documented = new Set();
   let stem;
-  for (const [, token] of designSection("Distribution").matchAll(/`([^`]+)`/g)) {
+  for (const [, token] of designSection("Distribution").split("\n### ")[0].matchAll(/`([^`]+)`/g)) {
     if (/^QuorumCompanion-X\.Y\.Z-/.test(token)) {
       stem = token;
       documented.add(token);
