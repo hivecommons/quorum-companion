@@ -40,6 +40,24 @@ The Windows capture smoke test (`ci.yml`, Windows job, step "Capture smoke test"
 
 Every platform job also runs the smart-turn self-test: it installs or unpacks the bundle the job just built (the `.app` on macOS, the `.msi` on Windows, the `.deb` and AppImage on Linux) and runs the app with `--smart-turn-selftest`, which loads the bundled ONNX Runtime library and smart-turn model (staged by `scripts/fetch-smart-turn.sh`) and scores one input through them. After a build script you can run the same flag on the app binary inside the bundle it produced.
 
+### Running the app locally
+
+The build scripts above produce installers; to see a change running you do not need one. `tauri dev` builds the app from the working tree, opens the real window and keeps watching while it runs. It needs the same staged files the app crate's build needs (`npm ci` and the platform prerequisites above), so either run your platform's build script once — it stages all of them — or stage them by hand:
+
+- the capture helper, copied to `src-tauri/binaries/quorum-capture-<target-triple>` with the target triple in its name (`aarch64-apple-darwin` on Apple silicon, `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`). Build it as the build script does: on macOS `swiftc -O -swift-version 5 -target arm64-apple-macos14.2 capture/macos/main.swift -o src-tauri/binaries/quorum-capture-aarch64-apple-darwin`; on Windows or Linux `cargo build --manifest-path capture/windows/Cargo.toml` (or `capture/linux`), then copy `capture/<os>/target/release/quorum-capture` there with the triple appended (and `.exe` on Windows).
+- the smart-turn files: `scripts/fetch-smart-turn.sh` (the app crate does not build without them).
+- on Windows, the icons: `npx tauri icon app-icon.png --output src-tauri/icons` — the build embeds `icons/icon.ico` in the executable. macOS and Linux need the icons only when you bundle.
+
+Then start the loop from the repository root:
+
+  ```
+  npm run tauri dev
+  ```
+
+Save a file in `ui/` (the window, the consent prompt, Settings) and the window reloads with your change, no rebuild. Save a Rust file in `src-tauri` or `capture/common` and the app rebuilds and restarts. The capture helpers are separate binaries staged into the app at build time: after changing one, rebuild it and re-copy it into `src-tauri/binaries/` as above, and the loop restarts with the new copy (or restart `npm run tauri dev` yourself). A dev run loads smart-turn from the same staged files, so its Settings toggle behaves as in a bundle.
+
+What a running app needs is unchanged: the consent prompt appears only when a meeting app starts using the microphone, and the hive URL and companion token go into Settings first (README, "First launch"). On macOS a dev build is unsigned and is rebuilt on every Rust change, so macOS may re-ask for Microphone and Screen & System Audio Recording after a rebuild — the same known behaviour as a fresh ad-hoc signature on each bundle build, with the same `tccutil` remedy (README, "After an update").
+
 ## Cargo.lock
 
 Each Rust crate root (`src-tauri`, `capture/linux`, `capture/windows`) commits its own `Cargo.lock` so CI and release builds use pinned, reviewable dependency versions. `capture/common` is a path dependency of `src-tauri` and both helpers and has no lockfile of its own, so when its dependencies change, refresh all three lockfiles. Never add `Cargo.lock` to `.gitignore`. When you change a `Cargo.toml`, run `cargo generate-lockfile` or `cargo update -p <crate>` in that crate and commit the lockfile diff in the same pull request. `scripts/build-linux.sh` and `scripts/build-windows.sh` pass `--locked` when they build the capture helpers, so a drifted lockfile fails fast; the CI workflows pass `--locked` to `cargo clippy`, `cargo test` and `cargo build` as well.
