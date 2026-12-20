@@ -1,20 +1,22 @@
-name: Windows or Linux real-call verification
-description: Paste a verification result, or say you want to use the companion on Windows or Linux.
+name: Real-call platform verification
+description: Paste a verification result from a real call, or say you want to use the companion on a platform.
 title: "Platform verification: "
 labels: ["help wanted"]
 body:
   - type: markdown
     attributes:
       value: |
-        The Windows and Linux builds ship in every release but have not yet been verified on a real call.
-        Use this form either to paste the results of [Verify on Windows](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-windows.md) / [Verify on Linux](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-linux.md), or just to say you want to use the companion there.
+        The Windows and Linux builds ship in every release but have not yet been verified on a real call; macOS, the v1 platform, now has the same procedure.
+        Use this form either to paste the results of [Verify on macOS](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-macos.md) / [Verify on Windows](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-windows.md) / [Verify on Linux](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-linux.md), or just to say you want to use the companion there.
         A request to use it is the signal the maintainers wait for before investing further, so a short one is welcome.
+        The project collects no telemetry, so these reports are also how it learns the companion works on real meetings: maintainers and community members dogfood macOS through the same form, one consented real call per release cycle.
         Never paste a companion token.
   - type: dropdown
     id: platform
     attributes:
       label: Platform
       options:
+        - macOS
         - Windows
         - Linux
     validations:
@@ -25,6 +27,7 @@ body:
       label: What is this?
       options:
         - Verification result (I ran the procedure)
+        - Dogfood report (my own hive meeting, per the release-cycle loop)
         - I want to use the companion on this platform
     validations:
       required: true
@@ -32,7 +35,7 @@ body:
     id: system
     attributes:
       label: OS version and meeting apps
-      description: "For example: Windows 11 23H2, Zoom and Teams; or Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5, Zoom."
+      description: "For example: macOS 15.2, Apple silicon, Zoom and Safari Meet; or Windows 11 23H2, Zoom and Teams; or Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5, Zoom."
     validations:
       required: true
   - type: textarea

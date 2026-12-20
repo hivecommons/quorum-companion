@@ -73,7 +73,8 @@ hivecommons/hive#21472 named the consented real-fixture scorecard as the gate fo
 2. The false-early-end scorecard on that fixture (quorum's `tools/smart-turn/score.py` plus live `persona_timings` for the addressed phrases), with the bar it is judged against written down next to the result.
 3. A decision from the numbers: turn `smart_turn` on by default, with the operating threshold the scorecard found (`COMPLETE_THRESHOLD` in `turn.rs`), or keep it off as an experimental toggle. Either way, the outcome is recorded on #148 and here.
 
-The same fixture also feeds the local transcription scorecard (`scripts/spike-b/score.sh`), so one recording decides both defaults.
+The same fixture also feeds the local transcription scorecard (`scripts/spike-b/score.sh`), so one recording decides both defaults. Independently of the scorecard, the default does not flip before at least one dogfood real-call report exists (see "Real-usage signal (dogfood loop)"; #177).
+
 ### Local transcription (spike B, off by default)
 
 "Transcribe on this computer and send text, not audio" in Settings (`transcribe_locally`, default false) switches a capture session from uploading PCM to transcribing on the laptop: `parakeet/` runs the speech filter as always, then a Silero segmenter cuts utterances the way quorum's energy segmenter would (500 ms silence ends an utterance, 300 ms of speech is the floor, 20 s the cap; `src/parakeet/segment.rs`), and Parakeet TDT 0.6B v3 int8 ONNX (CC-BY-4.0, code adapted from Meetily, MIT) transcribes each utterance through the ONNX Runtime library the bundle already ships for smart-turn. The text, with the utterance's times on the channel's audio clock, goes to `POST /api/companion/meetings/{id}/segments` (quorum's `QUORUM_COMPANION_TEXT_SEGMENTS`, also off by default), and no audio leaves the computer.
@@ -130,7 +131,7 @@ Both sides are merged (companion PRs #85 and #86), and the governing hivecommons
 2. Fix quorum's energy trigger in place (echo compensation, hysteresis, a longer confirmation window) and keep the architecture.
 3. Keep barge-in off indefinitely as an experimental pair of flags, and say so here and in the README.
 
-Paths 1 and 2 are judged on the same consented real fixture that #148 asks for (laptop speakers and overlapping speakers are already on its list), counting false cancels as well as missed ones. Until #154 is decided, both flags stay off by default.
+Paths 1 and 2 are judged on the same consented real fixture that #148 asks for (laptop speakers and overlapping speakers are already on its list), counting false cancels as well as missed ones. Whichever path turns the feature on, its default also waits for at least one dogfood real-call report (see "Real-usage signal (dogfood loop)"; #177). Until #154 is decided, both flags stay off by default.
 
 ### Echo
 
@@ -206,6 +207,17 @@ The decision is tracked on [#165](https://github.com/hivecommons/quorum-companio
 3. **Manual updates only, on purpose.** The README's install sections say how to update (`brew upgrade`, or reinstall from Releases). The rollback runbook says that containment reaches only new installs, through Releases and homebrew-hive, and never copies that are already installed.
 
 Paths 1 and 3 can be done now. Path 1 also works with whatever #153 decides about signing, and path 2 can follow it later. Until #165 is decided, nothing changes: updates stay manual.
+
+### Real-usage signal (dogfood loop)
+
+The project learns it has users only through filed reports: the companion collects no telemetry (the diagnostics log is local only and is never sent anywhere), so until someone files a platform verification issue there is no signal at all — and none has arrived; every issue in the tracker so far is a project agent's. The decision is recorded on [#177](https://github.com/hivecommons/quorum-companion/issues/177) (its option A): a dogfood loop, not a usage ping.
+
+- **Who runs it**: the maintainers and community members, on their own hive meetings — a small number of consented real calls per release cycle on macOS, the v1 platform.
+- **How it is filed**: through the platform-verification form, as a verification result of [Verify on macOS](verify-macos.md), written with the loop because macOS was the one platform with no procedure at all (Windows and Linux got theirs with the intake, #147/#149). The form gains a macOS section and a "dogfood report" kind, so an internal report is distinguishable from an outside one.
+- **What a report gates**: at least one real-call report per cycle is the gate for turning each off-by-default feature on (smart-turn and local transcription, #148; barge-in, #154) and for cutting the release that ships them (#153). The report is a gate, not the quality bar: #148's scorecard and #154's trigger decision still decide, from their own evidence, whether a default flips at all.
+- **What it does not add**: no telemetry, no opt-in usage signal, nothing sent anywhere that is not already sent. Option C (a "tell the project this install exists" ping tied to the version check) was not taken; if #165 lands its version check, that tension can be revisited there.
+
+Windows and Linux keep their existing ask: the intake waits for someone who wants to use the companion there. When the first outside report lands on any platform, the loop stops being the only signal and becomes the early one; revisit then.
 
 ## Not in v1
 

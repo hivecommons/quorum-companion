@@ -6,14 +6,30 @@ It is how Betty works on Zoom without a Zoom app or bot (Zoom does not allow aut
 
 Design and comparison: [hivecommons/hive#18596](https://github.com/hivecommons/hive/issues/18596). Streaming contract: hive [docs/meetings.md, "Desktop companion"](https://github.com/hivecommons/hive/blob/HEAD/src/docs/meetings.md) and quorum [docs/contract.md, "Companion audio"](https://github.com/hivecommons/quorum/blob/main/docs/contract.md).
 
-Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows prototype** (x64, Windows 10 version 2004 or later, WASAPI process loopback) and **Linux prototype** (x86_64, PipeWire). Windows and Linux are experimental: they build in CI but have not been verified on a real call. To help verify, follow [Verify on Windows](docs/verify-windows.md) or [Verify on Linux](docs/verify-linux.md) and paste the results into a [platform verification issue](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml). If you want to use the companion on Windows or Linux, open the same form and say so: further work on these two platforms waits for that request. A platform moves to v1 prototype once a report of a verified real call lands there ([reports so far](https://github.com/hivecommons/quorum-companion/issues?q=is%3Aissue+in%3Atitle+%22Platform+verification%22)).
+Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows prototype** (x64, Windows 10 version 2004 or later, WASAPI process loopback) and **Linux prototype** (x86_64, PipeWire). Windows and Linux are experimental: they build in CI but have not been verified on a real call. To help verify, follow [Verify on macOS](docs/verify-macos.md), [Verify on Windows](docs/verify-windows.md) or [Verify on Linux](docs/verify-linux.md) and paste the results into a [platform verification issue](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml). If you want to use the companion on Windows or Linux, open the same form and say so: further work on these two platforms waits for that request. A platform moves to v1 prototype once a report of a verified real call lands there ([reports so far](https://github.com/hivecommons/quorum-companion/issues?q=is%3Aissue+in%3Atitle+%22Platform+verification%22)).
+
+No real-call report has landed on any platform yet, and the companion collects
+no telemetry by design (see [Diagnostics](#diagnostics)), so those reports are
+the project's only real-usage signal. Until the first outside one, the
+maintainers and community members dogfood: a small number of consented real
+calls per release cycle on macOS (their own hive meetings), run through
+[Verify on macOS](docs/verify-macos.md) and filed through the same form. At
+least one real-call report per cycle is the gate for turning each
+off-by-default feature on (smart-turn
+[#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in
+[#154](https://github.com/hivecommons/quorum-companion/issues/154)) and for
+cutting the release that ships them
+([#153](https://github.com/hivecommons/quorum-companion/issues/153))
+([#177](https://github.com/hivecommons/quorum-companion/issues/177), decided
+there as its option A).
 
 Unreleased features: the current release is v0.2.0, and the speech filter and
 its settings, smart-turn, local transcription, Betty's voice and the diagnostics
 log described below are on `main` only; they land in the next release (see
 "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). Until then, a build of current
 `main` (the `release-*` artifact of a dry run of the release workflow) has them
-and a Releases or Homebrew install does not.
+and a Releases or Homebrew install does not. That release also waits on the
+dogfood gate above: at least one real-call report on macOS.
 
 ## How it works
 
