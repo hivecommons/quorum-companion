@@ -8,6 +8,7 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 - A Secret Service provider unlocked (GNOME Keyring, KWallet, or KeePassXC).
 - A hive with the companion enabled, a companion token, and a second participant for the call.
 - Get the builds: `QuorumCompanion-X.Y.Z-linux-x64.deb` and `...AppImage` from Releases (or the `release-linux` artifact of a release-workflow dry run). Check against `SHA256SUMS` (`sha256sum -c`).
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-linux` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a.
 
 ## A. Install (do both formats, on each machine)
 

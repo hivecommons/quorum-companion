@@ -8,6 +8,13 @@ Design and comparison: [hivecommons/hive#18596](https://github.com/hivecommons/h
 
 Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows prototype** (x64, Windows 10 version 2004 or later, WASAPI process loopback) and **Linux prototype** (x86_64, PipeWire). Windows and Linux are experimental: they build in CI but have not been verified on a real call. To help verify, follow [Verify on Windows](docs/verify-windows.md) or [Verify on Linux](docs/verify-linux.md) and paste the results into a [platform verification issue](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml). If you want to use the companion on Windows or Linux, open the same form and say so: further work on these two platforms waits for that request. A platform moves to v1 prototype once a report of a verified real call lands there ([reports so far](https://github.com/hivecommons/quorum-companion/issues?q=is%3Aissue+in%3Atitle+%22Platform+verification%22)).
 
+Unreleased features: the current release is v0.2.0, and the speech filter and
+its settings, smart-turn, local transcription, Betty's voice and the diagnostics
+log described below are on `main` only; they land in the next release (see
+"Unreleased" in [CHANGELOG.md](CHANGELOG.md)). Until then, a build of current
+`main` (the `release-*` artifact of a dry run of the release workflow) has them
+and a Releases or Homebrew install does not.
+
 ## How it works
 
 1. The companion notices a meeting app start using the microphone (macOS: Core Audio process objects; Windows: WASAPI audio sessions; Zoom, Teams, Webex, Slack, Chrome, Edge, Arc, Safari, and on Windows also Firefox and Brave).

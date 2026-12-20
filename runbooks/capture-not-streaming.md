@@ -6,10 +6,13 @@ window dropped back to idle by itself.
 
 The app starts the per-OS capture helper (`quorum-capture`), reads its frames,
 cuts them into one-second chunks per channel and posts each chunk to the hive
-in order. Three things can fail, and the window shows which one:
+in order. Several things can fail, and the window shows which one; the table
+below maps each message to its cause.
 
 After the fact (the window was closed, or the app restarted), read the same
-faults from the durable local log described in the README, "Diagnostics":
+faults from the durable local log described in the README, "Diagnostics"
+(not in v0.2.0, the current release; it is under "Unreleased" in the
+changelog):
 
 - macOS: `~/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log`
 - Windows: `%APPDATA%\dev.hivecommons.quorum-companion\diagnostics.log`
@@ -29,6 +32,8 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
 | `smart-turn is unavailable; turns end at the usual pause` | Only with smart-turn ticked in Settings: its model could not load. Audio streams unchanged; Betty answers after the usual pause. If it persists, reinstall the last good release. | Not a capture fault |
 | `cannot reach the hive: <reason>` | A network error. Only for `audio send` or `text segment` (named in the diagnostics log) is it retried, and only after the retries run out is that chunk or segment lost; `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
+| `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting |
+| `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Not a capture fault |
 
 A hive gap answer (409 with an expected sequence) is handled silently: the

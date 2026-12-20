@@ -7,6 +7,7 @@ Status of the Windows build: prototype, built in CI and shipped in every release
 - A Windows 10 version 2004 (build 19041) or later, or Windows 11, x64 machine. Record the exact build (`winver`).
 - A hive with the companion feature enabled, a companion token created in its dashboard, and a second person (or a second device) to join the test call.
 - Get the build: a release `QuorumCompanion-X.Y.Z-windows-x64.msi` and its `.zip` from Releases, or, before a release exists, the `release-windows` artifact of a dry-run of the release workflow. Check the file against `SHA256SUMS` (`certutil -hashfile <file> SHA256`).
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-windows` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a.
 - Settings, Privacy & security, Microphone: "Let desktop apps access your microphone" is On.
 
 ## A. Install
