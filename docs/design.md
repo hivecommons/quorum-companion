@@ -19,7 +19,7 @@ capture/common/              quorum-capture-common: resampler, PCM conversion, f
 src-tauri/src/main.rs        Tauri app: commands, detection, consent prompt
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
 src-tauri/src/denoise.rs     capture speech filter: high-pass, RNNoise, Silero VAD
-src-tauri/src/diagnostics.rs bounded local diagnostics log (ring buffer) for runtime faults
+src-tauri/src/diagnostics.rs bounded local diagnostics log (ring buffer) for runtime faults and absent hive capabilities
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/session.rs     capture session: start, reader/sender/turn/speaker/replies threads, stop
 src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
@@ -63,7 +63,7 @@ When the model scores the turn complete (at or above the sidecar's default thres
 
 `POST /api/companion/meetings/{id}/turn?channel=call|mic&seq=N&probability=P`
 
-`seq` is the number of chunks the companion had pushed on that channel when the pause was detected, so the hive can place the hint against its own chunk sequence. The signal is additive (`quorum.contract/v1.x`): a hive that predates it answers 404, the companion stops sending it for that session, and nothing else changes for that hive. The same fallback holds whenever the model or its ONNX Runtime cannot load, a scoring call fails, or the report cannot be sent: no signal, and the turn ends at the usual pause, exactly as with the toggle off, so the previous RMS/silence behavior is both the default and the fallback. A hive that accepts the signal may finalize the speaker's line early; the hive accepts it at that route since hivecommons/hive#22308.
+`seq` is the number of chunks the companion had pushed on that channel when the pause was detected, so the hive can place the hint against its own chunk sequence. The signal is additive (`quorum.contract/v1.x`): a hive that predates it answers 404, the companion stops sending it for that session, and nothing else changes for that hive beyond one `capability` line in the diagnostics log (#168). The same fallback holds whenever the model or its ONNX Runtime cannot load, a scoring call fails, or the report cannot be sent: no signal, and the turn ends at the usual pause, exactly as with the toggle off, so the previous RMS/silence behavior is both the default and the fallback. A hive that accepts the signal may finalize the speaker's line early; the hive accepts it at that route since hivecommons/hive#22308.
 
 #### Enablement decision
 
@@ -114,7 +114,7 @@ Hive relays the PCM to Quorum's `companion` platform, which cuts each channel at
 
 Auth: a per-user companion token minted in the hive dashboard, sent as `X-Hive-Companion-Token`, admitted on `/api/companion/*` only, acting as the minting user at their current role (revoking the user or the token stops it at once). On hosted hives the hub lets `/api/companion/` through to the hive, which does the check. The token lives in the macOS keychain, one per hive URL.
 
-When smart-turn is on (see "Early end-of-turn (smart-turn)"), the companion also posts `POST /api/companion/meetings/{id}/turn` after a scored pause; hives that predate the signal answer 404 and the companion stops sending it.
+When smart-turn is on (see "Early end-of-turn (smart-turn)"), the companion also posts `POST /api/companion/meetings/{id}/turn` after a scored pause; hives that predate the signal answer 404, the companion stops sending it and writes one `capability` line to the diagnostics log. The same line is written for the first text segment a hive without the segments route refuses (the README's "Hive compatibility" table names what each feature needs; #168).
 
 ### Barge-in (off by default)
 

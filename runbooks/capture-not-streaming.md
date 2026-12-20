@@ -74,7 +74,11 @@ resume.
    operations (`poll replies`, `report speech`, `report turn`) are reported on
    the first failure, without retry. Repeated warnings point at the person's
    network or at the hive being down, not at the app.
-5. If many people report the same status from the same hive, treat it as a hive
+5. With "Transcribe on this computer" on, a `404` on every `text segment`
+   (plus one `capability` line in the diagnostics log) is not a refusal: the
+   hive takes no text segments. Follow
+   [feature-missing.md](feature-missing.md).
+6. If many people report the same status from the same hive, treat it as a hive
    incident and follow the hive's own runbooks.
 
 ## Consent

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The companion now leaves a trace when it can tell that the hive (or its quorum) lacks an optional feature, so support can tell "my hive is too old" from "the feature is off over there": when a request the companion was making anyway answers "no such route", one `capability` line per session is written to the diagnostics log naming the feature (the turn signal with smart-turn on, text segments with local transcription on). The window shows exactly what it did before. The README gains a "Hive compatibility" table naming the minimum hive (and quorum settings) each hive-coupled feature needs, and a new runbook, `runbooks/feature-missing.md`, walks the "Betty doesn't chime or speak" report ([#168](https://github.com/hivecommons/quorum-companion/issues/168), decided there as its option A: no contract change).
+
 - The app crate now declares `rust-version = "1.92"` (was 1.80), the Rust that `ort` 2.0.0-rc.15 needs, so an older toolchain stops at Cargo's clear version error instead of failing inside `ort`. The capture crates stay at 1.80 ([#131](https://github.com/hivecommons/quorum-companion/issues/131)).
 
 - With on-device transcription on, the last utterance of a channel at the end of a capture now ends at the last sample actually captured. Before, the zero padding of its final 32 ms window was kept in the utterance, so its `end_ms` (and sometimes `speech_end_ms`) sent to the segments route could be up to 31 ms past the end of the channel's audio ([#121](https://github.com/hivecommons/quorum-companion/issues/121)).

@@ -3,9 +3,11 @@
 //! Every fault the companion reports to the window (a capture helper that stopped, audio the hive
 //! refused or the app could not send, a replies poll or a spoken reply that failed) is also
 //! appended here as one JSON object per line, so it can be read after the window has closed or the
-//! app has restarted. The file is a ring: once it grows past `MAX_BYTES` it is compacted to the
-//! newest `KEEP_LINES` lines, so it never grows without bound. It is local only; nothing is sent
-//! off the computer.
+//! app has restarted. So is each absent hive capability the companion can detect
+//! (Kind::Capability, #168): those degrade silently in the window by design, so this log is
+//! their only trace. The file is a ring: once it grows past `MAX_BYTES` it is compacted to
+//! the newest `KEEP_LINES` lines, so it never grows without bound. It is local only; nothing
+//! is sent off the computer.
 //!
 //! Privacy (CONTRIBUTING.md, consent): a record must never hold meeting ids, participant names,
 //! transcript or reply text, audio, URLs or tokens. Callers pass bounded fields only, hive status
@@ -55,7 +57,7 @@ impl Component {
     }
 }
 
-/// What kind of fault it was, coarse enough to be safe to record.
+/// What kind of event it was, coarse enough to be safe to record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Network,
@@ -65,6 +67,10 @@ pub enum Kind {
     Capture,
     Speech,
     Internal,
+    /// The hive (or its quorum) lacks an optional feature the companion uses: not a fault on
+    /// either side and nothing the window needs to say, but the trace that tells "too old" from
+    /// "turned off over there" (#168). Recorded once per session and feature.
+    Capability,
 }
 
 impl Kind {
@@ -77,6 +83,7 @@ impl Kind {
             Kind::Capture => "capture",
             Kind::Speech => "speech",
             Kind::Internal => "internal",
+            Kind::Capability => "capability",
         }
     }
 }
@@ -290,6 +297,32 @@ mod tests {
         assert_eq!(back[0].component, "send");
         assert_eq!(back[0].kind, "network");
         assert_eq!(back[0].version, "0.2.0");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_capability_line_round_trips_with_its_kind() {
+        // Support greps the log for the kind (#168's runbook), so the wire format is part of
+        // the contract: one line, kind "capability", naming the feature in the operation.
+        let dir = temp("capability");
+        let _ = fs::remove_dir_all(&dir);
+        let note = Record::new(
+            Component::Send,
+            Kind::Capability,
+            "report turn",
+            "the hive predates the turn signal; it is not sent again this meeting",
+            "0.3.0",
+        );
+        record(&dir, &note).unwrap();
+        let back = recent(&dir, 10);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].kind, "capability");
+        assert_eq!(back[0].component, "send");
+        assert_eq!(back[0].operation, "report turn");
+        assert_eq!(
+            back[0].error,
+            "the hive predates the turn signal; it is not sent again this meeting"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -50,6 +50,15 @@ const VAD_UNAVAILABLE: &str =
 const QUEUE_FULL: &str = "the hive is not keeping up; some audio was dropped";
 /// Shown once when smart-turn cannot load, so the person knows turns end at the usual pause.
 const SMART_TURN_UNAVAILABLE: &str = "smart-turn is unavailable; turns end at the usual pause";
+/// Recorded once per session when the hive predates the turn signal, so support can tell an old
+/// hive from smart-turn simply being off (#168); the window stays quiet either way (#101).
+const TURN_SIGNAL_UNSUPPORTED: &str =
+    "the hive predates the turn signal; it is not sent again this meeting";
+/// Recorded once per session when, with local transcription on, the hive takes no text segments:
+/// it predates them or its quorum runs them off (`QUORUM_COMPANION_TEXT_SEGMENTS`), which answer
+/// the same 404 (#168). The per-segment warning the window already shows is unchanged.
+const TEXT_SEGMENTS_UNSUPPORTED: &str =
+    "the hive takes no text segments (it predates them, or its quorum has QUORUM_COMPANION_TEXT_SEGMENTS off); it cannot take local transcription";
 
 pub(crate) struct Session {
     pub(crate) meeting_id: String,
@@ -448,10 +457,13 @@ fn stopped_on_its_own(
 
 /// Posts chunks and text segments in order per channel. A gap answer moves the channel to the
 /// seq the hive wants (the audio in between is lost, not resent); network errors are retried a
-/// few times.
+/// few times. With local transcription on, the first "no such route" answer on a text segment
+/// also writes one capability line to the diagnostics log (#168), naming a hive that takes no
+/// text segments so support can tell it from a refused segment.
 fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receiver<Outbound>) {
     thread::spawn(move || {
         let mut seqs: HashMap<Channel, u64> = HashMap::new();
+        let mut segments_unsupported_noted = false;
         for outbound in rx {
             let (channel, operation) = match &outbound {
                 Outbound::Audio(channel, _) => (*channel, "audio send"),
@@ -512,6 +524,19 @@ fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receive
                         thread::sleep(RETRY_DELAY);
                     }
                     Err(e) => {
+                        if segments_unsupported_note(segments_unsupported_noted, &outbound, &e) {
+                            segments_unsupported_noted = true;
+                            let (_, status, _) = hive_fault(&e);
+                            record_fault(
+                                &app,
+                                Component::Send,
+                                Kind::Capability,
+                                "text segment",
+                                TEXT_SEGMENTS_UNSUPPORTED,
+                                0,
+                                status,
+                            );
+                        }
                         let (kind, status, error) = hive_fault(&e);
                         let _ = app.emit("capture-warning", e.to_string());
                         record_fault(
@@ -540,9 +565,10 @@ fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receive
 /// session's first one is also recorded in the diagnostics log, so a model that never scores is
 /// visible there. One failed report ends the signaling for the session: a hint is only worth
 /// anything inside the pause it names, so there is nothing to retry, and a hive that predates the
-/// signal (404 or 405, `turn_unsupported`) is simply never asked again, without a warning or a
-/// fault. Nothing else about the session changes. The worker stops with the session, so a hint
-/// still in flight when the person pressed Stop is never sent.
+/// signal (404 or 405, `route_missing`) is simply never asked again, without a warning but with
+/// one capability line in the diagnostics log (#168). Nothing else about the session changes. The
+/// worker stops with the session, so a hint still in flight when the person pressed Stop is never
+/// sent.
 fn spawn_turn(
     app: AppHandle,
     api: Arc<Hive>,
@@ -589,16 +615,22 @@ fn spawn_turn(
                     if let Err(e) =
                         api.turn(&meeting_id, hint.channel.as_str(), hint.seq, probability)
                     {
-                        if turn_unsupported(&e) {
+                        if route_missing(&e) {
                             // A hive that predates the signal: not a fault, and nothing to
-                            // show. Returning ends signaling for this meeting, so this is
-                            // logged once per session.
-                            if cfg!(debug_assertions) {
-                                eprintln!(
-                                    "smart-turn: the hive does not take the turn signal ({e}); \
-                                     not sending it again this meeting"
-                                );
-                            }
+                            // show in the window. One capability line goes to the diagnostics
+                            // log (#168), so support can tell an old hive from smart-turn
+                            // being off; returning ends signaling for this meeting, so it is
+                            // written once per session.
+                            let (_, status, _) = hive_fault(&e);
+                            record_fault(
+                                &app,
+                                Component::Send,
+                                Kind::Capability,
+                                "report turn",
+                                TURN_SIGNAL_UNSUPPORTED,
+                                0,
+                                status,
+                            );
                             return;
                         }
                         let (kind, status, error) = hive_fault(&e);
@@ -620,10 +652,12 @@ fn spawn_turn(
     });
 }
 
-/// Whether a failed turn report means this hive has no turn route (404, or 405 when the path
-/// exists for another method): the signal is additive (#92), so such a hive is simply not asked
-/// again that meeting, with no warning and no fault.
-fn turn_unsupported(err: &HiveError) -> bool {
+/// Whether a failed request means this hive has no such route (404, or 405 when the path exists
+/// for another method): the additive-feature shape — the turn signal (#92) and text segments are
+/// optional routes a hive may predate, and such an answer is taken as "not supported", not a
+/// refusal, exactly as the turn signal already is (#102). The hive also answers 404 for a meeting
+/// it no longer knows, which reads the same here; the handling around each probe is unchanged.
+fn route_missing(err: &HiveError) -> bool {
     matches!(
         err,
         HiveError::Status {
@@ -631,6 +665,13 @@ fn turn_unsupported(err: &HiveError) -> bool {
             ..
         }
     )
+}
+
+/// Whether this failed send should write the one-per-session capability line naming a hive that
+/// predates text segments (#168): the first "no such route" answer on a text segment. Audio
+/// chunks never qualify — their route is the contract's oldest one.
+fn segments_unsupported_note(noted: bool, outbound: &Outbound, err: &HiveError) -> bool {
+    !noted && matches!(outbound, Outbound::Text(_)) && route_missing(err)
 }
 
 /// Whether this meeting may speak, and into which device; fixed when the meeting starts.
@@ -831,9 +872,12 @@ fn end_meeting(app: &AppHandle, meeting_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_stopped, helper_log_line, poll_applies, reserve_start, stopped_on_its_own,
-        turn_unsupported, HiveError, CAPTURE_STOPPED,
+        capture_stopped, helper_log_line, poll_applies, reserve_start, route_missing,
+        segments_unsupported_note, stopped_on_its_own, HiveError, Outbound, CAPTURE_STOPPED,
+        TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
+    use crate::audio::Channel;
+    use crate::parakeet::TextSegment;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 
@@ -902,11 +946,61 @@ mod tests {
             status,
             message: "not found".into(),
         };
-        assert!(turn_unsupported(&status(404)));
-        assert!(turn_unsupported(&status(405)));
-        assert!(!turn_unsupported(&status(500)));
-        assert!(!turn_unsupported(&status(403)));
-        assert!(!turn_unsupported(&HiveError::Network("timed out".into())));
-        assert!(!turn_unsupported(&HiveError::Gap { expected: 3 }));
+        assert!(route_missing(&status(404)));
+        assert!(route_missing(&status(405)));
+        assert!(!route_missing(&status(500)));
+        assert!(!route_missing(&status(403)));
+        assert!(!route_missing(&HiveError::Network("timed out".into())));
+        assert!(!route_missing(&HiveError::Gap { expected: 3 }));
+    }
+
+    fn segment() -> Outbound {
+        Outbound::Text(TextSegment {
+            channel: Channel::Mic,
+            seq: 0,
+            start_ms: 0,
+            end_ms: 99,
+            speech_end_ms: 90,
+            text: String::new(),
+        })
+    }
+
+    #[test]
+    fn the_first_missing_route_on_a_text_segment_writes_one_capability_line() {
+        let no_such_route = |status| HiveError::Status {
+            status,
+            message: "no such route".into(),
+        };
+        let audio = || Outbound::Audio(Channel::Mic, Vec::new());
+        // The first "no such route" on a text segment names the missing capability...
+        assert!(segments_unsupported_note(false, &segment(), &no_such_route(404)));
+        // ...once per session...
+        assert!(!segments_unsupported_note(true, &segment(), &no_such_route(404)));
+        // ...never for an audio chunk: that route is the contract's oldest one.
+        assert!(!segments_unsupported_note(false, &audio(), &no_such_route(404)));
+        // Any other answer is an ordinary fault, not a missing capability.
+        let refused = |status| HiveError::Status {
+            status,
+            message: "nope".into(),
+        };
+        assert!(!segments_unsupported_note(false, &segment(), &refused(403)));
+        assert!(!segments_unsupported_note(false, &segment(), &refused(500)));
+        assert!(!segments_unsupported_note(
+            false,
+            &segment(),
+            &HiveError::Network("timed out".into())
+        ));
+    }
+
+    #[test]
+    fn the_capability_lines_name_their_feature() {
+        // The runbook sends support to the diagnostics log for these lines, so each has to name
+        // the feature it disables: a message that only restates the status answers nothing.
+        for line in [TURN_SIGNAL_UNSUPPORTED, TEXT_SEGMENTS_UNSUPPORTED] {
+            assert!(line.starts_with("the hive"), "{line}");
+        }
+        assert!(TURN_SIGNAL_UNSUPPORTED.contains("turn signal"));
+        assert!(TEXT_SEGMENTS_UNSUPPORTED.contains("text segments"));
+        assert_ne!(TURN_SIGNAL_UNSUPPORTED, TEXT_SEGMENTS_UNSUPPORTED);
     }
 }
