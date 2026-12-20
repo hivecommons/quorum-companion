@@ -56,6 +56,13 @@ this environment, so WER is the one scorecard row this document does **not** cla
 and fixture are committed so that row can be filled on the shared fixture without redoing the
 work. Everything below is deterministic and reproducible.
 
+The row is tracked on [#160](https://github.com/hivecommons/quorum-companion/issues/160) and is
+scored on the same consented recording [#148](https://github.com/hivecommons/quorum-companion/issues/148)
+asks for: `scripts/spike-b/score.sh --filter-ab <fixture-dir>` transcribes every phrase with the
+filter off and on (the mic chain, at the shipped `vad_threshold` 0.5) and prints the word error
+rate and hotword recall of each path. See `docs/design.md`, "Speech filter", for the bar and the
+outcomes. The soft-speaker recall drop below is the case to watch.
+
 ## Results
 
 Utterances the segmenter produced, and split/merge errors against the known truth

@@ -40,3 +40,14 @@ with the local pipeline and `wer.py` scores word error rate and hotword recall (
 "betty leave", "hive queue", repo names) against the references, plus the per-utterance
 `stt_ms` that feeds the end-of-speech-to-final-segment number. Until the fixture lands those
 rows in `SPIKE-B.md` say fixture-pending.
+
+```bash
+scripts/spike-b/score.sh --filter-ab /path/to/fixture-dir
+```
+
+scores the default-on speech filter's cost to transcription (#160, the row `SPIKE-A.md` leaves
+unclaimed): the same phrases transcribed as recorded (`hypotheses-filter-off.jsonl`) and after
+`denoise::CaptureFilter` (`hypotheses-filter-on.jsonl`, the mic chain at the shipped
+`vad_threshold` 0.5), each scored by `wer.py`. Set `QUORUM_SPIKE_B_VAD_THRESHOLD` to try a lower
+threshold and `QUORUM_SPIKE_B_CHANNEL=call` for the call chain (Silero only). Each hypothesis
+carries a `speech_filter` field naming its path.

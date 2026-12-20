@@ -12,9 +12,20 @@
 //!   `wer.py` scorer turns into word error rate and hotword recall. Fixture-pending until the
 //!   operator records it (quorum-companion#148).
 //!
+//! The fixture test also scores the speech filter's cost to transcription
+//! (quorum-companion#160): with `QUORUM_SPIKE_B_FILTER=on` every phrase goes through
+//! `denoise::CaptureFilter` (the mic chain: 80 Hz high-pass, RNNoise, Silero VAD) before it is
+//! transcribed, exactly as a capture with the default-on filter would send it; `off` (the
+//! default) transcribes the phrase as recorded. `scripts/spike-b/score.sh --filter-ab` runs
+//! both and scores each, so the word error rate and the "Betty" / "betty leave" recall of the
+//! two paths sit side by side.
+//!
 //! Environment: `QUORUM_SPIKE_B_MODEL_DIR` (model cache; a fresh directory measures the
-//! download), `QUORUM_SPIKE_B_AUDIO` (raw s16le 16 kHz mono test audio), and
-//! `QUORUM_SPIKE_B_SOAK_SECS` (soak window, default 1800).
+//! download), `QUORUM_SPIKE_B_AUDIO` (raw s16le 16 kHz mono test audio),
+//! `QUORUM_SPIKE_B_SOAK_SECS` (soak window, default 1800), `QUORUM_SPIKE_B_FILTER` (`on` or
+//! `off`, default `off`), `QUORUM_SPIKE_B_VAD_THRESHOLD` (the filter's Silero threshold,
+//! default the shipped 0.5) and `QUORUM_SPIKE_B_CHANNEL` (`mic`, the default, or `call`,
+//! which runs Silero only).
 
 #![cfg(test)]
 
@@ -22,7 +33,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::{download, is_downloaded, Engine, Paths};
-use crate::denoise::SAMPLE_RATE_HZ;
+use crate::denoise::{CaptureFilter, FilterConfig, DEFAULT_VAD_THRESHOLD, SAMPLE_RATE_HZ};
 
 /// The directory the harness keeps the model and its results in.
 fn model_dir() -> PathBuf {
@@ -58,6 +69,74 @@ fn read_pcm(path: &str) -> Vec<i16> {
         .iter()
         .map(|c| i16::from_le_bytes(*c))
         .collect()
+}
+
+/// The speech filter path the fixture test scores (quorum-companion#160).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FilterPath {
+    /// None transcribes the phrase as recorded; Some runs it through the capture filter first.
+    config: Option<FilterConfig>,
+    is_mic: bool,
+}
+
+impl FilterPath {
+    fn from_env() -> Self {
+        let on = match std::env::var("QUORUM_SPIKE_B_FILTER").as_deref() {
+            Ok("on") => true,
+            Ok("off") | Err(_) => false,
+            Ok(other) => panic!("QUORUM_SPIKE_B_FILTER must be on or off, not {other:?}"),
+        };
+        let threshold = std::env::var("QUORUM_SPIKE_B_VAD_THRESHOLD")
+            .ok()
+            .map(|s| {
+                s.parse::<f32>()
+                    .unwrap_or_else(|_| panic!("QUORUM_SPIKE_B_VAD_THRESHOLD: {s:?}"))
+            })
+            .unwrap_or(DEFAULT_VAD_THRESHOLD);
+        let is_mic = match std::env::var("QUORUM_SPIKE_B_CHANNEL").as_deref() {
+            Ok("mic") | Err(_) => true,
+            Ok("call") => false,
+            Ok(other) => panic!("QUORUM_SPIKE_B_CHANNEL must be mic or call, not {other:?}"),
+        };
+        FilterPath {
+            config: on.then(|| FilterConfig::from_settings(true, threshold)),
+            is_mic,
+        }
+    }
+
+    /// The label the hypotheses carry, so two runs cannot be confused.
+    fn label(&self) -> String {
+        match self.config {
+            None => "off".into(),
+            Some(c) => format!(
+                "on ({} vad_threshold {})",
+                if self.is_mic { "mic" } else { "call" },
+                c.vad_threshold
+            ),
+        }
+    }
+
+    /// The phrase as the hive would receive it on this path: same sample count, non-speech
+    /// windows as digital silence when the filter is on. A fresh filter per phrase, since the
+    /// fixture cuts one file per utterance.
+    fn apply(&self, pcm: &[i16]) -> Vec<i16> {
+        let Some(config) = self.config else {
+            return pcm.to_vec();
+        };
+        let mut filter = CaptureFilter::new(self.is_mic, config);
+        assert!(
+            filter.vad_active(),
+            "Silero did not load, so the filter would fail open and score as off"
+        );
+        let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut out = filter.process(&bytes);
+        out.extend(filter.flush());
+        out.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| i16::from_le_bytes(*c))
+            .collect()
+    }
 }
 
 /// 16 kHz mono audio with a pause of `silence_ms` between phrases of `phrase_ms`.
@@ -190,11 +269,13 @@ fn spike_b_fixture() {
         lines.len(),
         "one phrase file per transcript line"
     );
+    let path = FilterPath::from_env();
+    eprintln!("SCORECARD speech_filter {}", path.label());
     let engine = load_engine();
     let mut out = String::new();
     for (phrase, line) in phrases.iter().zip(lines) {
         let reference: serde_json::Value = serde_json::from_str(line).expect("transcript line");
-        let pcm = read_pcm(&phrase.to_string_lossy());
+        let pcm = path.apply(&read_pcm(&phrase.to_string_lossy()));
         let samples: Vec<f32> = pcm.iter().map(|&s| s as f32 / i16::MAX as f32).collect();
         let started = Instant::now();
         let text = engine.transcribe(&samples).expect("transcribe");
@@ -207,6 +288,7 @@ fn spike_b_fixture() {
             "reference": reference["text"],
             "audio_ms": pcm.len() * 1000 / SAMPLE_RATE_HZ,
             "stt_ms": latency_ms,
+            "speech_filter": path.label(),
         });
         out.push_str(&hypothesis.to_string());
         out.push('\n');
@@ -215,4 +297,35 @@ fn spike_b_fixture() {
         std::env::var("QUORUM_SPIKE_B_HYPOTHESES").unwrap_or_else(|_| "hypotheses.jsonl".into());
     std::fs::write(&sink, out).expect("write hypotheses");
     eprintln!("SCORECARD hypotheses written to {sink}");
+}
+
+/// The filter-off path is the phrase as recorded, so its score is the baseline.
+#[test]
+fn filter_path_off_is_the_recording() {
+    let path = FilterPath {
+        config: None,
+        is_mic: true,
+    };
+    let pcm: Vec<i16> = (0..1234i32)
+        .map(|i| (i * 97 % 4000 - 2000) as i16)
+        .collect();
+    assert_eq!(path.apply(&pcm), pcm);
+    assert_eq!(path.label(), "off");
+}
+
+/// The filter-on path keeps every sample, so `audio_ms` matches the filter-off run, and
+/// digital silence stays silence.
+#[test]
+fn filter_path_on_keeps_the_sample_count() {
+    for is_mic in [true, false] {
+        let path = FilterPath {
+            config: Some(FilterConfig::from_settings(true, DEFAULT_VAD_THRESHOLD)),
+            is_mic,
+        };
+        // An odd length straddles both the 10 ms RNNoise frame and the 32 ms VAD window.
+        let silent = vec![0i16; SAMPLE_RATE_HZ + 77];
+        let out = path.apply(&silent);
+        assert_eq!(out.len(), silent.len());
+        assert!(out.iter().all(|&s| s == 0));
+    }
 }

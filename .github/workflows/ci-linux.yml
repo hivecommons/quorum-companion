@@ -29,6 +29,8 @@ jobs:
           cache: npm
       - name: Window script tests
         run: node --test scripts/ci/ui_prompt.test.js
+      - name: Docs claims tests
+        run: node --test scripts/ci/docs_claims.test.js
       - name: System libraries (WebKitGTK for Tauri, D-Bus for the Secret Service keyring)
         run: |
           sudo apt-get update
