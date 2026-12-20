@@ -127,7 +127,7 @@ Hive API (owner or read-write; a companion meeting is usable only by its starter
 4. `GET /api/companion/meetings/{id}/replies?after=N` every 2 s: Betty's lines, the meeting state and `tone`; a state other than `live` (for example after "betty leave") stops the capture, and `tone: true` plays the listening chime locally (`src-tauri/src/tone.rs`, the same samples as quorum `src/tone.ts`, through the window's Web Audio on the default output; never into the call).
 5. `POST /api/companion/meetings/{id}/end` on Stop, when the app quits, or when the capture helper stops on its own (the meeting app quit, capture was refused, the helper crashed); the window then returns to idle and keeps showing why the capture stopped.
 
-Hive relays the PCM to Quorum's `companion` platform, which cuts each channel at silences, transcribes it with the shared Whisper service and feeds Betty's normal live pipeline. Speaker attribution: the `mic` channel is the person, the `call` channel is "Call" (the meeting app mixes everyone else).
+Hive relays the PCM to Quorum's `companion` platform, which cuts each channel at silences, transcribes it with the shared Whisper service and feeds Betty's normal live pipeline. Speaker attribution: the `mic` channel is the person, the `call` channel is "Call" (the meeting app mixes everyone else). Neither side separates the voices on the `call` channel, so with PCM upload and with local transcription alike every remote participant is one speaker, "Call"; see "Speaker separation decision" below.
 
 Auth: a per-user companion token minted in the hive dashboard, sent as `X-Hive-Companion-Token`, admitted on `/api/companion/*` only, acting as the minting user at their current role (revoking the user or the token stops it at once). On hosted hives the hub lets `/api/companion/` through to the hive, which does the check. The token lives in the macOS keychain, one per hive URL.
 
@@ -235,6 +235,17 @@ The project learns it has users only through filed reports: the companion collec
 
 Windows and Linux keep their existing ask: the intake waits for someone who wants to use the companion there. When the first outside report lands on any platform, the loop stops being the only signal and becomes the early one; revisit then.
 
+### Speaker separation decision
+
+On Discord and Vexa, quorum attributes each line to the person who said it (the Discord user, the Vexa display name), so Betty's notes say who said what and she can address people by name. On the companion she cannot: the meeting app mixes every remote participant into its one output stream, the companion sends that stream as the `call` channel, and quorum's contract ("Companion audio") attributes the whole channel to `{id:"call", name:"Call"}`. Local transcription keeps the same attribution (`host` for `mic`, `Call` for `call`), so it does not change this either. Only the person running the companion is named.
+
+The decision is recorded on [#184](https://github.com/hivecommons/quorum-companion/issues/184) (its option A): speaker separation on the `call` channel is out of v1 on purpose, and the README says so where it describes what Betty does. Two paths stay open there:
+
+- **Companion-side clustering**: with local transcription on, the companion already cuts the `call` channel into utterances; it would cluster them by voice and send a speaker label with each text segment. That is an additive change to the segments route, so the contract changes in hive and quorum first. PCM upload is unaffected.
+- **Quorum-side diarization**: the companion and the contract stay as they are, and quorum's segmenter or transcriber splits the `call` channel's utterances by voice.
+
+Revisit when there is evidence to judge either path on: the shared consented fixture's overlapping-speakers case (#148) and real-call reports from the dogfood loop (#177, above) that show unattributed call lines hurting the notes.
+
 ## Not in v1
 
-Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression (tracked on [#159](https://github.com/hivecommons/quorum-companion/issues/159), see "Echo decision"), auto-start at login, a menu-bar-only mode, an in-app update check or updater (tracked on [#165](https://github.com/hivecommons/quorum-companion/issues/165), see "Update path decision"), an in-app check or guided setup for Betty's voice (tracked on [#176](https://github.com/hivecommons/quorum-companion/issues/176), see "Setup path decision").
+Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression (tracked on [#159](https://github.com/hivecommons/quorum-companion/issues/159), see "Echo decision"), auto-start at login, a menu-bar-only mode, an in-app update check or updater (tracked on [#165](https://github.com/hivecommons/quorum-companion/issues/165), see "Update path decision"), an in-app check or guided setup for Betty's voice (tracked on [#176](https://github.com/hivecommons/quorum-companion/issues/176), see "Setup path decision"), telling apart the people on the other end of the call (decided on [#184](https://github.com/hivecommons/quorum-companion/issues/184), see "Speaker separation decision").
