@@ -309,12 +309,15 @@ async fn list_outputs() -> Result<Vec<speech::Output>, String> {
 async fn test_speech(app: AppHandle, device: String) -> Result<(), String> {
     let guard = {
         let state = app.state::<AppState>();
-        let in_call = state.starting.load(Ordering::SeqCst)
-            || state.session.lock().map_err(|e| e.to_string())?.is_some();
-        speech::test_gate(&device, in_call)?;
+        // Reserve `testing` before reading `starting`, the mirror of start_capture (reserve
+        // `starting`, then read `testing`). With both SeqCst, an interleaved start and test press
+        // cannot both pass: at least one sees the other's flag. Any early return drops the guard.
         let Some(guard) = reserve_start(&state.testing) else {
             return Err("The test sound is already playing.".into());
         };
+        let in_call = state.starting.load(Ordering::SeqCst)
+            || state.session.lock().map_err(|e| e.to_string())?.is_some();
+        speech::test_gate(&device, in_call)?;
         guard
     };
     tauri::async_runtime::spawn_blocking(move || {
