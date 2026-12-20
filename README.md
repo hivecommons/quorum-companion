@@ -27,8 +27,10 @@ Unreleased features: the current release is v0.2.0, and the speech filter and
 its settings, smart-turn, local transcription, Betty's voice and the diagnostics
 log described below are on `main` only; they land in the next release (see
 "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). Until then, a build of current
-`main` (the `release-*` artifact of a dry run of the release workflow) has them
-and a Releases or Homebrew install does not. That release also waits on the
+`main` has them and a Releases or Homebrew install does not: on Windows and
+Linux the `release-*` artifact of a dry run of the release workflow, on macOS the
+`quorum-companion-macos-arm64` artifact of a CI run on `main` (the release
+workflow builds macOS only for tags). That release also waits on the
 dogfood gate above: at least one real-call report on macOS.
 
 ## How it works

@@ -8,8 +8,8 @@ This is the exact human procedure. Do every step; record each result in the temp
 
 - An Apple silicon Mac with macOS 14.2 or later. Record the exact version (`sw_vers`).
 - A hive with the companion feature enabled, a companion token created in its dashboard, and a second person (or a second device) to join the test call.
-- Get the build: the `.dmg` (or `.zip`) from Releases, or, for features not yet released, the `release-macos` artifact of a dry-run of the release workflow. Check the file against `SHA256SUMS` (`shasum -a 256 <file>`).
-- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-macos` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a.
+- Get the build: the `.dmg` (or `.zip`) from Releases, or, for features not yet released, the `quorum-companion-macos-arm64` artifact of a CI run on current `main` (Actions, ci, the latest successful run on the `main` branch; a bare `.dmg` kept 14 days) or a local build (`scripts/build-macos.sh`, see [CONTRIBUTING.md](../CONTRIBUTING.md)). The release workflow builds macOS only for tags. Check the file against `SHA256SUMS` (`shasum -a 256 <file>`).
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use a build of current `main` (above), not a Releases build; on a v0.2.0 build record them as n/a.
 - The app is ad-hoc signed and not notarized (the project has no Apple Developer ID), so Gatekeeper asks once per install. Nothing to prepare for that.
 
 ## A. Install
