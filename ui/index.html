@@ -38,6 +38,11 @@
       <button id="refresh-outputs" class="secondary" type="button">Refresh</button>
     </div>
     <p class="hint">Betty can speak in a call only through a virtual microphone you install yourself and then pick as the microphone in your meeting app. The companion never installs an audio driver. macOS: BlackHole (<code>https://github.com/ExistentialAudio/BlackHole</code>). Windows: VB-CABLE (<code>https://vb-audio.com/Cable/</code>). Linux: a PipeWire virtual sink, for example <code>pactl load-module module-null-sink sink_name=betty</code>. You still decide in every call whether she may speak.</p>
+    <div class="row">
+      <button id="test-speech" class="secondary" type="button">Test Betty's voice</button>
+      <span id="test-speech-status" class="hint" role="status"></span>
+    </div>
+    <p class="hint">Plays Betty's chime three times into the device above (only outside a call Betty is listening to). Open your meeting app's microphone test first: its meter should move for the three chimes and for your own voice. If it moves for only one of them, follow "Wiring your microphone and Betty together" in the README. Nothing is sent to your hive.</p>
     <div class="row"><button id="save-settings" type="button">Save</button><span id="settings-status" class="hint"></span></div>
     <h2>About</h2>
     <p class="hint">Quorum Companion (Apache-2.0), from <a href="https://github.com/hivecommons/quorum-companion" target="_blank" rel="noopener">Hive Commons</a>. Speech detection by Silero VAD (MIT) and noise suppression by RNNoise (BSD-3-Clause). Local transcription, when you turn it on, uses the Parakeet TDT 0.6B v3 model (Copyright (c) NVIDIA Corporation, CC-BY-4.0, downloaded on first use) through code adapted from Meetily (MIT) and ONNX Runtime (MIT). See the NOTICE file in the repository for the full attributions.</p>

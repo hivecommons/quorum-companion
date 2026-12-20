@@ -129,11 +129,15 @@ The README, "Wiring your microphone and Betty together", gives the recipe for ea
 
 The decision is tracked on [#176](https://github.com/hivecommons/quorum-companion/issues/176). There are three paths:
 
-1. **Keep the no-driver stance and complete the wiring story.** This means the documented recipe above, plus a way to tell a broken setup from a working one before a real call, for example an in-app "test Betty's voice" clip played into the chosen device that the person checks on the meeting app's microphone meter. The recipe is done. The in-app check is not, and it is a change to the window and the `play` path only, with no change to the hive contract.
+1. **Keep the no-driver stance and complete the wiring story.** This means the documented recipe above, plus a way to tell a broken setup from a working one before a real call, for example an in-app "test Betty's voice" clip played into the chosen device that the person checks on the meeting app's microphone meter. Both are done: the recipe, and **Test Betty's voice** in Settings, a change to the window and the `play` path only, with no change to the hive contract (see "Test Betty's voice" below).
 2. **A guided setup on top of path 1.** A first-run "Set up Betty's voice" flow walks through the steps for the platform and checks the loop end to end. It still installs nothing itself.
 3. **Revisit the stance for one platform** where bundling a driver is legally clean. This takes on the maintenance, signing and trust cost the original decision avoided, and on macOS it depends on the signing identity decided on #153.
 
-Until #176 is decided, the recipe is the documented setup and the app has no setup check.
+Path 1 is built: the issue recommended it, and it is the prerequisite for path 2. Path 2 waits for reports that real setups still struggle with the recipe and the test (open a new issue for that); path 3 is not taken.
+
+#### Test Betty's voice
+
+**Test Betty's voice** (Settings, Betty's voice) runs the `test_speech` command (`src-tauri/src/main.rs`), which plays `speech::test_clip` into the device picked in **Speak through** through the same helper `play <device>` mode and `speech::play_cancellable` deadline as a spoken reply. The clip is the listening chime (`tone::render`, the same samples as quorum `src/tone.ts`) three times with 300 ms of silence between, about 1.2 s, written as the WAV `play` accepts (RIFF, PCM, 16-bit, mono, 24 kHz). The person checks it on the meeting app's own microphone meter: three bumps plus their own voice mean the device is the meeting's microphone and the real microphone is routed into it. The companion cannot read the meeting app's input, so it cannot confirm that itself. `speech::test_gate` refuses the test without a device and while a capture is starting or running, because a meeting with the "Let Betty speak" tick off must never get audio from the companion and a test clip must not overlap Betty's own. A second press while the clip plays is refused, and `start_capture` waits for the clip to finish. Nothing is sent to the hive, nothing is recorded in the diagnostics log, and nothing plays on the default output.
 
 ### Detection
 
@@ -270,4 +274,4 @@ Revisit when there is evidence to judge either path on: the shared consented fix
 
 ## Not in v1
 
-Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression (tracked on [#159](https://github.com/hivecommons/quorum-companion/issues/159), see "Echo decision"), auto-start at login, a menu-bar-only mode, an in-app update check or updater (tracked on [#165](https://github.com/hivecommons/quorum-companion/issues/165), see "Update path decision"), an in-app check or guided setup for Betty's voice (tracked on [#176](https://github.com/hivecommons/quorum-companion/issues/176), see "Setup path decision"), telling apart the people on the other end of the call (decided on [#184](https://github.com/hivecommons/quorum-companion/issues/184), see "Speaker separation decision").
+Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression (tracked on [#159](https://github.com/hivecommons/quorum-companion/issues/159), see "Echo decision"), auto-start at login, a menu-bar-only mode, an in-app update check or updater (tracked on [#165](https://github.com/hivecommons/quorum-companion/issues/165), see "Update path decision"), a guided setup for Betty's voice (path 2 of [#176](https://github.com/hivecommons/quorum-companion/issues/176), see "Setup path decision"), telling apart the people on the other end of the call (decided on [#184](https://github.com/hivecommons/quorum-companion/issues/184), see "Speaker separation decision").

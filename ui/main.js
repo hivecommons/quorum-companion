@@ -117,6 +117,32 @@ async function refreshOutputs() {
   selectOutput(keep);
 }
 
+// "Test Betty's voice" (#176): plays the test clip into the device picked in Speak through,
+// saved or not, so the person can check the meeting app's microphone meter before a call.
+let testingSpeech = false;
+
+async function testSpeech() {
+  if (testingSpeech) return;
+  const device = $("speech-device").value;
+  if (!device) {
+    $("test-speech-status").textContent = "Choose a device in Speak through first.";
+    return;
+  }
+  testingSpeech = true;
+  $("test-speech").disabled = true;
+  $("test-speech-status").textContent = "Playing the test sound...";
+  try {
+    await invoke("test_speech", { device });
+    $("test-speech-status").textContent =
+      "Played. Did your meeting app's microphone meter move three times?";
+  } catch (e) {
+    $("test-speech-status").textContent = `The test sound did not play: ${e}`;
+  } finally {
+    testingSpeech = false;
+    $("test-speech").disabled = false;
+  }
+}
+
 // The per-meeting speech tick: off every time the prompt opens, never stored, and only usable
 // with an output device chosen in Settings.
 function resetSpeak() {
@@ -236,6 +262,7 @@ $("open-settings").addEventListener("click", () => ($("settings").hidden = !$("s
 $("save-settings").addEventListener("click", saveSettings);
 $("refresh-apps").addEventListener("click", refreshApps);
 $("refresh-outputs").addEventListener("click", refreshOutputs);
+$("test-speech").addEventListener("click", testSpeech);
 $("manual-start").addEventListener("click", () => {
   const opt = $("apps").selectedOptions[0];
   if (opt) ask({ bundle_id: opt.value, app: opt.dataset.app, name: opt.textContent });

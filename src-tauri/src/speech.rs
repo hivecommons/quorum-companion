@@ -189,6 +189,69 @@ pub fn clip_reason(reason: &str) -> String {
     one_line.chars().take(MAX_REASON_CHARS).collect()
 }
 
+/// How often Betty's chime sounds in the test clip.
+pub const TEST_CHIMES: usize = 3;
+/// Silence between the chimes of the test clip, so a microphone meter shows three distinct bumps.
+pub const TEST_GAP_MS: u64 = 300;
+/// The format the helper's `play` mode accepts (and quorum sends): 24 kHz, mono, 16-bit PCM.
+const WAV_CHANNELS: u16 = 1;
+const WAV_BITS: u16 = 16;
+
+/// The "test Betty's voice" clip (#176): her listening chime three times with a short gap, as a
+/// WAV the helper's `play` mode accepts, and its length in milliseconds. The person plays it into
+/// the chosen device from Settings and checks the meeting app's microphone meter (or a test call)
+/// to tell a working setup from a broken one before a real call. It is rendered here, never sent
+/// to the hive, and only ever played into the device the person picked.
+pub fn test_clip() -> (Vec<u8>, u64) {
+    let chime = crate::tone::render();
+    let gap = (u64::from(crate::tone::TONE_RATE_HZ) * TEST_GAP_MS / 1000) as usize;
+    let mut samples = Vec::with_capacity(TEST_CHIMES * chime.len() + (TEST_CHIMES - 1) * gap);
+    for i in 0..TEST_CHIMES {
+        if i > 0 {
+            samples.extend(std::iter::repeat_n(0i16, gap));
+        }
+        samples.extend_from_slice(&chime);
+    }
+    let duration_ms = samples.len() as u64 * 1000 / u64::from(crate::tone::TONE_RATE_HZ);
+    (wav(&samples, crate::tone::TONE_RATE_HZ), duration_ms)
+}
+
+/// A RIFF/WAVE file of mono signed 16-bit PCM samples.
+fn wav(samples: &[i16], rate: u32) -> Vec<u8> {
+    let block = WAV_CHANNELS * WAV_BITS / 8;
+    let data_len = (samples.len() * usize::from(block)) as u32;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&WAV_CHANNELS.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
+    out.extend_from_slice(&block.to_le_bytes());
+    out.extend_from_slice(&WAV_BITS.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    for s in samples {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
+}
+
+/// Whether a test clip may play now: only with a device chosen and never while Betty is listening
+/// to a call (the test sound would go into that meeting without its "Let Betty speak" tick, and
+/// could overlap her own clips). The error is the line the window shows.
+pub fn test_gate(device: &str, in_call: bool) -> Result<(), String> {
+    if device.trim().is_empty() {
+        return Err("Choose a device in Speak through first.".into());
+    }
+    if in_call {
+        return Err("Betty is listening to a call. Stop it before you play the test sound.".into());
+    }
+    Ok(())
+}
+
 /// Standard base64 (RFC 4648, with or without padding; whitespace ignored).
 pub fn decode_base64(s: &str) -> Option<Vec<u8>> {
     fn value(c: u8) -> Option<u32> {
@@ -331,6 +394,29 @@ mod tests {
         assert!(parse_outputs(b"").is_empty());
         assert!(parse_outputs(b"usage: quorum-capture detect|list|capture").is_empty());
         assert!(parse_outputs(br#"{"error":"unknown mode"}"#).is_empty());
+    }
+
+    #[test]
+    fn the_test_clip_is_three_chimes_in_the_format_play_accepts() {
+        let (wav, duration_ms) = test_clip();
+        let samples = quorum_capture_common::parse_play_wav(&wav).expect("a playable WAV");
+        let chime = crate::tone::render();
+        let gap = 7200; // 300 ms at 24 kHz
+        assert_eq!(samples.len(), 3 * chime.len() + 2 * gap);
+        assert_eq!(duration_ms, 3 * 200 + 2 * 300);
+        assert_eq!(&samples[..chime.len()], &chime[..]);
+        assert!(samples[chime.len()..chime.len() + gap]
+            .iter()
+            .all(|s| *s == 0));
+        assert_eq!(&samples[samples.len() - chime.len()..], &chime[..]);
+        assert_eq!(wav.len(), 44 + 2 * samples.len());
+    }
+
+    #[test]
+    fn the_test_clip_needs_a_device_and_no_call_in_progress() {
+        assert!(test_gate("bh", false).is_ok());
+        assert!(test_gate(" ", false).is_err());
+        assert!(test_gate("bh", true).is_err());
     }
 
     #[test]

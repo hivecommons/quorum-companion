@@ -33,7 +33,7 @@ mod turn;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -52,6 +52,8 @@ struct AppState {
     /// Set while a start is in flight, from `start_capture` until `start_blocking` returns, so
     /// overlapping starts cannot each spawn a helper and orphan one of them.
     starting: Arc<AtomicBool>,
+    /// Set while the "test Betty's voice" clip plays, so two presses cannot overlap.
+    testing: Arc<AtomicBool>,
     detector: Mutex<Option<(Child, Option<ChildStdin>)>>,
 }
 
@@ -299,6 +301,34 @@ async fn list_outputs() -> Result<Vec<speech::Output>, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Plays the "test Betty's voice" clip (speech.rs `test_clip`) into `device`, the one picked in
+/// Speak through (saved or not), so the person can check the meeting app's microphone meter
+/// before a real call (#176). Refused while Betty is listening to a call or another test plays;
+/// nothing is sent to the hive and nothing plays on the default output.
+#[tauri::command]
+async fn test_speech(app: AppHandle, device: String) -> Result<(), String> {
+    let guard = {
+        let state = app.state::<AppState>();
+        let in_call = state.starting.load(Ordering::SeqCst)
+            || state.session.lock().map_err(|e| e.to_string())?.is_some();
+        speech::test_gate(&device, in_call)?;
+        let Some(guard) = reserve_start(&state.testing) else {
+            return Err("The test sound is already playing.".into());
+        };
+        guard
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        let (wav, duration_ms) = speech::test_clip();
+        let mut command = helper_command()?;
+        command.args(["play", device.trim()]);
+        let (stop, cancel) = (AtomicBool::new(false), AtomicBool::new(false));
+        speech::play_cancellable(command, &wav, duration_ms, &stop, &cancel)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn current_session(state: State<'_, AppState>) -> Option<SessionView> {
     state.session.lock().ok()?.as_ref().map(|s| SessionView {
@@ -330,6 +360,9 @@ async fn start_capture(
         };
         if state.session.lock().map_err(|e| e.to_string())?.is_some() {
             return Err("Betty is already listening to a call".into());
+        }
+        if state.testing.load(Ordering::SeqCst) {
+            return Err("the test sound is still playing; try again in a moment".into());
         }
         guard
     };
@@ -425,6 +458,7 @@ fn main() {
             listening_tone,
             list_apps,
             list_outputs,
+            test_speech,
             current_session,
             start_capture,
             stop_capture,
