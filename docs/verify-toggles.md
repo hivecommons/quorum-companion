@@ -1,0 +1,59 @@
+# Trying the off-by-default toggles (opt-in)
+
+The verification procedures ([macOS](verify-macos.md), [Windows](verify-windows.md), [Linux](verify-linux.md)) verify the default settings and end by saying that a report which also tries the off-by-default toggles is welcome under Notes. This page is the procedure for that: how to turn each toggle on, what success looks like, what a failure looks like, and what the hive must have first. None of it is required for a "verified on a real call" verdict — it is opt-in, on top of a run of the default-settings procedure — and what it produces feeds the decisions the toggles' defaults wait on: smart-turn and local transcription on [#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in on [#154](https://github.com/hivecommons/quorum-companion/issues/154), the release that ships them on [#153](https://github.com/hivecommons/quorum-companion/issues/153).
+
+All three toggles are unreleased (v0.2.0 has none of them): use a build of current `main` — the `release-*` artifact of a dry run of the release workflow, the same one sections D and E of the verify docs ask for. On a v0.2.0 build record them as n/a.
+
+## Before you start: what the hive needs
+
+Two of the three toggles talk to routes a default hive does not serve, and one needs a flag on the hive's quorum. The README's "Hive compatibility" table names the minimum for each, and [runbooks/feature-missing.md](../runbooks/feature-missing.md) is the lookup when one is missing. The short version:
+
+| Toggle | The hive needs | When it lacks that |
+|---|---|---|
+| Smart-turn | a hive that serves the turn route ([hivecommons/hive#22308](https://github.com/hivecommons/hive/issues/22308)) | one `capability` line (`report turn`) in the diagnostics log; turns end at the usual pause |
+| Local transcription | a hive whose quorum runs `QUORUM_COMPANION_TEXT_SEGMENTS` on (off by default; [hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410)) | one `capability` line (`text segment`), and every segment refused with a warning in the window; the meeting gets no transcript from this person |
+| Barge-in | a quorum with `QUORUM_BARGE_IN` set ([hivecommons/hive#21473](https://github.com/hivecommons/hive/issues/21473)) | a person talking over Betty does not cut her off; nothing is recorded |
+
+A missing prerequisite is a property of the hive, not a defect of the build under verification: record it as n/a with the `capability` line you saw in the diagnostics log (paths in the README, "Diagnostics"), and do not file it as, for example, "local transcription broken" — that report is what [runbooks/feature-missing.md](../runbooks/feature-missing.md) triages.
+
+## Smart-turn ("Detect a finished turn early")
+
+1. Hive first: the hive must serve the turn route (table above). If it does not, the first pause of the session writes one `capability` line (`report turn`) and turns simply end at the usual pause — record n/a, not fail.
+2. In the companion's **Settings**, tick **Detect a finished turn early (smart-turn)** and save.
+3. In one of the calls from the verify procedure, have the other participant end a sentence and stop. Success: Betty starts answering sooner than with the toggle off — the hive finalizes the speaker's line at the early pause instead of waiting for the full one. The audio sent is unchanged either way.
+4. False early end: have the other participant trail off mid-sentence ("so I was thinking...") and keep talking. A false early end looks like their line being closed while they were still speaking — Betty starts her answer over them, and the rest of their sentence lands in a later line. Count these; with quiet speech and noise they are the number [#148](https://github.com/hivecommons/quorum-companion/issues/148) cares about.
+5. Failure that is not a false end: if the model or its runtime cannot load, or a score fails, the turn ends at the usual pause exactly as with the toggle off (the diagnostics log may carry one `score smart-turn` line). That is fail-open behaviour, not a defect; record it under Notes.
+6. Turn the toggle off again afterwards.
+
+## Local transcription ("Transcribe on this computer and send text, not audio")
+
+1. Hive first: the hive's quorum must run `QUORUM_COMPANION_TEXT_SEGMENTS` on (table above). On a hive without it, every segment is refused with a warning in the window and one `capability` line (`text segment`) is written; the meeting gets no transcript from this person, because you asked for no audio to leave your computer and nothing short of upgrading the hive or turning the quorum flag on fixes it. That is the documented hive limitation ([runbooks/feature-missing.md](../runbooks/feature-missing.md)), not a defect of the build.
+2. In the companion's **Settings**, tick **Transcribe on this computer and send text, not audio** and save.
+3. First use only: the model (about 671 MB) downloads from Hugging Face at capture start, and the window shows "Downloading the transcription model... N%". Record roughly how long it takes and your connection. The download and load run at session start on purpose: a failure ends the start with the reason instead of mid-call, and the companion never silently falls back to uploading audio you asked to keep local.
+4. Success: the meeting's transcript in the hive panel is built from text segments — lines appear per utterance, your microphone's lines under your name and the meeting app's under "Call" (everyone else is one speaker with local transcription on, too) — and no audio leaves the computer.
+5. Turn the toggle off again afterwards.
+
+## Barge-in (`QUORUM_BARGE_IN`)
+
+Barge-in only does something while Betty speaks into the call, so it needs section E of the verify procedure (Betty's voice) set up first: virtual device chosen in Settings, your microphone wired into it, and **Let Betty speak in this call** ticked in the prompt.
+
+1. Hive first: ask your hive's operator to set `QUORUM_BARGE_IN=1` (or `true`) on its quorum. It is a paired setting — quorum only sends the cancel field with its own flag on, and the companion only acts on it with its own flag on — so one side alone changes nothing.
+2. Start the companion with `QUORUM_BARGE_IN=1` in its environment; it reads the variable at launch. Quit the app first if it is running, then start it from a terminal:
+   - macOS: `QUORUM_BARGE_IN=1 /Applications/Quorum\ Companion.app/Contents/MacOS/quorum-companion`
+   - Windows (PowerShell, from the folder you installed to or unzipped the portable `.zip` to): `$env:QUORUM_BARGE_IN = "1"; & ".\Quorum Companion.exe"`
+   - Linux: `QUORUM_BARGE_IN=1 ./QuorumCompanion-X.Y.Z-linux-x64.AppImage` (or the installed binary)
+3. In the spoken-reply call, ask Betty a long question and, while she is answering, start talking over her. Success: her clip stops — within about two seconds (the replies-poll interval) plus the request time — and the rest of the reply arrives in the companion window as text. A cancelled clip is reported neither played nor failed.
+4. False cancel: quorum's trigger is energy-based and false-fires on echo and noise, which is why the pair is off by default. It looks like Betty going silent mid-sentence with nobody talking over her, the rest arriving in the window. Use headphones so the call does not reach your microphone, and count false cancels: they are the number [#154](https://github.com/hivecommons/quorum-companion/issues/154) cares about.
+5. Turn it off: quit the app and start it again without the variable.
+
+## Reporting
+
+Paste this block under **Notes / errors** in the platform verification issue, so reports that tried the toggles can be compared:
+
+```
+Opt-in toggles (docs/verify-toggles.md)
+Build: (main dry-run artifact, run id | other)
+Smart-turn: hive serves turn route yes/no | earlier Betty answer pass/fail/n.a. | false early ends: (count, what they looked like)
+Local transcription: QUORUM_COMPANION_TEXT_SEGMENTS on yes/no | model download pass/fail/n.a. (first use, minutes) | transcript from text segments pass/fail | segments refused with warning yes/no
+Barge-in: quorum flag on yes/no | companion started with flag yes/no | cancel on talking over pass/fail/n.a. | false cancels: (count)
+```
