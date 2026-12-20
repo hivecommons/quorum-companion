@@ -11,6 +11,10 @@ Open an issue before large changes. Keep pull requests focused, with tests for n
 
 Ask in the [Hive Commons Discord](https://hivecommons.dev/discord) if in doubt.
 
+## Keeping the docs true
+
+The hand-written docs are load-bearing: the Windows/Linux verification effort and every new contributor are sent to them. The strategy for keeping them aligned with the source (decided on [#169](https://github.com/hivecommons/quorum-companion/issues/169), after fourteen stale-docs issues in three weeks) is to verify the checkable claims in CI instead of reconciling them one by one. Three claims are guarded: the design.md "Parts" module map names every `src-tauri/src` file (a test in `src-tauri/src/main.rs`), and `scripts/ci/docs_claims.test.js` — which the Linux CI job runs on every PR and which needs only Node, no build — checks the macOS entitlements design.md names against `src-tauri/Entitlements.plist` and the Distribution section's release assets against `.github/workflows/release.yml`. When your change alters what those documents describe — a new source module, a changed entitlement, a renamed or added release asset — update the docs in the same PR; the PR template asks for it. Claims CI cannot check (procedures, rationale, decisions) are still reconciled by issue, as before.
+
 ## Building locally
 
 The build scripts are the same ones CI runs, so a green local build matches CI. Every OS needs Node 22 and a stable Rust toolchain (`rustup`); the Tauri CLI is installed by `npm ci` from `package.json`. Run `npm ci` once at the repository root first.
