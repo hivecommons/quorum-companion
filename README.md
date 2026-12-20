@@ -21,6 +21,19 @@ off-by-default feature on (smart-turn
 cutting the release that ships them
 ([#153](https://github.com/hivecommons/quorum-companion/issues/153))
 ([#177](https://github.com/hivecommons/quorum-companion/issues/177), decided
+there as its option A). The first session is scheduled on its own tracked
+item, [#194](https://github.com/hivecommons/quorum-companion/issues/194),
+with an owner and a target date: one consented real call on a current-`main`
+macOS build, captured with the filter off, that is at once the first dogfood
+report, the shared fixture recording that the
+[#148](https://github.com/hivecommons/quorum-companion/issues/148),
+[#154](https://github.com/hivecommons/quorum-companion/issues/154),
+[#159](https://github.com/hivecommons/quorum-companion/issues/159) and
+[#160](https://github.com/hivecommons/quorum-companion/issues/160) decisions
+are judged on, and the
+[#185](https://github.com/hivecommons/quorum-companion/issues/185)
+resource-envelope measurement
+([#193](https://github.com/hivecommons/quorum-companion/issues/193), decided
 there as its option A).
 
 Unreleased features: the current release is v0.2.0, and the speech filter and
