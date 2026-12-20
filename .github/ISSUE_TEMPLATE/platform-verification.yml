@@ -1,4 +1,4 @@
-name: Windows or Linux real-call verification
+name: Windows, Linux or macOS real-call verification
 description: Paste a verification result, or say you want to use the companion on Windows or Linux.
 title: "Platform verification: "
 labels: ["help wanted"]
@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        The Windows and Linux builds ship in every release but have not yet been verified on a real call.
-        Use this form either to paste the results of [Verify on Windows](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-windows.md) / [Verify on Linux](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-linux.md), or just to say you want to use the companion there.
+        The Windows and Linux builds ship in every release but have not yet been verified on a real call; the macOS build is the v1 platform, but its unreleased features (the speech filter and Betty's voice) have not been verified on a real call either.
+        Use this form either to paste the results of [Verify on Windows](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-windows.md) / [Verify on Linux](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-linux.md) / [Verify on macOS](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-macos.md), or just to say you want to use the companion on Windows or Linux.
         A request to use it is the signal the maintainers wait for before investing further, so a short one is welcome.
         Never paste a companion token.
   - type: dropdown
@@ -17,6 +17,7 @@ body:
       options:
         - Windows
         - Linux
+        - macOS
     validations:
       required: true
   - type: dropdown
@@ -32,7 +33,7 @@ body:
     id: system
     attributes:
       label: OS version and meeting apps
-      description: "For example: Windows 11 23H2, Zoom and Teams; or Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5, Zoom."
+      description: "For example: Windows 11 23H2, Zoom and Teams; Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5, Zoom; or macOS 15.2, Apple silicon, Zoom and Meet in Chrome."
     validations:
       required: true
   - type: textarea
