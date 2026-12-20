@@ -116,6 +116,8 @@ Auth: a per-user companion token minted in the hive dashboard, sent as `X-Hive-C
 
 When smart-turn is on (see "Early end-of-turn (smart-turn)"), the companion also posts `POST /api/companion/meetings/{id}/turn` after a scored pause; hives that predate the signal answer 404 and the companion stops sending it.
 
+For spoken replies (#42) the companion reports each clip with `POST /api/companion/meetings/{id}/speech?id=<clip>&status=played|failed&reason=<text>`, once per clip: `played` when the clip finished, `failed` with a `reason` (sent only on failure) so the hive settles its `say` and falls back to chat. A clip the hive cancelled (barge-in) is reported neither played nor failed.
+
 ### Echo
 
 Without headphones the microphone also hears the speakers, so the call can be transcribed twice. v1 recommends headphones. A later version can use voice processing on the microphone input (AVAudioEngine `setVoiceProcessingEnabled`) or drop `mic` segments that duplicate a `call` segment.
