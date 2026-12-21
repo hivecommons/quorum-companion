@@ -773,9 +773,7 @@ fn spawn_speaker(
                 speech::ClipReport::None => continue,
                 speech::ClipReport::BargedIn => {
                     let reason = speech::clip_reason(speech::BARGED_IN);
-                    if let Err(e) =
-                        api.speech(&meeting_id, clip.id, false, Some(reason.as_str()))
-                    {
+                    if let Err(e) = api.speech(&meeting_id, clip.id, false, Some(reason.as_str())) {
                         let (kind, status, error) = hive_fault(&e);
                         let _ = app.emit("capture-warning", e.to_string());
                         record_fault(
