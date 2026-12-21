@@ -1525,9 +1525,14 @@ mod tests {
             vec![2u8; CHUNK_BYTES],
             &mut dropped
         ));
-        // ...and when exactly one slot frees, the silence takes it — the older loss is paid
+        // ...and when exactly one slot frees (the sender takes the first chunk), the silence takes it — the older loss is paid
         // first, so the newer audio is dropped and owed in its turn rather than jumping the
         // gap (#285: the timeline the hive rebuilds stays true).
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Outbound::Audio(Channel::Call, vec![1u8; CHUNK_BYTES])),
+            "the sender takes the first chunk"
+        );
         assert!(!queue_audio(
             &tx,
             Channel::Call,
