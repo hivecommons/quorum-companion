@@ -24,8 +24,9 @@ needs a paid membership and is tracked as a separate decision.
   new or renewed certificate changes it and every installed copy asks for
   both permissions again once, exactly like an ad-hoc update. Losing the
   `.p12` has the same effect.
-- **Set all three secrets or none.** The release workflow fails a tag build
-  that has only some of them, so a partial setup cannot silently ship ad-hoc.
+- **Set all three secrets or none.** The release workflow fails the macOS
+  build — tag or dry run — that has only some of them, so a partial setup
+  cannot silently ship ad-hoc.
 
 ## Create the certificate (owner, once)
 
@@ -58,12 +59,16 @@ local copy.
 
 ## Verify on the next release
 
-The macOS job runs only for a tag push, so the first tag after the secrets are
-added is the first time the identity is used.
+The macOS job runs for a tag push **or a manual dry run** of the `release`
+workflow (Actions, `release`, **Run workflow**); only a tag publishes, so a
+failed build publishes nothing either way. After adding the secrets, confirm
+steps 1–2 on a dry run first: they carry no tag-only condition, so a dry run
+exercises the whole signing path (import, build, signature check) and prints
+the same lines, publishing nothing — and the first tag is then expected to
+pass.
 
-1. In the run of `release` for the tag, the macOS job's **Stable signing
-   identity (optional)** step prints `signing with the stable self-signed
-   identity`.
+1. The macOS job's **Stable signing identity (optional)** step prints
+   `signing with the stable self-signed identity`.
 2. Its **Verify the signature and its designated requirement** step prints a
    `designated =>` line with `certificate leaf = H"..."` and
    `macOS signature: stable`. With the secrets set, this step fails the job (and
