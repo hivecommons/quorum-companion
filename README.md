@@ -34,7 +34,14 @@ are judged on, and the
 [#185](https://github.com/hivecommons/quorum-companion/issues/185)
 resource-envelope measurement
 ([#193](https://github.com/hivecommons/quorum-companion/issues/193), decided
-there as its option A).
+there as its option A). That session's consent and storage are decided in
+advance
+([#199](https://github.com/hivecommons/quorum-companion/issues/199), decided
+there as its option A): every speaker on the recording consents to its use as
+a kept, rerun test fixture before or at the call, and the fixture is stored in
+the hive's private object store unless every speaker also consents to public
+release (see [Real-usage signal (dogfood
+loop)](docs/design.md#real-usage-signal-dogfood-loop) in the design doc).
 
 Unreleased features: the current release is v0.2.0, and the speech filter and
 its settings, smart-turn, local transcription, Betty's voice and the diagnostics
