@@ -154,3 +154,13 @@ test("a failed update check shows no notice and disturbs nothing", async () => {
   const { $ } = await loadWindow({ check_update: new Error("offline") });
   assert.strictEqual($("update-notice").hidden, true);
 });
+
+test("Save sends the update-check toggle under the key Tauri derives from check_for_updates", async () => {
+  const { $, click, calls } = await loadWindow();
+  $("check-updates").checked = false;
+  await click("save-settings");
+  const saved = calls.find((c) => c.command === "save_settings");
+  assert.ok(saved, "save_settings was invoked");
+  assert.strictEqual(saved.args.checkForUpdates, false);
+  assert.ok(!("checkUpdates" in saved.args));
+});

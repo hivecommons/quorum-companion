@@ -52,7 +52,7 @@ async function saveSettings() {
       vadThreshold: Number.parseFloat($("vad-threshold").value) || 0,
       smartTurn: $("smart-turn").checked,
       transcribeLocally: $("transcribe-locally").checked,
-      checkUpdates: $("check-updates").checked,
+      checkForUpdates: $("check-updates").checked,
       speechDevice: $("speech-device").value,
       token: token ? token : null,
     });
