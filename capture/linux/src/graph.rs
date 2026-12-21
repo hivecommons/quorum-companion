@@ -226,7 +226,10 @@ pub fn unrecognized_inputs(json: &str) -> BTreeSet<String> {
         if info.get("state").and_then(Value::as_str) != Some("running") {
             continue;
         }
-        let Some(binary) = props.get("application.process.binary").and_then(Value::as_str) else {
+        let Some(binary) = props
+            .get("application.process.binary")
+            .and_then(Value::as_str)
+        else {
             continue;
         };
         if apps::by_binary(binary).is_some()
@@ -306,11 +309,19 @@ pub fn sink_input_index(json: &str, serial: u64, app_id: &str) -> Option<u64> {
 /// A change `detect` reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    Started { id: String, app: String },
-    Ended { id: String, app: String },
+    Started {
+        id: String,
+        app: String,
+    },
+    Ended {
+        id: String,
+        app: String,
+    },
     /// A process is using the microphone but matches no table entry (#257): `name` is its
     /// binary. Reported once per episode of use and never ended.
-    Unrecognized { name: String },
+    Unrecognized {
+        name: String,
+    },
 }
 
 impl Event {
