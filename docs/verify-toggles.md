@@ -29,7 +29,7 @@ A missing prerequisite is a property of the hive, not a defect of the build unde
 
 1. Hive first: the hive's quorum must run `QUORUM_COMPANION_TEXT_SEGMENTS` on (table above). On a hive without it, every segment is refused with a warning in the window and one `capability` line (`text segment`) is written; the meeting gets no transcript from this person, because you asked for no audio to leave your computer and nothing short of upgrading the hive or turning the quorum flag on fixes it. That is the documented hive limitation ([runbooks/feature-missing.md](../runbooks/feature-missing.md)), not a defect of the build.
 2. In the companion's **Settings**, tick **Transcribe on this computer and send text, not audio** and save.
-3. First use only: the model (about 671 MB) downloads from Hugging Face at capture start, and the window shows "Downloading the transcription model... N%". Record roughly how long it takes and your connection. The download and load run at session start on purpose: a failure ends the start with the reason instead of mid-call, and the companion never silently falls back to uploading audio you asked to keep local.
+3. The model (about 671 MB) comes from Hugging Face. Prefer fetching it ahead of the call: press **Download the transcription model now** under the toggle (added by [#275](https://github.com/hivecommons/quorum-companion/issues/275)) and watch Settings show "Downloading the transcription model... N%" with the same progress the window shows at a capture start. Before it starts the companion checks the disk has room for what is still missing (a refusal says so in Settings), and a download that stops early can be pressed again to resume. Record roughly how long it takes and your connection. Skipping the button keeps the first-use path: the download and load run at capture start, on purpose — a failure ends the start with the reason instead of mid-call, and the companion never silently falls back to uploading audio you asked to keep local.
 4. Success: the meeting's transcript in the hive panel is built from text segments — lines appear per utterance, your microphone's lines under your name and the meeting app's under "Call" (everyone else is one speaker with local transcription on, too) — and no audio leaves the computer.
 5. Turn the toggle off again afterwards.
 
@@ -66,7 +66,7 @@ Paste this block under **Notes / errors** in the platform verification issue, so
 Opt-in toggles (docs/verify-toggles.md)
 Build: (main dry-run artifact, run id | other)
 Smart-turn: hive serves turn route yes/no | earlier Betty answer pass/fail/n.a. | false early ends: (count, what they looked like) | overrides: (QUORUM_COMPANION_SMART_TURN_THRESHOLD, or default)
-Local transcription: QUORUM_COMPANION_TEXT_SEGMENTS on yes/no | model download pass/fail/n.a. (first use, minutes) | transcript from text segments pass/fail | segments refused with warning yes/no
+Local transcription: QUORUM_COMPANION_TEXT_SEGMENTS on yes/no | model download pass/fail/n.a. (Settings pre-download or first use, minutes) | transcript from text segments pass/fail | segments refused with warning yes/no
 Barge-in: companion started with flag yes/no | cancel on talking over pass/fail/n.a. | false cancels: (count) | overrides: (QUORUM_COMPANION_BARGE_IN_MS / QUORUM_COMPANION_BARGE_IN_THRESHOLD, or default) | quorum flag on yes/no
 macOS voice processing (macOS only): companion started with flag yes/no | other participant's lines duplicated in mic: (count) | own lines lost: (count) | same counts without the flag: (counts)
 ```

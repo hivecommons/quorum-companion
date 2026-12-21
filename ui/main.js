@@ -145,6 +145,52 @@ async function testSpeech() {
   }
 }
 
+// The transcription model's pre-download (#275, decided as its option A): Settings shows whether
+// the local-transcription model is already on this computer and offers to fetch it ahead of a
+// call, so the first call with "Transcribe on this computer" on does not start with minutes of
+// downloading. The Rust side does the fetching (same SHA-256 check and resume as a capture
+// start); this only shows the state and the progress.
+let downloadingModel = false;
+
+function applyModelStatus(status) {
+  const button = $("download-model");
+  const label = $("download-model-status");
+  if (status.downloaded) {
+    button.disabled = true;
+    label.textContent = "The transcription model is already on this computer.";
+  } else {
+    button.disabled = false;
+    label.textContent = `Not downloaded yet (about ${Math.round(status.total_bytes / 1_000_000)} MB).`;
+  }
+}
+
+async function refreshModelStatus() {
+  try {
+    applyModelStatus(await invoke("parakeet_status"));
+  } catch (e) {
+    // The button simply stays as it is; the download itself reports its own failures.
+  }
+}
+
+async function downloadModel() {
+  if (downloadingModel) return;
+  downloadingModel = true;
+  $("download-model").disabled = true;
+  $("download-model-status").textContent = "Downloading the transcription model...";
+  try {
+    const r = await invoke("download_parakeet");
+    $("download-model-status").textContent =
+      r.fetched_bytes > 0
+        ? "Downloaded and verified. The first call with the setting on will not wait for it."
+        : "The model was already on this computer and passed its SHA-256 check.";
+  } catch (e) {
+    $("download-model-status").textContent = `The download did not finish: ${e} Press again to resume.`;
+    $("download-model").disabled = false;
+  } finally {
+    downloadingModel = false;
+  }
+}
+
 // "Test connection" (#220): checks the hive pairing with the URL and token as entered in Settings
 // (saved or not; an empty token field uses the saved one), by asking the hive the same
 // GET /api/companion/info question a capture starts with, so a wrong URL or a refused token
@@ -293,6 +339,7 @@ $("refresh-apps").addEventListener("click", refreshApps);
 $("refresh-outputs").addEventListener("click", refreshOutputs);
 $("test-speech").addEventListener("click", testSpeech);
 $("test-connection").addEventListener("click", testConnection);
+$("download-model").addEventListener("click", downloadModel);
 $("manual-start").addEventListener("click", () => {
   const opt = $("apps").selectedOptions[0];
   if (opt) ask({ bundle_id: opt.value, app: opt.dataset.app, name: opt.textContent });
@@ -335,9 +382,13 @@ listen("meeting-ended", () => {
 listen("session-stopped", () => show("idle"));
 listen("capture-error", (e) => status(String(e.payload)));
 listen("capture-warning", (e) => status(String(e.payload)));
-// The local-transcription model downloading on first use (percent).
+// The local-transcription model downloading (percent): at a capture start (first use) or from
+// the Settings pre-download, which also mirrors the progress next to its button.
 listen("parakeet-download", (e) => {
   status(`Downloading the transcription model... ${e.payload}%`);
+  if (downloadingModel) {
+    $("download-model-status").textContent = `Downloading the transcription model... ${e.payload}%`;
+  }
 });
 
 // The startup update check: the Rust side asks GitHub for the latest release at most once per
@@ -368,6 +419,7 @@ async function checkUpdate() {
   await loadSettings();
   await refreshOutputs();
   await refreshApps();
+  await refreshModelStatus();
   const s = await invoke("current_session");
   if (s) goLive(s);
   checkUpdate();

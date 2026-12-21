@@ -38,6 +38,11 @@
     <h2>Transcription</h2>
     <label class="check"><input id="transcribe-locally" type="checkbox"> Transcribe on this computer and send text, not audio (experimental)</label>
     <p class="hint">Betty's hive then needs no transcription service, and no audio leaves your computer: your meeting's speech is transcribed here with Parakeet (NVIDIA, CC-BY-4.0) and only the text is sent. The model (about 671 MB) is downloaded on first use and kept in the app's data folder. Off by default: the audio is uploaded for transcription on your hive, as before. Requires a hive that accepts text segments.</p>
+    <div class="row">
+      <button id="download-model" class="secondary" type="button">Download the transcription model now</button>
+      <span id="download-model-status" class="hint" role="status"></span>
+    </div>
+    <p class="hint">Fetches the model ahead of a call, so the first call with the setting above on does not start with minutes of downloading. It comes from Hugging Face with the progress and the same SHA-256 check a capture start uses, and a download that stops early can be pressed again to resume it. Refused while Betty is listening to a call; if you skip this, the model downloads when the first capture starts, as before.</p>
     <h2>Betty's voice</h2>
     <div class="row">
       <label for="speech-device">Speak through</label>

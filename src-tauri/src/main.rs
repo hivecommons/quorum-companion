@@ -57,6 +57,8 @@ struct AppState {
     starting: Arc<AtomicBool>,
     /// Set while the "test Betty's voice" clip plays, so two presses cannot overlap.
     testing: Arc<AtomicBool>,
+    /// Set while the Settings transcription-model download runs, so two presses cannot overlap.
+    downloading: Arc<AtomicBool>,
     detector: Mutex<Option<(Child, Option<ChildStdin>)>>,
 }
 
@@ -286,6 +288,51 @@ fn parakeet_status(app: AppHandle) -> Result<serde_json::Value, String> {
         "downloaded": parakeet::is_downloaded(&dir),
         "total_bytes": parakeet::TOTAL_BYTES,
     }))
+}
+
+/// "Download the transcription model now" (#275, decided as its option A): fetches the
+/// local-transcription model from Settings, ahead of any call, with the same SHA-256
+/// verification and resume the capture-start path uses, so the first call with "Transcribe on
+/// this computer and send text, not audio" on does not begin with minutes of downloading.
+/// Progress reaches the window on the same `parakeet-download` event a capture start emits.
+/// Refused while Betty is listening to a call (the call's audio must not compete with 671 MB)
+/// and while another download runs; the capture-start download stays as the fallback for anyone
+/// who skips this.
+#[tauri::command]
+async fn download_parakeet(app: AppHandle) -> Result<serde_json::Value, String> {
+    let guard = {
+        let state = app.state::<AppState>();
+        // Reserve `downloading` so two presses cannot overlap; the guard drops on every early
+        // return below. The in-call read is best effort: a capture that starts while the
+        // download runs is still safe, because the downloads serialize on the engine's lock and
+        // a capture with local transcription on waits for this one before loading the model.
+        let Some(guard) = reserve_start(&state.downloading) else {
+            return Err("The transcription model is already downloading.".into());
+        };
+        let in_call = state.starting.load(Ordering::SeqCst)
+            || state.session.lock().map_err(|e| e.to_string())?.is_some();
+        if in_call {
+            return Err(
+                "Betty is listening to a call. Download the model after the call, or let it download when the next capture starts."
+                    .into(),
+            );
+        }
+        guard
+    };
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Held until the download finishes, so a second press is refused above.
+        let _guard = guard;
+        let data = handle.path().app_data_dir().map_err(|e| e.to_string())?;
+        let dir = parakeet::model_dir(&data);
+        let progress_app = handle.clone();
+        let fetched = parakeet::download(&dir, move |p| {
+            let _ = progress_app.emit("parakeet-download", p.percent);
+        })?;
+        Ok(serde_json::json!({ "downloaded": true, "fetched_bytes": fetched }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -566,6 +613,7 @@ fn main() {
             start_capture,
             stop_capture,
             parakeet_status,
+            download_parakeet,
             recent_diagnostics,
             check_update
         ])

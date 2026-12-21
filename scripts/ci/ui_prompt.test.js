@@ -1,6 +1,6 @@
 // Tests for the window script (ui/main.js), run with `node --test`: the consent prompt, Settings'
-// "Test Betty's voice", "Test connection" and the update notice. The script is loaded into a
-// sandbox with just enough of the DOM and the Tauri bridge.
+// "Test Betty's voice", "Test connection", the transcription-model pre-download and the update
+// notice. The script is loaded into a sandbox with just enough of the DOM and the Tauri bridge.
 "use strict";
 
 const { test } = require("node:test");
@@ -52,6 +52,8 @@ async function loadWindow(overrides = {}) {
       max_chunk_bytes: 1048576,
     },
     check_update: null,
+    parakeet_status: { downloaded: false, total_bytes: 670619706 },
+    download_parakeet: { downloaded: true, fetched_bytes: 670619706 },
     ...overrides,
   };
   const calls = [];
@@ -208,4 +210,61 @@ test("Save sends the update-check toggle under the key Tauri derives from check_
   assert.ok(saved, "save_settings was invoked");
   assert.strictEqual(saved.args.checkForUpdates, false);
   assert.ok(!("checkUpdates" in saved.args));
+});
+
+test("an already-downloaded model disables the pre-download button without invoking it", async () => {
+  const { $, calls } = await loadWindow({
+    parakeet_status: { downloaded: true, total_bytes: 670619706 },
+  });
+  assert.strictEqual($("download-model").disabled, true);
+  assert.match($("download-model-status").textContent, /already on this computer/);
+  assert.strictEqual(calls.filter((c) => c.command === "download_parakeet").length, 0);
+});
+
+test("a missing model is offered with its size, from the byte count the Rust side pins", async () => {
+  const { $ } = await loadWindow({
+    parakeet_status: { downloaded: false, total_bytes: 670619706 },
+  });
+  assert.strictEqual($("download-model").disabled, false);
+  assert.match($("download-model-status").textContent, /Not downloaded yet \(about 671 MB\)/);
+});
+
+test("Download the transcription model now invokes the command and reports readiness", async () => {
+  const { $, click, calls } = await loadWindow();
+  await click("download-model");
+  const asked = calls.find((c) => c.command === "download_parakeet");
+  assert.ok(asked, "download_parakeet was invoked");
+  assert.match($("download-model-status").textContent, /Downloaded and verified/);
+  assert.strictEqual($("download-model").disabled, true);
+});
+
+test("a model that needed nothing reports the check, not a download", async () => {
+  const { $, click } = await loadWindow({
+    download_parakeet: { downloaded: true, fetched_bytes: 0 },
+  });
+  await click("download-model");
+  assert.match($("download-model-status").textContent, /already on this computer and passed/);
+  assert.strictEqual($("download-model").disabled, true);
+});
+
+test("a failed model download keeps the button for a resume", async () => {
+  const { $, click, calls } = await loadWindow({
+    download_parakeet: new Error("not enough space on this computer for the model"),
+  });
+  await click("download-model");
+  assert.strictEqual(calls.filter((c) => c.command === "download_parakeet").length, 1);
+  assert.match(
+    $("download-model-status").textContent,
+    /did not finish: not enough space on this computer for the model/,
+  );
+  assert.match($("download-model-status").textContent, /Press again to resume/);
+  assert.strictEqual($("download-model").disabled, false);
+});
+
+test("model download progress reaches the main status, and Settings' row only while it downloads", async () => {
+  const { $, emit } = await loadWindow();
+  await emit("parakeet-download", 42);
+  assert.match($("status").textContent, /Downloading the transcription model\.\.\. 42%/);
+  // Not initiated from Settings: the Settings row keeps its own state.
+  assert.doesNotMatch($("download-model-status").textContent, /42%/);
 });

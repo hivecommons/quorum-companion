@@ -8,6 +8,9 @@
 //   became one blocking function under a mutex, matching the companion's std-thread style;
 // - a failed or cancelled download leaves the partial files on disk and a retry resumes them.
 // - every artifact is also pinned by SHA-256 (#113), checked after a download and before a load.
+// - companion additions beyond Meetily (#275): downloads serialize on a process-wide lock (the
+//   Settings pre-download and a capture start write the same files) and refuse to start when the
+//   volume cannot fit what is still missing.
 // The model catalog (the pinned HuggingFace revision and the exact artifact byte sizes), the
 // exact-size validation and the Range-resume behavior are otherwise Meetily's.
 
@@ -20,6 +23,10 @@
 //! integrity check, run once a download completes and again before the model is loaded into
 //! ONNX Runtime. A file whose digest does not match is deleted so the next attempt re-fetches
 //! it, the same bar `scripts/fetch-smart-turn.sh` holds the smart-turn model to.
+//!
+//! The download runs at a capture start (first use) or ahead of one, from the Settings action
+//! #275 added; either way it is one download at a time and it refuses to start when the volume
+//! holding the model directory cannot fit the bytes still missing.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -166,26 +173,93 @@ pub fn model_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("models").join("parakeet").join(MODEL_NAME)
 }
 
-/// Downloads the model into `model_dir` (resuming partial artifacts), reporting progress.
-/// Returns the bytes fetched this call. A file whose size does not match the pin is restarted
-/// from zero (or resumed when it is short, if the server honors Range).
-pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<u64, String> {
-    fs::create_dir_all(model_dir).map_err(|e| e.to_string())?;
-    let client = reqwest::blocking::Client::builder()
-        .user_agent(concat!("quorum-companion/", env!("CARGO_PKG_VERSION")))
-        .timeout(STALL_TIMEOUT)
-        .connect_timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut fetched = 0u64;
-    let mut confirmed: u64 = ARTIFACTS
+/// The bytes of the model already on disk, each partial file counted up to its pinned size: what
+/// a download still has to fetch, and the number the disk-space check below needs.
+fn bytes_on_disk(model_dir: &Path) -> u64 {
+    ARTIFACTS
         .iter()
         .map(|a| {
             fs::metadata(model_dir.join(a.filename))
                 .map(|m| m.len().min(a.exact_bytes))
                 .unwrap_or(0)
         })
-        .sum();
+        .sum()
+}
+
+/// Why a download that cannot fit is refused (#275's disk-space check): `None` when it fits — or
+/// when the free space is unknown (`available` is `None`), because an answer that could not be
+/// had must not refuse a download that could succeed.
+fn disk_space_error(available: Option<u64>, needed: u64) -> Option<String> {
+    let available = available?;
+    (needed > available).then(|| {
+        format!(
+            "not enough space on this computer for the model: about {} MB free, about {} MB still to download",
+            available / 1_000_000,
+            needed / 1_000_000,
+        )
+    })
+}
+
+/// The bytes free on the volume holding `dir`, which must exist. `None` when the platform answer
+/// cannot be had; the caller treats that as unknown, not as zero.
+#[cfg(unix)]
+fn available_bytes(dir: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let path = CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: statvfs only reads the NUL-terminated `path` and writes into `stats`, both of
+    // which outlive the call.
+    let ok = unsafe { libc::statvfs(path.as_ptr(), &mut stats) } == 0;
+    ok.then(|| stats.f_bavail as u64 * stats.f_frsize as u64)
+}
+
+/// The Windows half of [`available_bytes`]: GetDiskFreeSpaceExW on the volume holding `dir`.
+#[cfg(windows)]
+fn available_bytes(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut path: Vec<u16> = dir.as_os_str().encode_wide().collect();
+    path.push(0);
+    let mut free = 0u64;
+    // SAFETY: GetDiskFreeSpaceExW only reads the NUL-terminated `path` and writes into `free`;
+    // the two null pointers are optional out-parameters it may skip.
+    let answer = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (answer != 0).then_some(free)
+}
+
+/// One download at a time, process-wide: the Settings pre-download (#275) and a capture start's
+/// first-use download write the same files, and two at once would append to one artifact twice.
+/// A second caller waits here; when the first is done every artifact is complete, so the
+/// waiter's own pass below skips them and only re-verifies.
+static DOWNLOAD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Downloads the model into `model_dir` (resuming partial artifacts), reporting progress.
+/// Returns the bytes fetched this call. A file whose size does not match the pin is restarted
+/// from zero (or resumed when it is short, if the server honors Range). Refused before any bytes
+/// move when the volume holding `model_dir` cannot fit what is still missing.
+pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<u64, String> {
+    // Poisoning is ignored on purpose: a download that panicked mid-write left partial files,
+    // which the resume logic below handles like any other interrupted download.
+    let _one_at_a_time = DOWNLOAD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    fs::create_dir_all(model_dir).map_err(|e| e.to_string())?;
+    let mut fetched = 0u64;
+    let mut confirmed = bytes_on_disk(model_dir);
+    if let Some(reason) = disk_space_error(available_bytes(model_dir), TOTAL_BYTES - confirmed) {
+        return Err(reason);
+    }
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(concat!("quorum-companion/", env!("CARGO_PKG_VERSION")))
+        .timeout(STALL_TIMEOUT)
+        .connect_timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
     let mut last_report = Instant::now();
     progress(Progress::new(confirmed, TOTAL_BYTES));
     for artifact in ARTIFACTS {
@@ -415,6 +489,43 @@ mod tests {
         assert_eq!(half.downloaded_bytes, TOTAL_BYTES / 2);
         let done = Progress::new(TOTAL_BYTES, TOTAL_BYTES);
         assert_eq!(done.percent, 99);
+    }
+
+    #[test]
+    fn bytes_on_disk_counts_each_partial_up_to_its_pinned_size() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-ondisk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        // Not even the directory: every artifact counts as nothing.
+        assert_eq!(bytes_on_disk(&dir), 0);
+        fs::create_dir_all(&dir).unwrap();
+        // A short file counts as itself, a file longer than its pin as the pin, a missing
+        // artifact as nothing.
+        fs::write(dir.join("vocab.txt"), vec![0u8; 1_000]).unwrap();
+        fs::write(dir.join("nemo128.onnx"), vec![0u8; 200_000]).unwrap();
+        assert_eq!(bytes_on_disk(&dir), 1_000 + 139_764);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_disk_space_check_refuses_only_what_cannot_fit() {
+        // Just enough, and more than enough, are not refusals.
+        assert_eq!(disk_space_error(Some(TOTAL_BYTES), TOTAL_BYTES), None);
+        assert_eq!(disk_space_error(Some(TOTAL_BYTES * 2), TOTAL_BYTES), None);
+        // An unknown free space is not a refusal either: the download runs as it always did.
+        assert_eq!(disk_space_error(None, TOTAL_BYTES), None);
+        // A refusal names both numbers, in MB.
+        let err = disk_space_error(Some(500_000_000), TOTAL_BYTES).unwrap();
+        assert!(err.contains("500 MB"), "{err}");
+        assert!(err.contains("670 MB"), "{err}");
+    }
+
+    #[test]
+    fn available_bytes_answers_for_a_directory_that_exists() {
+        // The temp directory exists and sits on a real volume, so the platform answer is a
+        // number; the check only needs it to be some non-negative byte count (a full disk is a
+        // valid answer the caller compares against what is missing).
+        let free = available_bytes(&std::env::temp_dir());
+        assert!(free.is_some(), "the temp directory's free space is unknown");
     }
 
     #[test]
