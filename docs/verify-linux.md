@@ -14,7 +14,7 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 
 1. `.deb`: `sudo apt install ./QuorumCompanion-X.Y.Z-linux-x64.deb`. Confirm it pulled in `pipewire-bin` and `pulseaudio-utils` and that the app starts from the launcher.
 2. AppImage: `chmod +x` it and run it. It needs `pw-dump`, `pw-record`, `parec` and `pactl` on the host (`command -v` each).
-3. Settings: enter the hive URL, display name and token, save.
+3. Settings: enter the hive URL, display name and token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails), and save.
 
 ## B. Token in the keyring
 

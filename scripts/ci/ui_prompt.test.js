@@ -1,6 +1,6 @@
 // Tests for the window script (ui/main.js), run with `node --test`: the consent prompt, Settings'
-// "Test Betty's voice" and the update notice. The script is loaded into a sandbox with just enough
-// of the DOM and the Tauri bridge.
+// "Test Betty's voice", "Test connection" and the update notice. The script is loaded into a
+// sandbox with just enough of the DOM and the Tauri bridge.
 "use strict";
 
 const { test } = require("node:test");
@@ -45,6 +45,12 @@ async function loadWindow(overrides = {}) {
     current_session: null,
     companion_info: { consent_version: "v1", consent_text: "notice" },
     test_speech: null,
+    test_connection: {
+      consent_version: "v1",
+      consent_text: "notice",
+      sample_rate: 24000,
+      max_chunk_bytes: 1048576,
+    },
     check_update: null,
     ...overrides,
   };
@@ -125,6 +131,45 @@ test("Test Betty's voice shows why the test sound did not play", async () => {
   await click("test-speech");
   assert.match($("test-speech-status").textContent, /did not play: device not found/);
   assert.strictEqual($("test-speech").disabled, false);
+});
+
+test("Test connection asks the hive with the URL and token as entered, saved or not", async () => {
+  const { $, click, calls } = await loadWindow();
+  $("hive-url").value = "https://hive.example/";
+  $("token").value = "fresh-token";
+  await click("test-connection");
+  const asked = calls.find((c) => c.command === "test_connection");
+  assert.ok(asked, "test_connection was invoked");
+  assert.strictEqual(asked.args.hiveUrl, "https://hive.example/");
+  assert.strictEqual(asked.args.token, "fresh-token");
+  assert.match($("test-connection-status").textContent, /^Connected/);
+  assert.match($("test-connection-status").textContent, /consent notice v1/);
+  assert.match($("test-connection-status").textContent, /24000 Hz/);
+  assert.strictEqual($("test-connection").disabled, false);
+});
+
+test("Test connection with an empty token field passes null so the saved token is used", async () => {
+  const { $, click, calls } = await loadWindow();
+  $("hive-url").value = "https://h.example";
+  $("token").value = "";
+  await click("test-connection");
+  const asked = calls.find((c) => c.command === "test_connection");
+  assert.ok(asked, "test_connection was invoked");
+  assert.strictEqual(asked.args.hiveUrl, "https://h.example");
+  assert.strictEqual(asked.args.token, null);
+});
+
+test("Test connection shows the exact failure", async () => {
+  const { $, click, calls } = await loadWindow({
+    test_connection: new Error("cannot reach the hive: connection refused"),
+  });
+  await click("test-connection");
+  assert.strictEqual(calls.filter((c) => c.command === "test_connection").length, 1);
+  assert.match(
+    $("test-connection-status").textContent,
+    /The check failed: cannot reach the hive: connection refused/,
+  );
+  assert.strictEqual($("test-connection").disabled, false);
 });
 
 test("a newer release shows the update notice with a link to it", async () => {

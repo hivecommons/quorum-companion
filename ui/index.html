@@ -19,6 +19,11 @@
     <label>Hive URL <input id="hive-url" type="url" placeholder="https://your-hive.example" autocomplete="off"></label>
     <label>Companion token <input id="token" type="password" placeholder="leave empty to keep the saved one" autocomplete="off"></label>
     <p class="hint">Create a companion token in your hive's dashboard. It is kept in your system's credential store (the macOS keychain, Windows Credential Manager) and only works for companion meetings.</p>
+    <div class="row">
+      <button id="test-connection" class="secondary" type="button">Test connection</button>
+      <span id="test-connection-status" class="hint" role="status"></span>
+    </div>
+    <p class="hint">Checks the URL and token above (saved or not; an empty token field uses the saved one) with the same handshake a call starts with, and starts nothing. On success it names the consent notice your hive will show; a wrong URL or a refused token says so here, before it can fail a call.</p>
     <label>Your name in transcripts <input id="host-name" type="text" placeholder="defaults to your hive user"></label>
     <label class="check"><input id="offer" type="checkbox" checked> Offer to listen when a call starts</label>
     <label class="check"><input id="chime" type="checkbox" checked> Play Betty's listening chime when she is about to answer</label>

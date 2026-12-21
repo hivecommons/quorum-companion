@@ -301,6 +301,35 @@ async fn companion_info(app: AppHandle) -> Result<hive::Info, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// The token a "Test connection" press uses: the one just typed in Settings, or none when the
+/// field is left empty (its placeholder: "leave empty to keep the saved one").
+fn typed_token(token: Option<String>) -> Option<String> {
+    token
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+/// "Test connection" (#220, decided as its option A): checks the hive pairing in Settings with
+/// the same `GET /api/companion/info` handshake a capture starts with, using the hive URL and
+/// token as entered there (saved or not; an empty token field falls back to the token saved for
+/// that URL), so a wrong URL or a refused token surfaces in Settings instead of mid-call. It
+/// starts no meeting and writes nothing to the diagnostics log.
+#[tauri::command]
+async fn test_connection(hive_url: String, token: Option<String>) -> Result<hive::Info, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
+        let token = typed_token(token)
+            .or_else(|| settings::token(&url))
+            .unwrap_or_default();
+        Hive::new(&url, &token)
+            .map_err(|e| e.to_string())?
+            .info()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn list_apps() -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -491,6 +520,7 @@ fn main() {
             get_settings,
             save_settings,
             companion_info,
+            test_connection,
             listening_tone,
             list_apps,
             list_outputs,
@@ -523,8 +553,15 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{hive_fault, reserve_update_check, should_emit, HiveError};
+    use super::{hive_fault, reserve_update_check, should_emit, typed_token, HiveError};
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn a_typed_token_is_trimmed_and_an_empty_field_means_none() {
+        assert_eq!(typed_token(Some(" tok ".into())), Some("tok".into()));
+        assert_eq!(typed_token(Some("   ".into())), None);
+        assert_eq!(typed_token(None), None);
+    }
 
     #[test]
     fn call_started_is_dropped_when_offer_is_off() {

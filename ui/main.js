@@ -145,6 +145,33 @@ async function testSpeech() {
   }
 }
 
+// "Test connection" (#220): checks the hive pairing with the URL and token as entered in Settings
+// (saved or not; an empty token field uses the saved one), by asking the hive the same
+// GET /api/companion/info question a capture starts with, so a wrong URL or a refused token
+// surfaces here instead of in the middle of a call.
+let testingConnection = false;
+
+async function testConnection() {
+  if (testingConnection) return;
+  testingConnection = true;
+  $("test-connection").disabled = true;
+  $("test-connection-status").textContent = "Asking your hive...";
+  try {
+    const token = $("token").value;
+    const i = await invoke("test_connection", {
+      hiveUrl: $("hive-url").value,
+      token: token ? token : null,
+    });
+    $("test-connection-status").textContent =
+      `Connected: consent notice ${i.consent_version}, ${i.sample_rate} Hz audio in chunks up to ${i.max_chunk_bytes} bytes.`;
+  } catch (e) {
+    $("test-connection-status").textContent = `The check failed: ${e}`;
+  } finally {
+    testingConnection = false;
+    $("test-connection").disabled = false;
+  }
+}
+
 // The per-meeting speech tick: off every time the prompt opens, never stored, and only usable
 // with an output device chosen in Settings.
 function resetSpeak() {
@@ -265,6 +292,7 @@ $("save-settings").addEventListener("click", saveSettings);
 $("refresh-apps").addEventListener("click", refreshApps);
 $("refresh-outputs").addEventListener("click", refreshOutputs);
 $("test-speech").addEventListener("click", testSpeech);
+$("test-connection").addEventListener("click", testConnection);
 $("manual-start").addEventListener("click", () => {
   const opt = $("apps").selectedOptions[0];
   if (opt) ask({ bundle_id: opt.value, app: opt.dataset.app, name: opt.textContent });
