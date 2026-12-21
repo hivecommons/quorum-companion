@@ -35,6 +35,12 @@ coordinate a fix and disclosure timeline with you. Please allow a
 reasonable time to remediate before public disclosure. With your
 permission, we are happy to credit you for the report.
 
+A fix for the current release ships as its own security-patch release
+rather than waiting for the next scheduled one — the procedure is
+[runbooks/release-cut.md](runbooks/release-cut.md), "Cut a security
+patch" — so the coordinated timeline is the time to write and review the
+fix, not the time to the next release train.
+
 ## Scope
 
 Reports about the code in this repository are in scope: the app

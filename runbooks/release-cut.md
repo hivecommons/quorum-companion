@@ -29,7 +29,9 @@ move a published tag) apply from the moment the tag is pushed.
    gate, not the quality bar: the feature decisions (smart-turn
    [#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in
    [#154](https://github.com/hivecommons/quorum-companion/issues/154)) are
-   judged on their own evidence and their toggles can stay off.
+   judged on their own evidence and their toggles can stay off. The one exception is a
+   security patch — [Cut a security patch](#cut-a-security-patch) below waives this gate
+   and records the waiver on the release.
 2. **The signing identity is in place.** All three `MACOS_SIGNING_*` secrets,
    or a deliberate decision to ship ad-hoc — never a partial setup: the
    workflow fails a tag build that has only some of them. An ad-hoc release
@@ -42,6 +44,60 @@ move a published tag) apply from the moment the tag is pushed.
 3. **Nothing is half-landed.** Everything under "Unreleased" in
    [CHANGELOG.md](../CHANGELOG.md) ships in this release, so anything that
    should ride it is merged before the bump retitles the section.
+
+## Cut a security patch
+
+A fix for a vulnerability reported through [SECURITY.md](../SECURITY.md) does
+not queue behind the gates above. An installed copy stays exposed for exactly
+as long as no release carries the fix, and the startup update check
+([#165](https://github.com/hivecommons/quorum-companion/issues/165)) can only
+offer a release that exists — so the delivery step of the disclosure promise
+is the tag push itself, and holding it for a gate about feature defaults buys
+the patch nothing. A security fix therefore ships as its own patch release —
+decided on
+[#252](https://github.com/hivecommons/quorum-companion/issues/252), its
+option A — cut like this:
+
+1. **Branch from the last release tag, not the tip.** The patch is
+   `vX.Y.(Z+1)` — one patch version above the release the fix applies to
+   (`v0.2.0`'s is `v0.2.1`) — branched from that release's tag with the fix
+   commits cherry-picked onto it. Never cut it from `main`'s tip: the tip
+   carries every half-landed feature under "Unreleased" that gate 3 exists to
+   hold back, and a security release that also ships feature work is a
+   feature release wearing the exception.
+2. **The dogfood gate is waived, on the record.** Gate 1 gates the release
+   that ships the off-by-default features; a patch cut from a release tag
+   ships no toggle and changes no default, so the report would tell the patch
+   nothing. The waiver is not silent: the release notes carry a sentence of
+   their own saying this release waives the dogfood gate as a security patch
+   and naming where the report is tracked — the issue, or the coordinated
+   disclosure timeline agreed with the reporter while the report is private.
+   Gate 2 holds as written — the signing identity is set before tagging — and
+   gate 3 holds in the same spirit narrowed to the patch: it contains exactly
+   the cherry-picked fix and nothing else, with "Unreleased" left for the
+   next train (next step).
+3. **The changelog section is the patch's, not Unreleased's.** Give the patch
+   release its own `## X.Y.Z` section in [CHANGELOG.md](../CHANGELOG.md)
+   holding only the security fix — cherry-picked with the fix commits if the
+   entry was already public, written at the disclosure time the reporter
+   agreed to if it was not — and leave `## Unreleased` untouched above it, so
+   the next train still ships everything it was holding.
+4. **Everything else runs unchanged.** The version bump (the same
+   version-bearing files), the tag, the checks, the Homebrew cask and the
+   "say which release is current" sweep run exactly as the sections below
+   describe; the docs that called the fix unreleased change with the patch,
+   because a released fix is no longer unreleased.
+5. **The reporter's timeline governs.** The patch is cut on the schedule
+   coordinated with the reporter
+   ([SECURITY.md](../SECURITY.md), "What to Expect"), and only the credit they
+   agreed to appears in the release notes.
+
+This is the exception's whole extent: every other release, security fixes
+included when no report is waiting on them, rides the full gate. If the first
+outside report
+([#247](https://github.com/hivecommons/quorum-companion/issues/247)) changes
+the calculus — an installed base large enough to shift what an expedite costs
+— that issue's revisit edits this section, not the gate.
 
 ## Bump the version
 

@@ -259,7 +259,7 @@ Decision ([#153](https://github.com/hivecommons/quorum-companion/issues/153), it
 - GitHub Release per tag `vX.Y.Z`: `QuorumCompanion-X.Y.Z-macos-arm64.dmg`, `.zip`, `QuorumCompanion-X.Y.Z-windows-x64.msi`, `.zip` (portable: the app, `quorum-capture.exe`, and a `smart-turn/` folder containing `onnxruntime.dll`, `smart-turn-v3.2-cpu.onnx`, `onnxruntime-LICENSE.txt`, and `onnxruntime-ThirdPartyNotices.txt`), `QuorumCompanion-X.Y.Z-linux-x64.deb`, `QuorumCompanion-X.Y.Z-linux-x64.AppImage` and `SHA256SUMS`. Windows and Linux builds are unsigned.
 - Homebrew cask `quorum-companion` in `hivecommons/homebrew-hive`, pointing at the release zip with its sha256, `depends_on macos: ">= :sonoma"`, with caveats describing Open Anyway and the two permissions.
 
-How a release is cut — the gates it waits on, the version bump, the tag, the checks and the Homebrew cask update — is [runbooks/release-cut.md](../runbooks/release-cut.md).
+How a release is cut — the gates it waits on, the version bump, the tag, the checks and the Homebrew cask update — is [runbooks/release-cut.md](../runbooks/release-cut.md), which also defines the one exception to those gates: a security-patch release, cut from the last release tag with only the cherry-picked fix on it, that waives the dogfood gate and records the waiver on the release, so a fix reported through [SECURITY.md](../SECURITY.md) does not wait on the train ([#252](https://github.com/hivecommons/quorum-companion/issues/252), its option A; revisited by the first outside report, [#247](https://github.com/hivecommons/quorum-companion/issues/247)).
 
 ### Updates
 
