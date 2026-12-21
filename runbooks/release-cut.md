@@ -15,10 +15,18 @@ move a published tag) apply from the moment the tag is pushed.
    off-by-default features (decided on
    [#177](https://github.com/hivecommons/quorum-companion/issues/177); see
    [docs/design.md](../docs/design.md), "Real-usage signal (dogfood loop)").
-   The first session is tracked on
-   [#194](https://github.com/hivecommons/quorum-companion/issues/194); a later
-   cycle needs at least one new report. The report is a gate, not the quality
-   bar: the feature decisions (smart-turn
+   Every cycle's session has its own tracked item, opened with an owner and a
+   target date as the first act of the cycle — the pattern
+   [#193](https://github.com/hivecommons/quorum-companion/issues/193) set for
+   cycle 1 on
+   [#194](https://github.com/hivecommons/quorum-companion/issues/194), and
+   decided for every later cycle on
+   [#237](https://github.com/hivecommons/quorum-companion/issues/237) — so
+   this check is: the item for this cycle exists and its report is filed. If
+   no item exists, the cycle was never opened: open one (see
+   [Open the next cycle's dogfood session](#open-the-next-cycles-dogfood-session))
+   rather than judging the gate on a session nobody scheduled. The report is a
+   gate, not the quality bar: the feature decisions (smart-turn
    [#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in
    [#154](https://github.com/hivecommons/quorum-companion/issues/154)) are
    judged on their own evidence and their toggles can stay off.
@@ -111,3 +119,32 @@ moment the tag is pushed. Update them in one pull request right after:
   the current release,
 - [docs/design.md](../docs/design.md), "Updates", which cites fixes as under
   "Unreleased" in the changelog while they are.
+
+## Open the next cycle's dogfood session
+
+Cutting this release starts the next cycle, and that cycle's first act is
+scheduling its dogfood session — without it, the release gate above waits on a
+report nothing produces, which is the state
+[#193](https://github.com/hivecommons/quorum-companion/issues/193) diagnosed
+for the first session (a commitment no issue said who runs or when) and
+[#237](https://github.com/hivecommons/quorum-companion/issues/237) ended for
+every later cycle. Open a tracked item in
+[#194](https://github.com/hivecommons/quorum-companion/issues/194)'s pattern —
+or claim it, if a maintainer or community member already opened one — with:
+
+- **What it is**: this cycle's consented real call(s) on a current-`main`
+  macOS build, run through [Verify on macOS](../docs/verify-macos.md) and
+  filed through the platform-verification form as a dogfood report;
+- **An owner**, the person running the calls, who can hand the item over by
+  re-assigning it;
+- **A target date** inside the cycle, proposed when the item is opened and
+  moved by editing it.
+
+Cycle 1's item ([#194](https://github.com/hivecommons/quorum-companion/issues/194))
+also records the shared fixture, the resource-envelope stretches and the
+overlap evidence, because one call served them all; a later cycle's item
+needs only the call and its report, unless a waiting decision asks for the
+fixture again. The loop stops being the only signal when the first outside
+platform-verification report lands (see
+[docs/design.md](../docs/design.md), "Real-usage signal (dogfood loop)") —
+until then, this step runs every cycle.

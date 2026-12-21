@@ -67,7 +67,7 @@ This exercises the helper's `outputs` and `play` modes (`pw-play` into one sink,
 - The diagnostics log (`~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`) may hold the failure as its last line; copy it into Notes rather than summarising it.
 - Known, not a fail: with no Secret Service provider running, saving the token shows section B step 3's clear error — that is the expected path, not a fault. The `parec` fallback engaging where `pw-record` cannot take the per-node target (PipeWire 0.3.48, or a session manager that refuses the link) is backend selection, not a failure: record which backend ran (C step 5); capture must still work on both. And the helper exiting when the meeting app goes away is by design — only an exit while the app is still in the call is a failure.
 
-## F. Diagnostics
+## G. Diagnostics
 
 After the run (Stop pressed, call left), copy the newest lines of your diagnostics log into the report's Diagnostics row, so a fault that already left the window still reaches the report as the log's own line instead of a note from memory:
 
