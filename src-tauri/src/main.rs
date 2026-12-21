@@ -458,7 +458,23 @@ fn should_emit(kind: &str, offer_on_call: bool) -> bool {
     kind != "call_started" || offer_on_call
 }
 
-/// Runs the helper's `detect` mode and brings the window forward when a call starts.
+/// The message an `unrecognized_app` detector event records in the diagnostics log (#257): the
+/// capture helper saw a process using the microphone that matches no meeting-app table entry,
+/// so the message names it — the identifier a vendor rename would surface. The line is the
+/// project's only signal that a table entry went stale (no telemetry, #177), so the name is
+/// the whole point; [`diagnostics::sanitize`] caps it and strips URLs.
+fn unrecognized_app_message(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() {
+        "an app used the microphone but matched no supported meeting app".to_string()
+    } else {
+        format!("an app used the microphone but matched no supported meeting app: {name}")
+    }
+}
+
+/// Runs the helper's `detect` mode and brings the window forward when a call starts. The
+/// helper's `unrecognized_app` events (a microphone-using process outside the supported
+/// tables, #257) never reach the window; each becomes one diagnostics line instead.
 fn start_detector(app: &AppHandle) {
     let mut child = match spawn_helper(&["detect"], Stdio::inherit()) {
         Ok(c) => c,
@@ -486,6 +502,25 @@ fn start_detector(app: &AppHandle) {
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string();
+            if kind == "unrecognized_app" {
+                // #257: the helper saw a process using the microphone that matches no
+                // meeting-app table entry — the local signal that a vendor renamed a binary
+                // or bundle id and the companion went blind on that app. One line per
+                // episode of use, in the diagnostics log only (whatever the "Offer to
+                // listen" setting, like a `capability` line); the window has no use for it.
+                let name = event
+                    .get("bundle_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                fault(
+                    &app,
+                    Component::Detect,
+                    Kind::Unrecognized,
+                    "app detection",
+                    &unrecognized_app_message(name),
+                );
+                continue;
+            }
             let offer = config_dir(&app)
                 .map(|d| settings::load(&d).offer_on_call)
                 .unwrap_or(true);
@@ -555,7 +590,10 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{hive_fault, reserve_update_check, should_emit, typed_token, HiveError};
+    use super::{
+        hive_fault, reserve_update_check, should_emit, typed_token, unrecognized_app_message,
+        HiveError,
+    };
     use std::sync::atomic::AtomicBool;
 
     #[test]
@@ -563,6 +601,25 @@ mod tests {
         assert_eq!(typed_token(Some(" tok ".into())), Some("tok".into()));
         assert_eq!(typed_token(Some("   ".into())), None);
         assert_eq!(typed_token(None), None);
+    }
+
+    #[test]
+    fn an_unrecognized_app_line_names_the_app() {
+        // #257: the name is the signal — a vendor's renamed binary or bundle id is what the
+        // log has to surface — so it is part of the message, and a nameless event still
+        // records a line rather than being dropped.
+        assert_eq!(
+            unrecognized_app_message("us.zoom.newxos"),
+            "an app used the microphone but matched no supported meeting app: us.zoom.newxos"
+        );
+        assert_eq!(
+            unrecognized_app_message(" ms-teams-new.exe "),
+            "an app used the microphone but matched no supported meeting app: ms-teams-new.exe"
+        );
+        assert_eq!(
+            unrecognized_app_message(""),
+            "an app used the microphone but matched no supported meeting app"
+        );
     }
 
     #[test]

@@ -132,9 +132,24 @@ fn app_running(app_id: &str, nodes: &[StreamNode]) -> bool {
 
 pub fn run_detect() -> ! {
     let mut detector = Detector::new(MISSES_TO_END);
+    let mut unrecognized = graph::Unrecognized::new(MISSES_TO_END);
     loop {
-        let in_call = graph::apps_in_call(&stream_nodes());
+        // One dump feeds both tables: the meeting apps in a call and the recording binaries
+        // no table entry matches (#257).
+        let dump = pw_dump();
+        let nodes = dump
+            .as_deref()
+            .map(graph::parse_pw_dump)
+            .unwrap_or_default();
+        let in_call = graph::apps_in_call(&nodes);
         for event in detector.step(&in_call) {
+            emit_json(&event.to_json());
+        }
+        let now = dump
+            .as_deref()
+            .map(graph::unrecognized_inputs)
+            .unwrap_or_default();
+        for event in unrecognized.step(&now) {
             emit_json(&event.to_json());
         }
         thread::sleep(POLL);

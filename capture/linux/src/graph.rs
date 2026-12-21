@@ -196,6 +196,50 @@ pub fn apps_with_streams(nodes: &[StreamNode]) -> BTreeSet<&'static str> {
     nodes.iter().map(|n| n.app_id).collect()
 }
 
+/// The recording tools the helper itself drives; a node of theirs is the helper's own
+/// recorder, never a meeting app, so it is never reported as unrecognized microphone use.
+const SELF_TOOLS: &[&str] = &["pw-record", "parec"];
+
+/// Binaries with a running recording stream (`Stream/Input/Audio` in state `running`) that
+/// match no meeting-app table entry (#257): what `detect` reports as unrecognized microphone
+/// use, so a vendor's binary rename surfaces in the local diagnostics log instead of making
+/// the companion silently blind on that app. The helper's own recorders (the tools above, or
+/// anything recording under the companion's name, as a capture running beside the detector
+/// does) are excluded. Bad JSON gives none.
+pub fn unrecognized_inputs(json: &str) -> BTreeSet<String> {
+    let Ok(Value::Array(objects)) = serde_json::from_str::<Value>(json) else {
+        return BTreeSet::new();
+    };
+    let null = Value::Null;
+    let mut out = BTreeSet::new();
+    for object in &objects {
+        if object.get("type").and_then(Value::as_str) != Some("PipeWire:Interface:Node") {
+            continue;
+        }
+        let Some(info) = object.get("info") else {
+            continue;
+        };
+        let props = info.get("props").unwrap_or(&null);
+        if props.get("media.class").and_then(Value::as_str) != Some("Stream/Input/Audio") {
+            continue;
+        }
+        if info.get("state").and_then(Value::as_str) != Some("running") {
+            continue;
+        }
+        let Some(binary) = props.get("application.process.binary").and_then(Value::as_str) else {
+            continue;
+        };
+        if apps::by_binary(binary).is_some()
+            || SELF_TOOLS.contains(&binary)
+            || props.get("application.name").and_then(Value::as_str) == Some("Quorum Companion")
+        {
+            continue;
+        }
+        out.insert(binary.to_string());
+    }
+    out
+}
+
 /// The app's output stream to capture: a running one first, then the newest.
 pub fn best_output<'a>(nodes: &'a [StreamNode], app_id: &str) -> Option<&'a StreamNode> {
     nodes
@@ -264,16 +308,25 @@ pub fn sink_input_index(json: &str, serial: u64, app_id: &str) -> Option<u64> {
 pub enum Event {
     Started { id: String, app: String },
     Ended { id: String, app: String },
+    /// A process is using the microphone but matches no table entry (#257): `name` is its
+    /// binary. Reported once per episode of use and never ended.
+    Unrecognized { name: String },
 }
 
 impl Event {
     /// The JSON line the app reads (same keys as the macOS helper).
     pub fn to_json(&self) -> Value {
-        let (event, id, app) = match self {
-            Event::Started { id, app } => ("call_started", id, app),
-            Event::Ended { id, app } => ("call_ended", id, app),
-        };
-        json!({ "event": event, "bundle_id": id, "app": app })
+        match self {
+            Event::Started { id, app } => {
+                json!({ "event": "call_started", "bundle_id": id, "app": app })
+            }
+            Event::Ended { id, app } => {
+                json!({ "event": "call_ended", "bundle_id": id, "app": app })
+            }
+            Event::Unrecognized { name } => {
+                json!({ "event": "unrecognized_app", "bundle_id": name })
+            }
+        }
     }
 }
 
@@ -322,6 +375,46 @@ impl Detector {
             }
         }
         events
+    }
+}
+
+/// Reports microphone-using binaries that match no table entry (#257): one report per binary
+/// per episode of microphone use, with the same two-poll grace as call detection, so a short
+/// mute does not re-report.
+pub struct Unrecognized {
+    misses_to_end: u32,
+    /// Binary name to polls missed so far.
+    seen: BTreeMap<String, u32>,
+}
+
+impl Unrecognized {
+    pub fn new(misses_to_end: u32) -> Unrecognized {
+        Unrecognized {
+            misses_to_end: misses_to_end.max(1),
+            seen: BTreeMap::new(),
+        }
+    }
+
+    /// The events to report this poll: each binary in `now` that was not reported yet (a
+    /// binary stays reported until `misses_to_end` polls in a row without it).
+    pub fn step(&mut self, now: &BTreeSet<String>) -> Vec<Event> {
+        let mut reports = Vec::new();
+        let misses_to_end = self.misses_to_end;
+        self.seen.retain(|name, misses| {
+            if now.contains(name) {
+                *misses = 0;
+                return true;
+            }
+            *misses += 1;
+            *misses < misses_to_end
+        });
+        for name in now {
+            if !self.seen.contains_key(name) {
+                self.seen.insert(name.clone(), 0);
+                reports.push(Event::Unrecognized { name: name.clone() });
+            }
+        }
+        reports
     }
 }
 
@@ -621,5 +714,81 @@ mod tests {
         let line = ended("chrome", "browser").to_json();
         assert_eq!(line["event"], "call_ended");
         assert_eq!(line["bundle_id"], "chrome");
+        let line = Event::Unrecognized {
+            name: "skype".into(),
+        }
+        .to_json();
+        assert_eq!(line["event"], "unrecognized_app");
+        assert_eq!(line["bundle_id"], "skype");
+    }
+
+    #[test]
+    fn unrecognized_recording_binaries_are_the_running_inputs_outside_the_table() {
+        // #257: detection already observes which binaries record; the ones no table entry
+        // matches are the drift signal. The helper's own recorders are excluded, so a
+        // capture running beside the detector is not reported.
+        let dump = r#"[
+          {"id": 80, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+            "props": {"media.class": "Stream/Input/Audio", "object.serial": 130,
+                      "application.process.binary": "skype"}}},
+          {"id": 81, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+            "props": {"media.class": "Stream/Input/Audio", "object.serial": 131,
+                      "application.process.binary": "chrome"}}},
+          {"id": 82, "type": "PipeWire:Interface:Node", "info": {"state": "idle",
+            "props": {"media.class": "Stream/Input/Audio", "object.serial": 132,
+                      "application.process.binary": "skype"}}},
+          {"id": 83, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+            "props": {"media.class": "Stream/Input/Audio", "object.serial": 133,
+                      "application.process.binary": "pw-record"}}},
+          {"id": 84, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+            "props": {"media.class": "Stream/Input/Audio", "object.serial": 134,
+                      "application.process.binary": "parec"}}},
+          {"id": 85, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+            "props": {"media.class": "Stream/Input/Audio", "object.serial": 135,
+                      "application.process.binary": "some-helper",
+                      "application.name": "Quorum Companion"}}},
+          {"id": 86, "type": "PipeWire:Interface:Node", "info": {"state": "running",
+            "props": {"media.class": "Stream/Output/Audio", "object.serial": 136,
+                      "application.process.binary": "skype"}}}
+        ]"#;
+        let expected = BTreeSet::from(["skype".to_string()]);
+        assert_eq!(unrecognized_inputs(dump), expected);
+        assert!(unrecognized_inputs("").is_empty());
+        assert!(unrecognized_inputs("not json").is_empty());
+    }
+
+    #[test]
+    fn unrecognized_binaries_are_reported_once_per_episode() {
+        let mut u = Unrecognized::new(2);
+        let skype = BTreeSet::from(["skype".to_string()]);
+        let none = BTreeSet::new();
+        assert_eq!(
+            u.step(&skype),
+            vec![Event::Unrecognized {
+                name: "skype".into()
+            }]
+        );
+        // Still recording: no re-report.
+        assert!(u.step(&skype).is_empty());
+        // One poll without the microphone (a mute) is not a new episode.
+        assert!(u.step(&none).is_empty());
+        assert!(u.step(&skype).is_empty());
+        // Two polls without it end the episode, so the next use reports again.
+        assert!(u.step(&none).is_empty());
+        assert!(u.step(&none).is_empty());
+        assert_eq!(
+            u.step(&skype),
+            vec![Event::Unrecognized {
+                name: "skype".into()
+            }]
+        );
+        // A second unrecognized binary alongside is its own report.
+        let both = BTreeSet::from(["skype".to_string(), "discord".to_string()]);
+        assert_eq!(
+            u.step(&both),
+            vec![Event::Unrecognized {
+                name: "discord".into()
+            }]
+        );
     }
 }

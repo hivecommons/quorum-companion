@@ -5,9 +5,11 @@
 //! appended here as one JSON object per line, so it can be read after the window has closed or the
 //! app has restarted. So is each absent hive capability the companion can detect
 //! (Kind::Capability, #168): those degrade silently in the window by design, so this log is
-//! their only trace. The file is a ring: once it grows past `MAX_BYTES` it is compacted to
-//! the newest `KEEP_LINES` lines, so it never grows without bound. It is local only; nothing
-//! is sent off the computer.
+//! their only trace. So is each use of the microphone by a process that matches no supported
+//! meeting app (Kind::Unrecognized, #257): the local, no-telemetry signal that a vendor
+//! renamed a binary or bundle id and the companion went blind on that app. The file is a
+//! ring: once it grows past `MAX_BYTES` it is compacted to the newest `KEEP_LINES` lines, so
+//! it never grows without bound. It is local only; nothing is sent off the computer.
 //!
 //! Privacy (CONTRIBUTING.md, consent): a record must never hold meeting ids, participant names,
 //! transcript or reply text, audio, URLs or tokens. Callers pass bounded fields only, hive status
@@ -71,6 +73,11 @@ pub enum Kind {
     /// either side and nothing the window needs to say, but the trace that tells "too old" from
     /// "turned off over there" (#168). Recorded once per session and feature.
     Capability,
+    /// A process used the microphone without matching any supported meeting app (#257): not a
+    /// fault in the companion and nothing the window needs to say, but the project's only
+    /// signal that a vendor renamed a binary or bundle id and a capture table entry went
+    /// stale. Recorded once per episode of microphone use.
+    Unrecognized,
 }
 
 impl Kind {
@@ -84,6 +91,7 @@ impl Kind {
             Kind::Speech => "speech",
             Kind::Internal => "internal",
             Kind::Capability => "capability",
+            Kind::Unrecognized => "unrecognized",
         }
     }
 }
@@ -322,6 +330,32 @@ mod tests {
         assert_eq!(
             back[0].error,
             "the hive predates the turn signal; it is not sent again this meeting"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unrecognized_line_round_trips_with_its_kind() {
+        // Support greps the log for the kind (#257), so the wire format is part of the
+        // contract: one line, kind "unrecognized", component "detect", naming the app.
+        let dir = temp("unrecognized");
+        let _ = fs::remove_dir_all(&dir);
+        let note = Record::new(
+            Component::Detect,
+            Kind::Unrecognized,
+            "app detection",
+            "an app used the microphone but matched no supported meeting app: us.zoom.newxos",
+            "0.3.0",
+        );
+        record(&dir, &note).unwrap();
+        let back = recent(&dir, 10);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].kind, "unrecognized");
+        assert_eq!(back[0].component, "detect");
+        assert_eq!(back[0].operation, "app detection");
+        assert_eq!(
+            back[0].error,
+            "an app used the microphone but matched no supported meeting app: us.zoom.newxos"
         );
         let _ = fs::remove_dir_all(&dir);
     }

@@ -4,7 +4,12 @@
 //! never talks to the network; it only reads audio on this computer and writes to stdout.
 //!
 //!   quorum-capture detect          JSON lines on stdout when a meeting app starts or stops using
-//!                                  the microphone (its PipeWire recording stream is running).
+//!                                  the microphone (its PipeWire recording stream is running). A
+//!                                  microphone-using process that matches no table entry is
+//!                                  reported once per use as {"event": "unrecognized_app",
+//!                                  "bundle_id": ...} (#257): the app records it as one line in
+//!                                  the local diagnostics log, the project's only signal that a
+//!                                  vendor renamed a binary.
 //!   quorum-capture list            One JSON array of the meeting apps that are running.
 //!   quorum-capture capture <app>   Captures that app's output stream node (PipeWire per-node
 //!                                  capture with `pw-record`, falling back to the PulseAudio

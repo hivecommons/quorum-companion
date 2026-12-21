@@ -4,7 +4,7 @@
 //! argument of `capture`) is the meeting app's executable name in lower case, e.g. `zoom.exe`.
 //! This module is plain logic over a process snapshot so it is tested on every platform.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// A meeting app: its executable, the name hive records, and the name the window shows.
 #[derive(Debug, PartialEq, Eq)]
@@ -104,6 +104,28 @@ pub fn running_apps(procs: &[Process]) -> Vec<&'static MeetingApp> {
         .collect()
 }
 
+/// The executables of microphone-using processes that match no table entry, lower case and
+/// deduplicated (#257): what `detect` reports as unrecognized microphone use, so a vendor's
+/// executable rename surfaces in the local diagnostics log instead of making the companion
+/// silently blind on that app. `own` is the helper's own executable name: its capture mode
+/// uses the microphone, so it must not be reported.
+pub fn unrecognized_exes(session_pids: &[u32], procs: &[Process], own: &str) -> Vec<String> {
+    let mut out = BTreeSet::new();
+    for pid in session_pids {
+        let Some(process) = procs.iter().find(|p| p.pid == *pid) else {
+            continue;
+        };
+        if !own.is_empty() && process.exe.eq_ignore_ascii_case(own) {
+            continue;
+        }
+        if meeting_app_of(process.pid, procs).is_some() {
+            continue;
+        }
+        out.insert(process.exe.to_lowercase());
+    }
+    out.into_iter().collect()
+}
+
 /// Whether `pid` is `root` or one of its descendants.
 pub fn in_tree(root: u32, pid: u32, procs: &[Process]) -> bool {
     let index = by_pid(procs);
@@ -199,6 +221,46 @@ impl Detector {
             self.active.entry(exe).or_insert((app, 0));
         }
         events
+    }
+}
+
+/// Reports microphone-using executables that match no table entry (#257): one report per
+/// executable per episode of microphone use, with the same two-poll grace as call detection,
+/// so a short mute does not re-report.
+pub struct Unrecognized {
+    misses_to_end: u32,
+    /// Executable name to polls missed so far.
+    seen: BTreeMap<String, u32>,
+}
+
+impl Unrecognized {
+    pub fn new(misses_to_end: u32) -> Unrecognized {
+        Unrecognized {
+            misses_to_end: misses_to_end.max(1),
+            seen: BTreeMap::new(),
+        }
+    }
+
+    /// The executables to report this poll: each one in `now` that was not reported yet (an
+    /// executable stays reported until `misses_to_end` polls in a row without it).
+    pub fn step(&mut self, now: &[String]) -> Vec<String> {
+        let mut reports = Vec::new();
+        let misses_to_end = self.misses_to_end;
+        self.seen.retain(|name, misses| {
+            if now.iter().any(|n| n == name) {
+                *misses = 0;
+                return true;
+            }
+            *misses += 1;
+            *misses < misses_to_end
+        });
+        for name in now {
+            if !self.seen.contains_key(name) {
+                self.seen.insert(name.clone(), 0);
+                reports.push(name.clone());
+            }
+        }
+        reports
     }
 }
 
@@ -337,5 +399,46 @@ mod tests {
             }]
         );
         assert!(d.poll(&none).is_empty());
+    }
+
+    #[test]
+    fn unrecognized_microphone_users_are_named_without_the_helper_itself() {
+        let procs = snapshot();
+        // 302 is a Teams WebView2 child (recognized through its parent), 401 is zoom.exe, and
+        // 600 is notepad.exe: only the app outside the table is named.
+        assert_eq!(
+            unrecognized_exes(&[302, 401, 600], &procs, "quorum-capture.exe"),
+            vec!["notepad.exe"]
+        );
+        // The helper's own capture process uses the microphone while a capture runs beside
+        // the detector; it is never reported, whatever case its name arrives in.
+        let mut all = snapshot();
+        all.push(p(700, 100, "Quorum-Capture.exe"));
+        assert!(unrecognized_exes(&[700], &all, "quorum-capture.exe").is_empty());
+        assert_eq!(
+            unrecognized_exes(&[600, 700], &all, "quorum-capture.exe"),
+            vec!["notepad.exe"]
+        );
+        // A pid that left the snapshot is not named.
+        assert!(unrecognized_exes(&[9999], &all, "quorum-capture.exe").is_empty());
+    }
+
+    #[test]
+    fn unrecognized_apps_are_reported_once_per_episode() {
+        let mut u = Unrecognized::new(2);
+        let skype = vec!["skype.exe".to_string()];
+        assert_eq!(u.step(&skype), vec!["skype.exe".to_string()]);
+        // Still using the microphone: no re-report.
+        assert!(u.step(&skype).is_empty());
+        // One poll without the microphone (a mute) is not a new episode.
+        assert!(u.step(&Vec::new()).is_empty());
+        assert!(u.step(&skype).is_empty());
+        // Two polls without it end the episode, so the next use reports again.
+        assert!(u.step(&Vec::new()).is_empty());
+        assert!(u.step(&Vec::new()).is_empty());
+        assert_eq!(u.step(&skype), vec!["skype.exe".to_string()]);
+        // A second unrecognized app alongside is its own report.
+        let both = vec!["skype.exe".to_string(), "discord.exe".to_string()];
+        assert_eq!(u.step(&both), vec!["discord.exe".to_string()]);
     }
 }

@@ -4,7 +4,12 @@
 //! never talks to the network; it only reads audio on this computer and writes to stdout.
 //!
 //!   quorum-capture detect          JSON lines on stdout when a meeting app starts or stops using
-//!                                  the microphone (WASAPI audio session enumeration).
+//!                                  the microphone (WASAPI audio session enumeration). A
+//!                                  microphone-using process that matches no table entry is
+//!                                  reported once per use as {"event": "unrecognized_app",
+//!                                  "bundle_id": ...} (#257): the app records it as one line in
+//!                                  the local diagnostics log, the project's only signal that a
+//!                                  vendor renamed an executable.
 //!   quorum-capture list            One JSON array of the meeting apps that are running.
 //!   quorum-capture outputs         One JSON array of active render endpoints.
 //!   quorum-capture play <id>       Plays a 24 kHz mono s16le WAV from stdin on that endpoint.

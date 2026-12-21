@@ -87,11 +87,13 @@ poll_pactl() {
 poll_pactl set-default-sink ci_sink
 poll_pactl set-default-source ci_mic.monitor # silent "microphone": nothing plays into ci_mic
 
-# Tone players: copies of pacat under meeting app names (pacat's mode is set with flags).
+# Tone players: copies of pacat under meeting app names (pacat's mode is set with flags). The
+# discord copy is a recorder no table entry matches, for detect's unrecognized-app report.
 mkdir "$work/bin"
 pacat_bin="$(readlink -f "$(command -v pacat)")"
 cp "$pacat_bin" "$work/bin/zoom"
 cp "$pacat_bin" "$work/bin/slack"
+cp "$pacat_bin" "$work/bin/discord"
 python3 - "$work" <<'PY'
 import math, struct, sys
 work = sys.argv[1]
@@ -124,7 +126,8 @@ echo "::group::capture zoom with pw-record removed (parec fallback)"
 py capture "$helper" zoom 440 1000 --no-pw-record
 echo "::endgroup::"
 echo "::group::detect"
-# The recorder is the zoom copy of pacat again, in record mode.
-QC_RECORDER="$work/bin/zoom" py detect "$helper"
+# The recorder is the zoom copy of pacat again, in record mode; the unrecognized one is a copy
+# named after no table entry, for the #257 drift signal.
+QC_RECORDER="$work/bin/zoom" QC_UNRECOGNIZED="$work/bin/discord" py detect "$helper"
 echo "::endgroup::"
 echo "linux capture smoke test passed"

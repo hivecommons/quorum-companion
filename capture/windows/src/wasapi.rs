@@ -45,7 +45,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
 
-use crate::apps::{self, Detector, Process};
+use crate::apps::{self, Detector, Process, Unrecognized};
 use crate::log;
 use crate::pcm::{self, Format, Resampler, SampleKind, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE};
 use crate::playback;
@@ -159,17 +159,35 @@ fn active_session_pid(sessions: &IAudioSessionEnumerator, index: i32) -> Option<
     }
 }
 
+/// The helper's own executable name, for [`apps::unrecognized_exes`] to exclude: its capture
+/// mode uses the microphone, so without this every capture would be reported as unrecognized
+/// microphone use (#257).
+fn own_exe() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default()
+}
+
 pub fn run_detect() -> ! {
     com_init();
     let mut detector = Detector::new(MISSES_TO_END);
+    let mut unrecognized = Unrecognized::new(MISSES_TO_END);
     loop {
-        let now = apps::apps_in_call(&microphone_pids(), &processes());
+        let pids = microphone_pids();
+        let procs = processes();
+        let now = apps::apps_in_call(&pids, &procs);
         for event in detector.poll(&now) {
             let (kind, exe, app) = match event {
                 apps::CallEvent::Started { exe, app } => ("call_started", exe, app),
                 apps::CallEvent::Ended { exe, app } => ("call_ended", exe, app),
             };
             emit_json(&json!({"event": kind, "bundle_id": exe, "app": app}));
+        }
+        // #257: a microphone-using process outside the table is reported once per episode of
+        // use, for the app to record as one diagnostics line.
+        for name in unrecognized.step(&apps::unrecognized_exes(&pids, &procs, &own_exe())) {
+            emit_json(&json!({"event": "unrecognized_app", "bundle_id": name}));
         }
         thread::sleep(POLL);
     }

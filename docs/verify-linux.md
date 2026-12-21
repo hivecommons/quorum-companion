@@ -31,6 +31,7 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 5. Helper log: find the helper's log (run the app from a terminal, or check the app's log output) and note which backend it used: `pw-record` (per-node) or `parec` (pipewire-pulse sink-input fallback). Expect `parec` on 0.3.48 and `pw-record` on 1.0+, but record what you actually see. Capture must work on both.
 6. Betty's consent notice and replies appear in the companion window and in the hive meeting panel.
 7. Stop, then a second capture ended with "betty leave" in the call: both end capture and the indicator clears.
+8. Unrecognized app: with the app still running, let any app outside the supported list use the microphone briefly (GNOME Sound Recorder, or `rec -n` from sox, for example; note which app). It is never offered as a call, and the diagnostics log (section G) gains one `unrecognized` line naming the binary — the only signal by which a supported app's renamed binary would surface, there being no telemetry ([#257](https://github.com/hivecommons/quorum-companion/issues/257)).
 
 ## D. Listening chime and speech filter (in one of the calls above, on each machine)
 
@@ -75,7 +76,7 @@ After the run (Stop pressed, call left), copy the newest lines of your diagnosti
 tail -n 50 ~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log
 ```
 
-The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault. On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
+The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault, and neither is an `unrecognized` line (section C8's check; it names an app that used the microphone without matching the supported list). On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
 
 ## Results template (paste into a platform verification issue)
 
@@ -88,6 +89,7 @@ pipewire --version / wireplumber --version:
 Token in keyring, survives reboot: pass/fail   (provider: )
 App 1 (name): prompt names right app pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | backend in helper log: pw-record / parec | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 App 2 (name): (same fields)
+Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Echo suppression (laptop speakers): other participant once, not twice pass/fail/n.a. | own speech over echo kept pass/fail/n.a.

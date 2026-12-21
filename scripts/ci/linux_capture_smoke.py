@@ -6,7 +6,8 @@ Subcommands (helper = path to quorum-capture):
   list HELPER                   `list` shows both players, neither in a call
   capture HELPER APP PRESENT ABSENT [--no-pw-record]
                                 capture APP; PRESENT Hz must be in the call channel, ABSENT Hz not
-  detect HELPER                 `detect` reports call_started then call_ended for a recorder
+  detect HELPER                 `detect` reports call_started then call_ended for a recorder, and
+                                one unrecognized_app event for a recorder outside the table
 """
 import json
 import os
@@ -194,14 +195,19 @@ def read_json_line(proc, deadline):
 
 def cmd_detect(helper):
     rec = os.environ["QC_RECORDER"]  # a copy of parec named zoom, started here
+    stray = os.environ["QC_UNRECOGNIZED"]  # a copy of parec named after no table entry
     proc = subprocess.Popen(
         [helper, "detect"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
+    record_cmd = [
+        "--record", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
+        "--device=ci_mic.monitor",
+    ]
     recorder = subprocess.Popen(
-        [rec, "--record", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
-         "--device=ci_mic.monitor"],
+        [rec, *record_cmd],
         stdout=subprocess.DEVNULL,
     )
+    stray_name = os.path.basename(stray)
     try:
         started = read_json_line(proc, time.time() + 30)
         if started != {"event": "call_started", "bundle_id": "zoom", "app": "zoom"}:
@@ -217,6 +223,19 @@ def cmd_detect(helper):
         if ended != {"event": "call_ended", "bundle_id": "zoom", "app": "zoom"}:
             fail(f"unexpected second event {ended}")
         note(f"detect: {ended}")
+        # A recorder outside the meeting-app table is not a call: it is reported once, as an
+        # unrecognized microphone user (#257), and never as call_started.
+        unrecognized = subprocess.Popen(
+            [stray, *record_cmd],
+            stdout=subprocess.DEVNULL,
+        )
+        try:
+            reported = read_json_line(proc, time.time() + 30)
+            if reported != {"event": "unrecognized_app", "bundle_id": stray_name}:
+                fail(f"unexpected event for the unrecognized recorder {stray_name}: {reported}")
+            note(f"detect: {reported}")
+        finally:
+            unrecognized.kill()
     finally:
         recorder.kill()
         proc.stdin.close()

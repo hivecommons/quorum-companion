@@ -4,7 +4,12 @@
 // network; it only reads audio on this Mac and writes to stdout.
 //
 //   quorum-capture detect          JSON lines on stdout when a meeting app starts or stops using
-//                                  the microphone (Core Audio process objects, macOS 14.2+).
+//                                  the microphone (Core Audio process objects, macOS 14.2+). A
+//                                  process using the microphone that matches no table entry is
+//                                  reported once per use as {"event": "unrecognized_app",
+//                                  "bundle_id": ...} (#257): the app records it as one line in
+//                                  the local diagnostics log, the project's only signal that a
+//                                  vendor renamed a bundle id.
 //   quorum-capture list            One JSON array of the meeting apps that are running.
 //   quorum-capture capture <bundle-id>
 //                                  Captures that app's audio (ScreenCaptureKit, no virtual driver)
@@ -125,13 +130,32 @@ func appsInCall() -> [String: String] {
     return out
 }
 
+/// Bundle ids of processes using the microphone that match no table entry (#257): what detect
+/// reports as unrecognized microphone use, so a vendor's bundle-id rename surfaces in the local
+/// diagnostics log instead of making the companion silently blind on that app. The helper's own
+/// process is excluded (its capture mode uses the microphone), and a process without a bundle id
+/// cannot be named, so it is not reported.
+func unrecognizedInputApps() -> Set<String> {
+    let own = Bundle.main.bundleIdentifier
+    var out = Set<String>()
+    for process in processObjects() where isRunningInput(process) {
+        guard let bundle = bundleID(of: process), !bundle.isEmpty, bundle != own else { continue }
+        if appBundle(for: bundle) == nil {
+            out.insert(bundle)
+        }
+    }
+    return out
+}
+
 /// Polls every two seconds; a call ends after two polls without microphone use, so a short
-/// mute or device switch does not end it.
+/// mute or device switch does not end it. Each unrecognized microphone user is reported once
+/// per episode of use, with the same two polls of grace before a re-report.
 func runDetect() -> Never {
     exitWhenStdinCloses()
     let pollSeconds: UInt32 = 2
     let missesToEnd = 2
     var active: [String: (app: String, misses: Int)] = [:]
+    var unrecognized: [String: Int] = [:]
     while true {
         let now = appsInCall()
         for (bundle, app) in now where active[bundle] == nil {
@@ -151,6 +175,22 @@ func runDetect() -> Never {
         for (bundle, app) in now where active[bundle] == nil {
             active[bundle] = (app, 0)
         }
+        let stray = unrecognizedInputApps()
+        for bundle in stray where unrecognized[bundle] == nil {
+            emitJSON(["event": "unrecognized_app", "bundle_id": bundle])
+        }
+        var keptUnrecognized: [String: Int] = [:]
+        for (bundle, misses) in unrecognized {
+            if stray.contains(bundle) {
+                keptUnrecognized[bundle] = 0
+            } else if misses + 1 < missesToEnd {
+                keptUnrecognized[bundle] = misses + 1
+            }
+        }
+        for bundle in stray where keptUnrecognized[bundle] == nil {
+            keptUnrecognized[bundle] = 0
+        }
+        unrecognized = keptUnrecognized
         sleep(pollSeconds)
     }
 }

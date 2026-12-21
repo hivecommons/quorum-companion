@@ -28,6 +28,7 @@ This is the exact human procedure. Do every step; record each result in the temp
 6. Betty's consent notice and replies appear in the companion window and in the hive meeting panel. Ask Betty a question and confirm the reply shows in both.
 7. Stop: press Stop, confirm the indicator goes away and no more audio reaches the hive. Start again, then say "betty leave" in the call: capture ends the same way.
 8. Leave the call: the prompt does not reappear.
+9. Unrecognized app: with the app still running, let any app outside the supported list use the microphone briefly (a short Voice Memos recording, for example; note which app). It is never offered as a call, and the diagnostics log (section H) gains one `unrecognized` line naming it — the only signal by which a supported app's renamed bundle id would surface, there being no telemetry ([#257](https://github.com/hivecommons/quorum-companion/issues/257)).
 
 ## C. Browser Google Meet (Safari, Chrome, Edge or Arc; at least one)
 
@@ -108,7 +109,7 @@ After the run (Stop pressed, call left), copy the newest lines of your diagnosti
 tail -n 50 "$HOME/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log"
 ```
 
-The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault. On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
+The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault, and neither is an `unrecognized` line (section B9's check; it names an app that used the microphone without matching the supported list). On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
 
 ## Results template (paste into a platform verification issue)
 
@@ -122,6 +123,7 @@ Token in keychain (dev.hivecommons.quorum-companion), survives restart: pass/fai
 App 1 (name): prompt names right app pass/fail | permissions asked (Microphone, Screen & System Audio) pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 App 2 (name): (same fields)
 Browser Meet (which browser): (same fields) | other-tab audio: (what happened)
+Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Echo suppression (laptop speakers): other participant once, not twice pass/fail/n.a. | own speech over echo kept pass/fail/n.a.
