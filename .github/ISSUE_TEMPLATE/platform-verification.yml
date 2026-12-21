@@ -44,5 +44,11 @@ body:
     id: results
     attributes:
       label: Results template
-      description: For a verification result, paste the filled-in template from the end of the verify doc, including the chime, speech filter and Betty's voice rows. Otherwise leave this empty or describe your use.
+      description: For a verification result, paste the filled-in template from the end of the verify doc, including the chime, speech filter, Betty's voice and diagnostics rows. Otherwise leave this empty or describe your use.
+      render: text
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (newest lines)
+      description: For a verification result, after Stop paste the newest lines of your diagnostics.log (the paths are in the README's "Diagnostics" section; the verify doc's last step shows the command). The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it is safe. A fault-free run leaves it empty — say "empty" rather than leaving this blank. Never paste a companion token.
       render: text

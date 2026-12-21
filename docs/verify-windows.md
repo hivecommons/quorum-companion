@@ -63,6 +63,16 @@ This exercises the `outputs` and `play` modes of `quorum-capture.exe` (WASAPI sh
 - If capture fails, note the exact on-screen error and whether `quorum-capture.exe` is running in Task Manager.
 - Windows 10 below 2004 must show a clear unsupported message instead of a silent failure (optional check on an old build).
 
+## G. Diagnostics
+
+After the run (Stop pressed, call left), copy the newest lines of your diagnostics log into the report's Diagnostics row, so a fault that already left the window still reaches the report as the log's own line instead of a note from memory (PowerShell):
+
+```
+Get-Content "$env:APPDATA\dev.hivecommons.quorum-companion\diagnostics.log" -Tail 50
+```
+
+The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. A fault-free run leaves it empty (a `capability` line is not a fault); record "empty" rather than leaving the row out.
+
 ## Results template (paste into a platform verification issue)
 
 ```
@@ -79,6 +89,7 @@ Meet in Edge: (same fields, msedge.exe)
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Betty's voice (app: , VB-CABLE version: ): CABLE Input listed pass/fail | own voice heard through CABLE Output (Listen) pass/fail | no device disables tick pass/fail | unticked answers in window only pass/fail | disclosure then reply heard by other participant pass/fail | not on own speakers pass/fail | "(spoken)" in window pass/fail | no duplicate chat line, no speech diagnostic pass/fail | Stop mid-reply falls back to text pass/fail
+Diagnostics (newest lines; the log holds no tokens or URLs by design): (paste; "empty" if no faults)
 Notes / errors:
 Verdict: verified on a real call / not verified
 ```

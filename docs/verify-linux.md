@@ -57,6 +57,16 @@ This exercises the helper's `outputs` and `play` modes (`pw-play` into one sink,
 
 "Verified" covers the steps above with the default settings. It does not cover the off-by-default toggles: "Detect a finished turn early (smart-turn)", "Transcribe on this computer and send text, not audio", and barge-in (`QUORUM_BARGE_IN`, tracked on [#154](https://github.com/hivecommons/quorum-companion/issues/154)), nor a "Speech detection sensitivity" other than the default 0.5. A report that also tries them is welcome under Notes: [Trying the off-by-default toggles](verify-toggles.md) gives the steps for each, what success and failure look like, and any hive settings they need (barge-in needs none).
 
+## F. Diagnostics
+
+After the run (Stop pressed, call left), copy the newest lines of your diagnostics log into the report's Diagnostics row, so a fault that already left the window still reaches the report as the log's own line instead of a note from memory:
+
+```
+tail -n 50 ~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log
+```
+
+The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. A fault-free run leaves it empty (a `capability` line is not a fault); record "empty" rather than leaving the row out.
+
 ## Results template (paste into a platform verification issue)
 
 ```
@@ -72,6 +82,7 @@ Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participan
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Betty's voice (app: ): Betty sink listed pass/fail | own voice heard through Monitor of Betty (loopback) pass/fail | no device disables tick pass/fail | unticked answers in window only pass/fail | disclosure then reply heard by other participant pass/fail | not on own speakers pass/fail | "(spoken)" in window pass/fail | no duplicate chat line, no speech diagnostic pass/fail | player in helper log: pw-play / paplay | Stop mid-reply falls back to text pass/fail | sink removed falls back to text pass/fail
 Second machine (other PipeWire generation): (same block)
+Diagnostics (newest lines; the log holds no tokens or URLs by design): (paste; "empty" if no faults)
 Notes / errors:
 Verdict: verified on a real call / not verified
 ```
