@@ -13,6 +13,7 @@ Recommendation and comparison: [hivecommons/hive#18596](https://github.com/hivec
 
 ```
 capture/macos/main.swift     quorum-capture helper (Swift): detect | list | capture <bundle-id> | outputs | play <device-uid>
+capture/macos/core.swift     its platform-independent logic (Foundation only): meeting-app table, command line, frame header, two-poll grace, WAV parser; tests in capture/macos/tests
 capture/windows/             quorum-capture.exe helper (Rust, WASAPI): detect | list | capture <exe> | outputs | play <id>
 capture/linux/               quorum-capture helper (Rust, PipeWire command line tools): detect | list | capture <app> | outputs | play <device>
 capture/common/              quorum-capture-common: resampler, PCM conversion, framing and stdio plumbing shared by the two Rust helpers and the host's frame reader (`src-tauri`)
@@ -46,6 +47,14 @@ One codebase (Tauri) with per-OS capture helpers that speak the same stdout prot
 ### Frame protocol (helper stdout)
 
 `[1 byte channel: 0 = call, 1 = mic][4 bytes little-endian length][16 kHz mono s16le PCM]`. Logs go to stderr. The helper exits when its stdin closes, so it never outlives the app.
+
+### Automated coverage of the macOS helper (decision)
+
+Decided on [#274](https://github.com/hivecommons/quorum-companion/issues/274), its option A: the v1 platform's helper gets what a hosted macOS runner can check, as the Windows smoke test's degraded mode does, instead of no automated coverage of `detect` and `capture` at all.
+
+- **Pure logic**: what does not need Core Audio, ScreenCaptureKit or AVFoundation lives in `capture/macos/core.swift` (Foundation only) — the meeting-app table and its prefix match, the command line, the frame header, call detection's two-poll grace (`CallTracker`, including the once-per-episode `unrecognized_app` report), the voice-processing flag, the virtual-device name hint and the `play` WAV parser. `main.swift` keeps the system calls. `scripts/test-macos-core.sh` builds `core.swift` with `capture/macos/tests/main.swift` (no XCTest, so the Command Line Tools suffice; it also builds with a Swift toolchain on Linux) and the macOS CI job runs it on every pull request — the role `capture/common` plays for the Rust helpers.
+- **Smoke test**: `scripts/ci/macos_capture_smoke.py` runs the helper inside the bundle CI just built: usage errors exit 64, `list` prints well-formed JSON, `detect` polls and writes only well-formed event lines and exits 0 when its stdin closes, and `capture` of an app that is not running exits 2 with a reason and a clean frame stream.
+- **The limit**: no audio flows through the helper in CI. ScreenCaptureKit needs the Screen & System Audio Recording grant and the microphone the Microphone grant, which a hosted runner cannot give, and there is no meeting app on it. A real `detect` → `capture` run with audio is covered only by [Verify on macOS](verify-macos.md). A self-hosted macOS runner with pre-granted permissions (option C) is the follow-up if this proves too thin.
 
 ### Speech filter
 
@@ -148,7 +157,7 @@ On macOS, `quorum-capture detect` polls Core Audio's process list every 2 s and 
 
 #### Supported-app list decision
 
-Which apps count as meeting apps is decided per platform by a fixed table in each capture helper (`meetingApps` in `capture/macos/main.swift`, `MEETING_APPS` in `capture/windows/src/apps.rs` and `capture/linux/src/apps.rs`), and that table is the supported-app list: an app outside it is never detected and never offered in **Ask now**, so a call in it cannot be captured at all. The decision is recorded on [#214](https://github.com/hivecommons/quorum-companion/issues/214) (its option A): the README documents the three lists, and the way an app gets supported is a request through the platform-verification form — the same demand-gated rule as platform support (see "Real-usage signal (dogfood loop)") — with an addition landing as one more line in the platform's table. The README's table is checked against the three capture tables by `scripts/ci/docs_claims.test.js`, so an entry and its documentation change in the same PR. Not taken: a user-extensible list (option B; configuration surface and misdetection risk before anyone has asked) and offering every app that starts using the microphone (option C; it would change what the consent prompt offers, naming arbitrary apps, with no evidence it is wanted).
+Which apps count as meeting apps is decided per platform by a fixed table in each capture helper (`meetingApps` in `capture/macos/core.swift`, `MEETING_APPS` in `capture/windows/src/apps.rs` and `capture/linux/src/apps.rs`), and that table is the supported-app list: an app outside it is never detected and never offered in **Ask now**, so a call in it cannot be captured at all. The decision is recorded on [#214](https://github.com/hivecommons/quorum-companion/issues/214) (its option A): the README documents the three lists, and the way an app gets supported is a request through the platform-verification form — the same demand-gated rule as platform support (see "Real-usage signal (dogfood loop)") — with an addition landing as one more line in the platform's table. The README's table is checked against the three capture tables by `scripts/ci/docs_claims.test.js`, so an entry and its documentation change in the same PR. Not taken: a user-extensible list (option B; configuration surface and misdetection risk before anyone has asked) and offering every app that starts using the microphone (option C; it would change what the consent prompt offers, naming arbitrary apps, with no evidence it is wanted).
 
 #### Table-drift decision
 

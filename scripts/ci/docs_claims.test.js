@@ -239,12 +239,12 @@ test("README's Supported meeting apps table names exactly the apps each capture 
     "com.apple.Safari": "Safari",
     "com.apple.WebKit": "Safari",
   };
-  const swiftTable = read("capture/macos/main.swift").split("let meetingApps")[1].split("\n]")[0];
+  const swiftTable = read("capture/macos/core.swift").split("let meetingApps")[1].split("\n]")[0];
   const macosNames = new Set();
   for (const [, bundle] of swiftTable.matchAll(/\("[^"]*", "([^"]*)", "[^"]*"\)/g)) {
     assert.ok(
       MACOS_BUNDLES[bundle] !== undefined,
-      `capture/macos/main.swift's meetingApps table names bundle "${bundle}", which this test ` +
+      `capture/macos/core.swift's meetingApps table names bundle "${bundle}", which this test ` +
         "cannot map to a product name — add it to MACOS_BUNDLES here and to the README's macOS " +
         "row in the same PR"
     );

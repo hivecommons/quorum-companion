@@ -29,39 +29,16 @@
 // With QUORUM_VOICE_PROCESSING set (1, true, yes or on), capture also enables AVAudioEngine voice
 // processing on the microphone input — the #201 experiment alongside the companion's own duplicate
 // suppression. Off unless set; a refusal to enable it is logged and capture continues unchanged.
+//
+// The platform-independent logic (the meeting-app table, the command line, the frame header, the
+// two-poll grace, the WAV parser) lives in core.swift, which is compiled with this file and has
+// its own tests (capture/macos/tests, run by scripts/test-macos-core.sh).
 
 import AudioToolbox
 import AVFoundation
 import CoreAudio
 import Foundation
 import ScreenCaptureKit
-
-// MARK: - Meeting apps
-
-/// Meeting apps the companion offers to listen to: a process bundle id prefix (helper processes
-/// such as "com.google.Chrome.helper" match their app), the app bundle id to capture, and the
-/// name hive records. Order matters: the first matching prefix wins.
-let meetingApps: [(prefix: String, bundle: String, app: String)] = [
-    ("us.zoom.", "us.zoom.xos", "zoom"),
-    ("com.microsoft.teams2", "com.microsoft.teams2", "teams"),
-    ("com.microsoft.teams", "com.microsoft.teams", "teams"),
-    ("com.tinyspeck.slackmacgap", "com.tinyspeck.slackmacgap", "slack"),
-    ("Cisco-Systems.Spark", "Cisco-Systems.Spark", "webex"),
-    ("com.cisco.webexmeetingsapp", "com.cisco.webexmeetingsapp", "webex"),
-    ("com.google.Chrome", "com.google.Chrome", "browser"),
-    ("com.microsoft.edgemac", "com.microsoft.edgemac", "browser"),
-    ("company.thebrowser.Browser", "company.thebrowser.Browser", "browser"),
-    ("com.apple.Safari", "com.apple.Safari", "browser"),
-    ("com.apple.WebKit", "com.apple.Safari", "browser"),
-]
-
-/// The app to capture for a process bundle id, or nil when it is not a meeting app.
-func appBundle(for bundle: String) -> (bundle: String, app: String)? {
-    for entry in meetingApps where bundle.hasPrefix(entry.prefix) {
-        return (entry.bundle, entry.app)
-    }
-    return nil
-}
 
 func log(_ message: String) {
     FileHandle.standardError.write(Data(("quorum-capture: " + message + "\n").utf8))
@@ -147,50 +124,17 @@ func unrecognizedInputApps() -> Set<String> {
     return out
 }
 
-/// Polls every two seconds; a call ends after two polls without microphone use, so a short
-/// mute or device switch does not end it. Each unrecognized microphone user is reported once
-/// per episode of use, with the same two polls of grace before a re-report.
+/// Polls every two seconds; CallTracker (core.swift) decides what each poll reports: a call ends
+/// after two polls without microphone use, and each unrecognized microphone user is reported once
+/// per episode of use.
 func runDetect() -> Never {
     exitWhenStdinCloses()
     let pollSeconds: UInt32 = 2
-    let missesToEnd = 2
-    var active: [String: (app: String, misses: Int)] = [:]
-    var unrecognized: [String: Int] = [:]
+    var tracker = CallTracker()
     while true {
-        let now = appsInCall()
-        for (bundle, app) in now where active[bundle] == nil {
-            emitJSON(["event": "call_started", "bundle_id": bundle, "app": app])
+        for event in tracker.poll(inCall: appsInCall(), stray: unrecognizedInputApps()) {
+            emitJSON(event.json)
         }
-        for (bundle, state) in active {
-            if now[bundle] != nil {
-                active[bundle] = (state.app, 0)
-            } else if state.misses + 1 >= missesToEnd {
-                active[bundle] = nil
-                emitJSON(["event": "call_ended", "bundle_id": bundle, "app": state.app])
-                continue
-            } else {
-                active[bundle] = (state.app, state.misses + 1)
-            }
-        }
-        for (bundle, app) in now where active[bundle] == nil {
-            active[bundle] = (app, 0)
-        }
-        let stray = unrecognizedInputApps()
-        for bundle in stray where unrecognized[bundle] == nil {
-            emitJSON(["event": "unrecognized_app", "bundle_id": bundle])
-        }
-        var keptUnrecognized: [String: Int] = [:]
-        for (bundle, misses) in unrecognized {
-            if stray.contains(bundle) {
-                keptUnrecognized[bundle] = 0
-            } else if misses + 1 < missesToEnd {
-                keptUnrecognized[bundle] = misses + 1
-            }
-        }
-        for bundle in stray where keptUnrecognized[bundle] == nil {
-            keptUnrecognized[bundle] = 0
-        }
-        unrecognized = keptUnrecognized
         sleep(pollSeconds)
     }
 }
@@ -213,14 +157,9 @@ func runList() -> Never {
 
 // MARK: - Capture
 
-let channelCall: UInt8 = 0
-let channelMic: UInt8 = 1
-
 func writeFrame(channel: UInt8, _ pcm: Data) {
     guard !pcm.isEmpty else { return }
-    var header = Data([channel])
-    var length = UInt32(pcm.count).littleEndian
-    header.append(Data(bytes: &length, count: MemoryLayout<UInt32>.size))
+    let header = frameHeader(channel: channel, length: pcm.count)
     outputQueue.sync {
         FileHandle.standardOutput.write(header)
         FileHandle.standardOutput.write(pcm)
@@ -239,8 +178,7 @@ final class Resampler {
             source = input.format
         }
         guard let converter, input.frameLength > 0 else { return nil }
-        let ratio = target.sampleRate / input.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(input.frameLength) * ratio) + 64
+        let capacity = AVAudioFrameCount(resampledCapacity(frames: input.frameLength, inputRate: input.format.sampleRate, outputRate: target.sampleRate))
         guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
         var fed = false
         var error: NSError?
@@ -292,11 +230,7 @@ var callStream: SCStream?
 /// Whether `QUORUM_VOICE_PROCESSING` asks for the macOS voice-processing experiment (#201): set to
 /// 1, true, yes or on, read the way the app reads `QUORUM_BARGE_IN`. Anything else is off.
 func voiceProcessingWanted() -> Bool {
-    guard let value = ProcessInfo.processInfo.environment["QUORUM_VOICE_PROCESSING"]?
-        .trimmingCharacters(in: .whitespaces).lowercased() else {
-        return false
-    }
-    return ["1", "true", "yes", "on"].contains(value)
+    flagIsOn(ProcessInfo.processInfo.environment["QUORUM_VOICE_PROCESSING"])
 }
 
 func startMicrophone() {
@@ -381,10 +315,6 @@ func emitJSONToStderr(_ object: [String: Any]) {
 
 // MARK: - Output devices and playback
 
-/// Name fragments of virtual audio devices people install to route audio into a meeting app.
-/// Only a hint to sort and label the picker: the person may pick any device.
-let virtualDeviceHints = ["blackhole", "loopback", "soundflower", "vb-cable", "vb-audio", "cable input", "virtual"]
-
 func allAudioDevices() -> [AudioDeviceID] {
     var address = propertyAddress(kAudioHardwarePropertyDevices)
     var size: UInt32 = 0
@@ -418,8 +348,7 @@ func isVirtualDevice(_ device: AudioDeviceID, name: String) -> Bool {
     if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr, transport == kAudioDeviceTransportTypeVirtual {
         return true
     }
-    let lower = name.lowercased()
-    return virtualDeviceHints.contains { lower.contains($0) }
+    return nameLooksVirtual(name)
 }
 
 /// Output devices with a UID, in Core Audio's order.
@@ -440,63 +369,6 @@ func runOutputs() -> Never {
         FileHandle.standardOutput.write(Data("\n".utf8))
     }
     exit(0)
-}
-
-/// The only WAV format play accepts: what Quorum sends in speech.audio.
-let playSampleRate: UInt32 = 24000
-
-struct WAVError: Error {
-    let reason: String
-}
-
-/// Parses a RIFF/WAVE file holding PCM, 16-bit, mono, 24 kHz and returns its samples.
-/// A data chunk whose size is unset (0 or 0xFFFFFFFF) or runs past the end (a streamed WAV) is
-/// read to the end of the input.
-/// The reference rule is `parse_play_wav` in capture/common (src/lib.rs), shared by the Linux and
-/// Windows helpers; keep this function in step with it.
-func parseWAV(_ data: Data) throws -> [Int16] {
-    let bytes = [UInt8](data)
-    func u16(_ at: Int) -> UInt16 { UInt16(bytes[at]) | UInt16(bytes[at + 1]) << 8 }
-    func u32(_ at: Int) -> UInt32 { UInt32(u16(at)) | UInt32(u16(at + 2)) << 16 }
-    func tag(_ at: Int) -> String { String(decoding: bytes[at..<at + 4], as: UTF8.self) }
-    guard bytes.count >= 12, tag(0) == "RIFF", tag(8) == "WAVE" else {
-        throw WAVError(reason: "not a RIFF/WAVE file")
-    }
-    var offset = 12
-    var sawFormat = false
-    while offset + 8 <= bytes.count {
-        let id = tag(offset)
-        let size = Int(u32(offset + 4))
-        let body = offset + 8
-        if id == "fmt " {
-            guard size >= 16, body + 16 <= bytes.count else { throw WAVError(reason: "truncated fmt chunk") }
-            let format = u16(body)
-            let channels = u16(body + 2)
-            let rate = u32(body + 4)
-            let bits = u16(body + 14)
-            guard format == 1 else { throw WAVError(reason: "WAV is not PCM (format \(format))") }
-            guard channels == 1 else { throw WAVError(reason: "WAV has \(channels) channels, need mono") }
-            guard rate == playSampleRate else { throw WAVError(reason: "WAV is \(rate) Hz, need \(playSampleRate) Hz") }
-            guard bits == 16 else { throw WAVError(reason: "WAV is \(bits)-bit, need 16-bit") }
-            sawFormat = true
-        } else if id == "data" {
-            guard sawFormat else { throw WAVError(reason: "WAV data chunk before fmt chunk") }
-            // Streamed WAVs may leave the size unset (0 or 0xFFFFFFFF): read to the end of the
-            // input, as capture/common parse_play_wav does.
-            let sizeUnset = size == 0 || size == 0xFFFF_FFFF
-            let end = sizeUnset ? bytes.count : min(body + size, bytes.count)
-            let count = (end - body) / 2
-            guard count > 0 else { throw WAVError(reason: "WAV has no samples") }
-            var samples = [Int16](repeating: 0, count: count)
-            for i in 0..<count {
-                samples[i] = Int16(bitPattern: u16(body + 2 * i))
-            }
-            return samples
-        }
-        // Chunks are padded to an even size.
-        offset = body + size + (size & 1)
-    }
-    throw WAVError(reason: sawFormat ? "WAV has no data chunk" : "WAV has no fmt chunk")
 }
 
 let playEngine = AVAudioEngine()
@@ -579,19 +451,18 @@ func runPlay(uid: String) -> Never {
 
 // MARK: - Main
 
-let args = CommandLine.arguments
-switch args.count > 1 ? args[1] : "" {
-case "detect":
+switch parseCommand(CommandLine.arguments) {
+case .detect:
     runDetect()
-case "list":
+case .list:
     runList()
-case "capture" where args.count > 2:
-    runCapture(bundle: args[2])
-case "outputs":
+case .capture(let bundle):
+    runCapture(bundle: bundle)
+case .outputs:
     runOutputs()
-case "play" where args.count > 2:
-    runPlay(uid: args[2])
-default:
-    log("usage: quorum-capture detect | list | capture <bundle-id> | outputs | play <device-uid>")
+case .play(let uid):
+    runPlay(uid: uid)
+case nil:
+    log(usage)
     exit(64)
 }

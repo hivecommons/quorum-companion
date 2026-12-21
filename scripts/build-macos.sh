@@ -16,7 +16,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 mkdir -p src-tauri/binaries
 swiftc -O -swift-version 5 -target "$SWIFT_TARGET" \
-  capture/macos/main.swift -o "src-tauri/binaries/quorum-capture-$TARGET"
+  capture/macos/main.swift capture/macos/core.swift -o "src-tauri/binaries/quorum-capture-$TARGET"
 scripts/fetch-smart-turn.sh "$TARGET"
 npx tauri icon app-icon.png --output src-tauri/icons
 npx tauri build --target "$TARGET" --bundles app,dmg

@@ -29,6 +29,8 @@ jobs:
           rustup default stable
           rustup target add aarch64-apple-darwin
       - run: npm ci
+      - name: macOS capture helper logic tests (capture/macos/core.swift, platform-independent parts)
+        run: scripts/test-macos-core.sh
       - name: Capture helper, icons and app bundle (ad-hoc signed)
         run: scripts/build-macos.sh
       - name: Rust format, lint and tests
@@ -56,6 +58,14 @@ jobs:
           rc=0
           "$app/Contents/MacOS/quorum-capture" play no-such-device < /dev/null || rc=$?
           test "$rc" -eq 2
+      - name: Capture smoke test (no privacy grants on a hosted runner - the log says what ran)
+        run: |
+          # usage errors, list, detect's poll loop and exit on stdin close, and capture of an app
+          # that is not running (exit 2, a clean frame stream). No audio flows: ScreenCaptureKit
+          # and the microphone need grants a runner cannot give, so the real capture path stays
+          # with docs/verify-macos.md.
+          app="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Quorum Companion.app"
+          python3 scripts/ci/macos_capture_smoke.py "$app/Contents/MacOS/quorum-capture"
       - name: Smart-turn self-test from the .app (bundled ONNX Runtime, one inference)
         run: |
           app="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Quorum Companion.app"
