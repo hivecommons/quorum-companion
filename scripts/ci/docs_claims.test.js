@@ -102,6 +102,50 @@ test("NOTICE's Parakeet model entry names the SHA-256 validation engine.rs perfo
   );
 });
 
+test("NOTICE's smart-turn entry may not call the module dormant while the app calls it", () => {
+  // NOTICE's smart-turn intro said "dormant: nothing in the capture path calls it yet" from the
+  // PR that shipped the ONNX Runtime and model (#91), but #92 — in the same Unreleased batch —
+  // wired them up: the capture session loads the model (src-tauri/src/session.rs) and turn.rs
+  // scores each pause behind the off-by-default `smart_turn` Settings toggle, so with the toggle
+  // on the model runs in-process during calls. NOTICE is the provenance document a downstream
+  // packager or security reviewer reads to judge what the app runs; "dormant" told them the
+  // bundled library and model never execute (#223). While any src-tauri/src file other than
+  // smart_turn.rs itself and main.rs (which only declares the module and the
+  // --smart-turn-selftest flag, neither the capture path) references the module, the intro may
+  // not claim it is dormant and must name the Settings toggle that governs it.
+  const intro = read("NOTICE").split("Smart-turn (")[1];
+  assert.ok(intro !== undefined, 'NOTICE has no "Smart-turn (" intro');
+  const introParagraph = intro.split("\n\n")[0];
+  const rustFiles = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.name.endsWith(".rs")) rustFiles.push(rel);
+    }
+  };
+  walk("src-tauri/src");
+  const callers = rustFiles.filter(
+    (rel) =>
+      !rel.endsWith("src-tauri/src/smart_turn.rs") &&
+      !rel.endsWith("src-tauri/src/main.rs") &&
+      /smart_turn|SmartTurn/.test(read(rel))
+  );
+  if (callers.length === 0) return; // nothing calls the module; NOTICE may call it dormant
+  assert.ok(
+    !/\bdormant\b/.test(introParagraph),
+    `NOTICE's smart-turn entry calls the module dormant, but ${callers.join(", ")} reference it — ` +
+      "change NOTICE's smart-turn intro in the same PR as the code that calls the module"
+  );
+  assert.match(
+    introParagraph,
+    /Settings\s+toggle/,
+    "NOTICE's smart-turn entry does not name the Settings toggle that governs the model, but " +
+      `${callers.join(", ")} call it — change NOTICE's smart-turn intro in the same PR as the ` +
+      "code that calls the module"
+  );
+});
+
 test("release.yml's macos job builds the dry-run artifact verify-macos.md and the README point at", () => {
   // docs/verify-macos.md's Setup sends a verifier of unreleased features to "the
   // `release-macos` artifact of a dry-run of the release workflow", and the README's
