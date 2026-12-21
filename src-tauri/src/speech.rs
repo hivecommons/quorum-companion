@@ -65,7 +65,8 @@ pub fn parse_barge_in(value: Option<&str>) -> bool {
 /// — and so the companion's own barge-in trigger (barge.rs) can stop the one that is playing. A
 /// clip is known from the moment it is queued until it finishes; an id that is not known (it
 /// already finished, or never arrived) is ignored. Off unless `QUORUM_BARGE_IN` is set on the
-/// companion as well as on quorum, so enabling it on one side alone changes nothing.
+/// companion: the companion's own trigger runs on that flag alone, and quorum's flag only gates
+/// whether quorum sends `cancel_speech`, which the trigger neither needs nor reads.
 #[derive(Default)]
 pub struct Barge {
     enabled: bool,
@@ -170,7 +171,9 @@ impl Barge {
     }
 
     /// Takes the mark [`interrupt`] left on clip `id`: true when this companion stopped the clip
-    /// and the speaker owes the hive a failed report for it.
+    /// and the speaker owes the hive a failed report for it. The speaker itself reads the mark
+    /// through [`Barge::settle`]; this stays for the tests.
+    #[cfg(test)]
     pub fn take_interrupted(&self, id: u64) -> bool {
         let Ok(mut s) = self.state.lock() else {
             return false;
@@ -178,17 +181,64 @@ impl Barge {
         s.interrupted.remove(&id)
     }
 
-    /// The speaker is done with `id`; true when it was cancelled meanwhile.
+    /// The speaker is done with `id`; true when it was cancelled meanwhile. The speaker itself
+    /// uses [`Barge::settle`]; this stays for the tests.
+    #[cfg(test)]
     pub fn finish(&self, id: u64) -> bool {
+        self.settle(id).cancelled
+    }
+
+    /// The speaker is done with `id`: clears it and returns, in one step under the lock, whether
+    /// it was cancelled meanwhile and whether this companion's own trigger left a mark on it.
+    /// Reading both together means an interrupt landing just before the clip is settled cannot
+    /// be lost between two calls.
+    pub fn settle(&self, id: u64) -> Settled {
         let Ok(mut s) = self.state.lock() else {
-            return false;
+            return Settled::default();
         };
         s.known.remove(&id);
-        s.interrupted.remove(&id);
+        let interrupted = s.interrupted.remove(&id);
         if s.playing == Some(id) {
             s.playing = None;
         }
-        s.abort.load(Ordering::SeqCst)
+        Settled {
+            cancelled: s.abort.load(Ordering::SeqCst),
+            interrupted,
+        }
+    }
+}
+
+/// How a clip ended, as [`Barge::settle`] saw it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Settled {
+    /// The abort flag was set, by the hive's cancel or by this companion's trigger.
+    pub cancelled: bool,
+    /// This companion's own trigger set it (the hive did not settle the clip).
+    pub interrupted: bool,
+}
+
+/// What the speaker owes the hive for a clip that ended with `outcome`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClipReport {
+    /// Nothing: the hive cancelled the clip itself and quorum settled it already.
+    None,
+    /// This companion's trigger cut the clip off: report it failed with [`BARGED_IN`].
+    BargedIn,
+    /// Report the outcome as it is (played, stopped, or failed).
+    Outcome,
+}
+
+/// Decides the report for a clip. A trigger mark only means "barged in" when the clip was in
+/// fact cut off; a clip that finished (or failed, or was stopped) in the same instant as the
+/// interrupt is reported as what happened to it, so the hive never waits on a missing report.
+pub fn clip_report(outcome: &Result<(), String>, settled: Settled) -> ClipReport {
+    let cut_off = outcome.as_ref().err().map(String::as_str) == Some(CANCELLED);
+    if cut_off && settled.interrupted {
+        ClipReport::BargedIn
+    } else if cut_off || (settled.cancelled && !settled.interrupted) {
+        ClipReport::None
+    } else {
+        ClipReport::Outcome
     }
 }
 
@@ -703,6 +753,46 @@ mod tests {
         assert!(barge.interrupt());
         assert!(barge.finish(1), "aborted while playing");
         assert!(!barge.take_interrupted(1));
+    }
+
+    #[test]
+    fn clip_report_covers_the_trigger_and_hive_cancel_races() {
+        let cut = Err(CANCELLED.to_string());
+        let trig = Settled {
+            cancelled: true,
+            interrupted: true,
+        };
+        let hive = Settled {
+            cancelled: true,
+            interrupted: false,
+        };
+        let none = Settled::default();
+        // Cut off by the trigger: reported barged in.
+        assert_eq!(clip_report(&cut, trig), ClipReport::BargedIn);
+        // Cut off by the hive: quorum settled it.
+        assert_eq!(clip_report(&cut, hive), ClipReport::None);
+        // The trigger fired but the clip finished, was stopped or failed anyway: reported as is.
+        assert_eq!(clip_report(&Ok(()), trig), ClipReport::Outcome);
+        assert_eq!(clip_report(&Err(STOPPED.into()), trig), ClipReport::Outcome);
+        assert_eq!(clip_report(&Err("boom".into()), trig), ClipReport::Outcome);
+        // The hive cancelled after the clip finished: nothing owed.
+        assert_eq!(clip_report(&Ok(()), hive), ClipReport::None);
+        // A plain clip is reported.
+        assert_eq!(clip_report(&Ok(()), none), ClipReport::Outcome);
+    }
+
+    #[test]
+    fn settle_reports_cancel_and_mark_together() {
+        let barge = Barge::new(true);
+        barge.queued(1);
+        barge.begin(1).unwrap();
+        assert!(barge.interrupt());
+        let both = Settled {
+            cancelled: true,
+            interrupted: true,
+        };
+        assert_eq!(barge.settle(1), both);
+        assert_eq!(barge.settle(1), Settled::default());
     }
 
     #[cfg(unix)]

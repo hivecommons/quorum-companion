@@ -768,28 +768,29 @@ fn spawn_speaker(
             // settle it, so it is reported failed with BARGED_IN — the same shape as the person
             // pressing Stop — and the hive falls back to chat for the line. That is the report
             // route every clip already uses, so no contract changes.
-            let barged_in =
-                outcome == Err(speech::CANCELLED.to_string()) && barge.take_interrupted(clip.id);
-            let cancelled = barge.finish(clip.id);
-            if barged_in {
-                let reason = speech::clip_reason(speech::BARGED_IN);
-                if let Err(e) = api.speech(&meeting_id, clip.id, false, Some(reason.as_str())) {
-                    let (kind, status, error) = hive_fault(&e);
-                    let _ = app.emit("capture-warning", e.to_string());
-                    record_fault(
-                        &app,
-                        Component::Send,
-                        kind,
-                        "report speech",
-                        &error,
-                        0,
-                        status,
-                    );
+            let settled = barge.settle(clip.id);
+            match speech::clip_report(&outcome, settled) {
+                speech::ClipReport::None => continue,
+                speech::ClipReport::BargedIn => {
+                    let reason = speech::clip_reason(speech::BARGED_IN);
+                    if let Err(e) =
+                        api.speech(&meeting_id, clip.id, false, Some(reason.as_str()))
+                    {
+                        let (kind, status, error) = hive_fault(&e);
+                        let _ = app.emit("capture-warning", e.to_string());
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            kind,
+                            "report speech",
+                            &error,
+                            0,
+                            status,
+                        );
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if cancelled || outcome == Err(speech::CANCELLED.to_string()) {
-                continue;
+                speech::ClipReport::Outcome => {}
             }
             let reason = match &outcome {
                 Ok(()) => None,

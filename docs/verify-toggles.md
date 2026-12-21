@@ -55,5 +55,5 @@ Opt-in toggles (docs/verify-toggles.md)
 Build: (main dry-run artifact, run id | other)
 Smart-turn: hive serves turn route yes/no | earlier Betty answer pass/fail/n.a. | false early ends: (count, what they looked like)
 Local transcription: QUORUM_COMPANION_TEXT_SEGMENTS on yes/no | model download pass/fail/n.a. (first use, minutes) | transcript from text segments pass/fail | segments refused with warning yes/no
-Barge-in: companion started with flag yes/no | cancel on talking over pass/fail/n.a. | false cancels: (count) | overrides: (BARGE_IN_MS / BARGE_IN_THRESHOLD, or default) | quorum flag on yes/no
+Barge-in: companion started with flag yes/no | cancel on talking over pass/fail/n.a. | false cancels: (count) | overrides: (QUORUM_COMPANION_BARGE_IN_MS / QUORUM_COMPANION_BARGE_IN_THRESHOLD, or default) | quorum flag on yes/no
 ```

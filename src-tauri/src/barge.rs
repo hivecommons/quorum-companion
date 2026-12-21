@@ -59,7 +59,7 @@ const BYTES_PER_SAMPLE: usize = 2;
 const I16_MAX: f32 = i16::MAX as f32;
 
 /// The trigger for one capture session: one Silero instance watching the `call` channel while
-/// the speaker plays a clip ([`Barge::speaking`]), built on the reader thread. The session
+/// the speaker plays a clip ([`Barge::playing`]), built on the reader thread. The session
 /// builds it only with `QUORUM_BARGE_IN` set on the companion, so the off state (the default)
 /// runs nothing at all in the capture path.
 pub struct Gate {
@@ -112,12 +112,6 @@ impl Gate {
         if channel != Channel::Call {
             return;
         }
-        let playing = self.barge.playing();
-        if playing != self.clip {
-            self.clip = playing;
-            self.run = 0;
-            self.hangover = 0;
-        }
         self.pending.extend_from_slice(pcm);
         let whole = self.pending.len() - self.pending.len() % BYTES_PER_SAMPLE;
         for at in (0..whole).step_by(BYTES_PER_SAMPLE) {
@@ -127,6 +121,14 @@ impl Gate {
                 let rest = self.window.split_off(VAD_WINDOW);
                 let block = std::mem::replace(&mut self.window, rest);
                 let speech = self.is_speech(&block);
+                // Sampled per window, so a clip swap mid-frame restarts the confirmation
+                // before the new clip's first window is scored.
+                let playing = self.barge.playing();
+                if playing != self.clip {
+                    self.clip = playing;
+                    self.run = 0;
+                    self.hangover = 0;
+                }
                 if self.clip.is_some() {
                     self.count(speech);
                 }
