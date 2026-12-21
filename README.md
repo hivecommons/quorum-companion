@@ -41,7 +41,12 @@ there as its option A): every speaker on the recording consents to its use as
 a kept, rerun test fixture before or at the call, and the fixture is stored in
 the hive's private object store unless every speaker also consents to public
 release (see [Real-usage signal (dogfood
-loop)](docs/design.md#real-usage-signal-dogfood-loop) in the design doc).
+loop)](docs/design.md#real-usage-signal-dogfood-loop) in the design doc). How
+that call's audio becomes the fixture file is procedure too
+([#228](https://github.com/hivecommons/quorum-companion/issues/228), decided
+there as its option A): the companion itself keeps no copy, so a second
+recorder runs alongside the capture — see section G of
+[Verify on macOS](docs/verify-macos.md).
 
 Unreleased features: the current release is v0.2.0, and the speech filter and
 its settings, smart-turn, local transcription, Betty's voice, the diagnostics
