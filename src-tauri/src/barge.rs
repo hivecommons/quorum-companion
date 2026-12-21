@@ -124,7 +124,8 @@ impl Gate {
             if self.window.len() >= VAD_WINDOW {
                 let rest = self.window.split_off(VAD_WINDOW);
                 let block = std::mem::replace(&mut self.window, rest);
-                self.count(self.is_speech(&block));
+                let speech = self.is_speech(&block);
+                self.count(speech);
             }
         }
         self.pending.drain(..whole);
