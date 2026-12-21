@@ -151,17 +151,27 @@ mod tests {
         );
         let seen = server.join().unwrap();
         assert!(seen.starts_with("get / "), "{}", seen);
-        assert!(seen.contains("user-agent: quorum-companion/0.2.0"), "{}", seen);
+        assert!(
+            seen.contains("user-agent: quorum-companion/0.2.0"),
+            "{}",
+            seen
+        );
         // No companion token and no hive URL: the request carries only what GitHub needs.
         assert!(!seen.contains("x-hive-companion-token"), "{}", seen);
     }
 
     #[test]
     fn the_same_or_an_older_release_is_no_update() {
-        let (base, server) = serve(200, r#"{"tag_name":"v0.2.0","html_url":"https://x.example"}"#);
+        let (base, server) = serve(
+            200,
+            r#"{"tag_name":"v0.2.0","html_url":"https://x.example"}"#,
+        );
         assert_eq!(check(&base, "0.2.0"), None);
         server.join().unwrap();
-        let (base, server) = serve(200, r#"{"tag_name":"v0.1.9","html_url":"https://x.example"}"#);
+        let (base, server) = serve(
+            200,
+            r#"{"tag_name":"v0.1.9","html_url":"https://x.example"}"#,
+        );
         assert_eq!(check(&base, "0.2.0"), None);
         server.join().unwrap();
     }
