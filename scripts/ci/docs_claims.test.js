@@ -215,3 +215,31 @@ test("README's Supported meeting apps table names exactly the apps each capture 
     );
   }
 });
+
+test("CONTRIBUTING's toolchain line names the rust-version every Cargo.toml requires", () => {
+  // "Building locally" pins Node's version exactly but once said only "a stable Rust toolchain":
+  // the app crate has required 1.92 since #131 (the Rust `ort` needs) and the capture helpers
+  // 1.80, so a contributor on older Rust cleared every install step the doc lists and failed
+  // only at the build (#218). Cargo checks the fields itself; this ties the doc to them so the
+  // line cannot drift the way it did again after the raise.
+  const required = new Map();
+  for (const crate of ["src-tauri", "capture/common", "capture/linux", "capture/windows"]) {
+    const field = read(`${crate}/Cargo.toml`).match(/^rust-version = "(\d+\.\d+)"$/m);
+    assert.ok(field !== null, `${crate}/Cargo.toml declares no rust-version`);
+    required.set(crate, field[1]);
+  }
+  const building = read("CONTRIBUTING.md").split("## Building locally\n")[1];
+  assert.ok(building !== undefined, 'CONTRIBUTING.md has no "Building locally" section');
+  const toolchain = building.split("\n## ")[0].match(/^.*stable Rust toolchain.*$/m);
+  assert.ok(
+    toolchain !== null,
+    'CONTRIBUTING.md "Building locally" no longer names the Rust toolchain prerequisite'
+  );
+  for (const [crate, version] of required) {
+    assert.ok(
+      toolchain[0].includes(`Rust ${version}`),
+      `CONTRIBUTING.md's toolchain line does not name Rust ${version}, but ${crate}/Cargo.toml ` +
+        "requires it — change the docs in the same PR as the Cargo.toml"
+    );
+  }
+});
