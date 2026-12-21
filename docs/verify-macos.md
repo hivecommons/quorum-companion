@@ -42,7 +42,8 @@ Both are on by default; leave Settings as installed for the first pass.
 1. Chime: say "Betty" and ask a question. Just before she answers you hear her short two-note chime on your speakers or headset (the default output). Ask the other participant: they must NOT hear it in the call. Then turn off "Play Betty's listening chime" in Settings, save, ask again: no chime. Turn it back on. If you never hear it, note your hive's version: a hive that does not send the chime plays nothing (record n/a, not fail).
 2. Speech filter, quiet speech: with "Clean up audio on this computer before sending it" on, speak a sentence quietly, about an arm's length from the microphone. It still appears in the hive transcript.
 3. Speech filter, non-speech: say nothing for about 20 seconds while making steady non-speech noise near the microphone (typing, a fan, tapping the desk), then have the other participant do the same. No transcript line appears for that stretch.
-4. Optional comparison: turn the filter off, save, start a new capture and repeat 2 and 3. Note any difference (for example noise transcribed as words). Turn it back on.
+4. Duplicate suppression, laptop speakers: still with the filter on, take your headphones off and play the call on the computer's speakers. Have the other participant speak a sentence: their line appears once, under Call — not twice, once under Call and once under your name, which is what the microphone heard. Speak a sentence yourself at the same time: your line still appears (speaking over someone must not remove your words). Put your headphones back on.
+5. Optional comparison: turn the filter off, save, start a new capture and repeat 2 to 4. Note any difference (for example noise transcribed as words, or the other participant's speech appearing under your name too). Turn it back on.
 
 ## E. Betty's voice (spoken replies)
 
@@ -58,7 +59,7 @@ This exercises the `outputs` and `play` modes of `quorum-capture` (Core Audio pl
 
 ## Not covered
 
-"Verified" covers the steps above with the default settings. It does not cover the off-by-default toggles: "Detect a finished turn early (smart-turn)", "Transcribe on this computer and send text, not audio", and barge-in (`QUORUM_BARGE_IN`, tracked on [#154](https://github.com/hivecommons/quorum-companion/issues/154)), nor a "Speech detection sensitivity" other than the default 0.5. A report that also tries them is welcome under Notes: [Trying the off-by-default toggles](verify-toggles.md) gives the steps for each, what success and failure look like, and any hive settings they need (barge-in needs none).
+"Verified" covers the steps above with the default settings. It does not cover the off-by-default toggles: "Detect a finished turn early (smart-turn)", "Transcribe on this computer and send text, not audio", and barge-in (`QUORUM_BARGE_IN`, tracked on [#154](https://github.com/hivecommons/quorum-companion/issues/154)), nor the macOS voice-processing experiment (`QUORUM_VOICE_PROCESSING`, tracked on [#201](https://github.com/hivecommons/quorum-companion/issues/201)), nor a "Speech detection sensitivity" other than the default 0.5. A report that also tries them is welcome under Notes: [Trying the off-by-default toggles](verify-toggles.md) gives the steps for each, what success and failure look like, and any hive settings they need (barge-in needs none).
 
 ## F. Failure notes
 

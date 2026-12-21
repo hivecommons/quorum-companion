@@ -347,7 +347,7 @@ fn spawn_reader(
         });
         // Cross-channel duplicate suppression (echo.rs, #201) runs on the raw frames, before the
         // speech filter, and is switched with it: with the filter off every byte passes through.
-        let mut echo = echo::EchoSuppressor::new(filter.enabled);
+        let mut suppressor = echo::EchoSuppressor::new(filter.enabled);
         loop {
             let (frames, ended) = match audio::read_frame(&mut reader) {
                 Ok(Some((channel, pcm))) => {
@@ -357,9 +357,9 @@ fn spawn_reader(
                     if let Some(gate) = barge_gate.as_mut() {
                         gate.push(channel, &pcm);
                     }
-                    (echo.push(channel, &pcm), false)
+                    (suppressor.push(channel, &pcm), false)
                 }
-                Ok(None) => (echo.flush(), true),
+                Ok(None) => (suppressor.flush(), true),
                 Err(e) => {
                     let message = format!("capture helper: {e}");
                     let _ = app.emit("capture-error", &message);
@@ -370,7 +370,7 @@ fn spawn_reader(
                         "read frame",
                         &message,
                     );
-                    (echo.flush(), true)
+                    (suppressor.flush(), true)
                 }
             };
             for (channel, pcm) in frames {

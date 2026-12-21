@@ -21,6 +21,9 @@
 //                                  unreadable and 3 on a playback error, with one line on stderr.
 //
 // detect and capture exit when their stdin closes, so they never outlive the app. Logs go to stderr.
+// With QUORUM_VOICE_PROCESSING set (1, true, yes or on), capture also enables AVAudioEngine voice
+// processing on the microphone input — the #201 experiment alongside the companion's own duplicate
+// suppression. Off unless set; a refusal to enable it is logged and capture continues unchanged.
 
 import AudioToolbox
 import AVFoundation
@@ -246,8 +249,31 @@ let micEngine = AVAudioEngine()
 let micResampler = Resampler()
 var callStream: SCStream?
 
+/// Whether `QUORUM_VOICE_PROCESSING` asks for the macOS voice-processing experiment (#201): set to
+/// 1, true, yes or on, read the way the app reads `QUORUM_BARGE_IN`. Anything else is off.
+func voiceProcessingWanted() -> Bool {
+    guard let value = ProcessInfo.processInfo.environment["QUORUM_VOICE_PROCESSING"]?
+        .trimmingCharacters(in: .whitespaces).lowercased() else {
+        return false
+    }
+    return ["1", "true", "yes", "on"].contains(value)
+}
+
 func startMicrophone() {
     let input = micEngine.inputNode
+    // The macOS voice-processing experiment (#201, decided on #159): with QUORUM_VOICE_PROCESSING
+    // set, echo cancellation runs on the microphone input before the speech filter sees it, to be
+    // compared with the companion's own cross-channel duplicate suppression on the consented
+    // fixture. It reshapes the person's own microphone audio, so it is opt-in; a refusal only logs
+    // and capture continues without it. The format is read after enabling it, because voice
+    // processing changes the input node's format.
+    if voiceProcessingWanted() {
+        do {
+            try input.setVoiceProcessingEnabled(true)
+        } catch {
+            log("voice processing unavailable: \(error.localizedDescription)")
+        }
+    }
     let format = input.outputFormat(forBus: 0)
     let tapFrames: AVAudioFrameCount = 4096
     input.installTap(onBus: 0, bufferSize: tapFrames, format: format) { buffer, _ in

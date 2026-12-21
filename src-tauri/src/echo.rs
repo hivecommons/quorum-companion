@@ -205,7 +205,7 @@ impl EchoSuppressor {
 
 /// Normalized correlation of a mic window with a call window, by magnitude: an echo can come
 /// back with its polarity inverted by the speaker and microphone chain.
-pub fn similarity(mic: &[f32], mic_energy: f32, call: &[f32]) -> f32 {
+fn similarity(mic: &[f32], mic_energy: f32, call: &[f32]) -> f32 {
     let (mut dot, mut call_energy) = (0.0f32, 0.0f32);
     for (m, c) in mic.iter().zip(call) {
         dot += m * c;

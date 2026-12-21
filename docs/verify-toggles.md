@@ -1,12 +1,12 @@
 # Trying the off-by-default toggles (opt-in)
 
-The verification procedures ([macOS](verify-macos.md), [Windows](verify-windows.md), [Linux](verify-linux.md)) verify the default settings and end by saying that a report which also tries the off-by-default toggles is welcome under Notes. This page is the procedure for that: how to turn each toggle on, what success looks like, what a failure looks like, and what the hive must have first. None of it is required for a "verified on a real call" verdict — it is opt-in, on top of a run of the default-settings procedure — and what it produces feeds the decisions the toggles' defaults wait on: smart-turn and local transcription on [#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in on [#154](https://github.com/hivecommons/quorum-companion/issues/154), the release that ships them on [#153](https://github.com/hivecommons/quorum-companion/issues/153).
+The verification procedures ([macOS](verify-macos.md), [Windows](verify-windows.md), [Linux](verify-linux.md)) verify the default settings and end by saying that a report which also tries the off-by-default toggles is welcome under Notes. This page is the procedure for that: how to turn each toggle on, what success looks like, what a failure looks like, and what the hive must have first. None of it is required for a "verified on a real call" verdict — it is opt-in, on top of a run of the default-settings procedure — and what it produces feeds the decisions the toggles' defaults wait on: smart-turn and local transcription on [#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in on [#154](https://github.com/hivecommons/quorum-companion/issues/154), the macOS voice-processing experiment on [#201](https://github.com/hivecommons/quorum-companion/issues/201), the release that ships them on [#153](https://github.com/hivecommons/quorum-companion/issues/153).
 
-All three toggles are unreleased (v0.2.0 has none of them): use a build of current `main` — the `release-*` artifact of a dry run of the release workflow, the same one sections D and E of the verify docs ask for. On a v0.2.0 build record them as n/a.
+All of these toggles are unreleased (v0.2.0 has none of them): use a build of current `main` — the `release-*` artifact of a dry run of the release workflow, the same one sections D and E of the verify docs ask for. On a v0.2.0 build record them as n/a.
 
 ## Before you start: what the hive needs
 
-Two of the three toggles talk to routes a default hive does not serve; barge-in's companion-side trigger needs nothing from the hive. The README's "Hive compatibility" table names the minimum for each, and [runbooks/feature-missing.md](../runbooks/feature-missing.md) is the lookup when one is missing. The short version:
+Two of the three toggles talk to routes a default hive does not serve; barge-in's companion-side trigger needs nothing from the hive, and neither does the macOS voice-processing experiment (it is app and helper only, so it has no row here). The README's "Hive compatibility" table names the minimum for each, and [runbooks/feature-missing.md](../runbooks/feature-missing.md) is the lookup when one is missing. The short version:
 
 | Toggle | The hive needs | When it lacks that |
 |---|---|---|
@@ -46,6 +46,17 @@ Barge-in only does something while Betty speaks into the call, so it needs secti
 4. Quorum's own cancel path (`cancel_speech`, which needs `QUORUM_BARGE_IN` on the hive's quorum too) still works beside the companion's trigger; it is not required for step 2.
 5. Turn it off: quit the app and start it again without the variable.
 
+## macOS voice-processing experiment (`QUORUM_VOICE_PROCESSING`)
+
+macOS only, and not a companion feature so much as a measurement: the echo decision on [#159](https://github.com/hivecommons/quorum-companion/issues/159) took cross-channel duplicate suppression as the path, and kept one cheap experiment alongside it — AVAudioEngine voice processing (echo cancellation, gain and a high-pass) enabled on the microphone input in the capture helper, so the echo is removed before the speech filter sees the mic. It reshapes your own microphone audio, which is why it is off by default; the question it answers is whether removing the echo before the filter beats suppressing the duplicates after it, judged like the suppression on the laptop-speakers case of the consented fixture ([#148](https://github.com/hivecommons/quorum-companion/issues/148), [#194](https://github.com/hivecommons/quorum-companion/issues/194), tracked on [#201](https://github.com/hivecommons/quorum-companion/issues/201)).
+
+1. No hive prerequisite: this is between the app and the helper alone.
+2. Start the companion with `QUORUM_VOICE_PROCESSING=1` in its environment; the helper inherits it. Quit the app first if it is running, then start it from a terminal:
+   - macOS: `QUORUM_VOICE_PROCESSING=1 /Applications/Quorum\ Companion.app/Contents/MacOS/quorum-companion`
+3. In one of the calls from the verify procedure, play the call on the computer's speakers (no headphones) and have the other participant speak, then speak yourself — including a quiet sentence and one while the other participant is talking. What to count: their lines that also appear under your name (duplicated `call` speech left in `mic`), and your own lines that go missing (your speech wrongly removed). Run the same stretch without the variable for the comparison: with it off, the duplicate suppression of section D4 is what removes the echo; with it on, voice processing is.
+4. If enabling it failed, the diagnostics log carries one `quorum-capture: voice processing unavailable: ...` line and capture ran unchanged — that is fail-open behaviour, not a defect; record it under Notes.
+5. Turn it off: quit the app and start it again without the variable.
+
 ## Reporting
 
 Paste this block under **Notes / errors** in the platform verification issue, so reports that tried the toggles can be compared:
@@ -56,4 +67,5 @@ Build: (main dry-run artifact, run id | other)
 Smart-turn: hive serves turn route yes/no | earlier Betty answer pass/fail/n.a. | false early ends: (count, what they looked like)
 Local transcription: QUORUM_COMPANION_TEXT_SEGMENTS on yes/no | model download pass/fail/n.a. (first use, minutes) | transcript from text segments pass/fail | segments refused with warning yes/no
 Barge-in: companion started with flag yes/no | cancel on talking over pass/fail/n.a. | false cancels: (count) | overrides: (QUORUM_COMPANION_BARGE_IN_MS / QUORUM_COMPANION_BARGE_IN_THRESHOLD, or default) | quorum flag on yes/no
+macOS voice processing (macOS only): companion started with flag yes/no | other participant's lines duplicated in mic: (count) | own lines lost: (count) | same counts without the flag: (counts)
 ```
