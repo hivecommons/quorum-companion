@@ -267,6 +267,43 @@ test("README's Supported meeting apps table names exactly the apps each capture 
   }
 });
 
+test("design.md's Linux Playback bullet names the play exit codes the helper exits", () => {
+  // The play exit codes are the host↔helper contract: the app surfaces the raw status to the
+  // person and the diagnostics log ("the capture helper exited with {status}",
+  // src-tauri/src/speech.rs), so a Linux failure report carries a number these docs must decode.
+  // The macOS and Windows sections spelled their codes out, but the Linux bullet named none
+  // (#286) — the codes lived only in run_play's Rust doc comment. Each code run_play can exit,
+  // plus the usage exit in main.rs, must appear in the bullet, and the bullet may not name a
+  // code the helper never exits.
+  const runPlay = read("capture/linux/src/pipewire.rs").split("pub fn run_play")[1];
+  assert.ok(runPlay !== undefined, "capture/linux/src/pipewire.rs has no run_play");
+  const body = runPlay.split("\n}")[0];
+  const exited = new Set(
+    [...body.matchAll(/(?:fail|shutdown)\((\d+)[,)]/g)].map((m) => m[1])
+  );
+  const usage = read("capture/linux/src/main.rs").match(
+    /log\(USAGE\);\s*std::process::exit\((\d+)\)/
+  );
+  assert.ok(
+    usage !== null,
+    "capture/linux/src/main.rs no longer exits a code after logging USAGE — update this test " +
+      "and docs/design.md's Linux Playback bullet in the same PR"
+  );
+  exited.add(usage[1]);
+
+  const bullet = designSection("Linux capture module").split("- **Playback")[1];
+  assert.ok(bullet !== undefined, 'design.md "Linux capture module" has no Playback bullet');
+  const documented = new Set(
+    [...bullet.split("\n- ")[0].matchAll(/exits? (\d+)/g)].map((m) => m[1])
+  );
+  assert.deepEqual(
+    [...documented].sort(),
+    [...exited].sort(),
+    'docs/design.md "Linux capture module" Playback bullet and capture/linux/src/pipewire.rs ' +
+      "name different play exit codes — change the docs in the same PR as the helper"
+  );
+});
+
 test("CONTRIBUTING's toolchain line names the rust-version every Cargo.toml requires", () => {
   // "Building locally" pins Node's version exactly but once said only "a stable Rust toolchain":
   // the app crate has required 1.92 since #131 (the Rust `ort` needs) and the capture helpers
