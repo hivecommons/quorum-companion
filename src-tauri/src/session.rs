@@ -38,8 +38,14 @@ const CAPTURE_STOPPED: &str =
 const CAPTURE_STOPPED: &str = "the capture stopped";
 /// Chunks waiting to be sent; at one second each this is two minutes of audio per channel.
 const SEND_QUEUE: usize = 240;
-const SEND_RETRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(750);
+/// How long the sender holds the oldest unsent chunk through a network outage, retrying it every
+/// [`RETRY_DELAY`], before the outage's audio is given up (#266). The capture keeps queueing
+/// behind it meanwhile ([`SEND_QUEUE`]), and once the hive is back the backlog is sent in order,
+/// so a dropout shorter than this loses nothing.
+const OUTAGE_HOLD: Duration = Duration::from_secs(120);
+/// Shown once per network outage, when the first send cannot reach the hive (#266).
+const NETWORK_HELD: &str = "cannot reach the hive; audio is held and sent in order when it is back";
 const REPLIES_POLL: Duration = Duration::from_secs(2);
 /// The prefix the capture helpers put on their stderr log lines; other stderr lines (such as the
 /// `capturing` JSON event) are not meant for the person.
@@ -199,7 +205,7 @@ pub(crate) fn start_blocking(
         local,
         barge.enabled().then(|| barge.clone()),
     );
-    spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
+    spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx, stop.clone());
     let speaker = spawn_speaker(
         app.clone(),
         hive.clone(),
@@ -497,14 +503,25 @@ fn stopped_on_its_own(
 }
 
 /// Posts chunks and text segments in order per channel. A gap answer moves the channel to the
-/// seq the hive wants (the audio in between is lost, not resent); network errors are retried a
-/// few times. With local transcription on, the first "no such route" answer on a text segment
+/// seq the hive wants (the audio in between is lost, not resent). A network error holds the chunk
+/// and retries it, while the capture queues behind it, for up to [`OUTAGE_HOLD`] from the start
+/// of the outage (#266): the window is told once, the diagnostics log gets one `network` line, and
+/// the backlog is sent in order when the hive is back. Past the hold, or once the person stopped,
+/// a chunk that cannot reach the hive is lost as before (one window warning per outage, one log
+/// line per chunk). With local transcription on, the first "no such route" answer on a text segment
 /// also writes one capability line to the diagnostics log (#168), naming a hive that takes no
 /// text segments so support can tell it from a refused segment.
-fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receiver<Outbound>) {
+fn spawn_sender(
+    app: AppHandle,
+    hive: Arc<Hive>,
+    meeting_id: String,
+    rx: Receiver<Outbound>,
+    stop: Arc<AtomicBool>,
+) {
     thread::spawn(move || {
         let mut seqs: HashMap<Channel, u64> = HashMap::new();
         let mut segments_unsupported_noted = false;
+        let mut outage = Outage::default();
         for outbound in rx {
             let (channel, operation) = match &outbound {
                 Outbound::Audio(channel, _) => (*channel, "audio send"),
@@ -529,10 +546,12 @@ fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receive
                 };
                 match result {
                     Ok(()) => {
+                        outage.reached();
                         *seq += 1;
                         break;
                     }
                     Err(HiveError::Gap { expected }) if expected != *seq => {
+                        outage.reached();
                         record_fault(
                             &app,
                             Component::Send,
@@ -551,20 +570,31 @@ fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receive
                         );
                         *seq = expected;
                     }
-                    Err(HiveError::Network(_)) if attempt < SEND_RETRIES => {
+                    Err(HiveError::Network(_))
+                        if outage.holds(Instant::now(), stop.load(Ordering::SeqCst)) =>
+                    {
                         attempt += 1;
-                        record_fault(
-                            &app,
-                            Component::Send,
-                            Kind::Network,
-                            operation,
-                            "cannot reach the hive",
-                            attempt,
-                            None,
-                        );
+                        if outage.failed(Instant::now()) {
+                            let _ = app.emit("capture-warning", NETWORK_HELD);
+                            record_fault(
+                                &app,
+                                Component::Send,
+                                Kind::Network,
+                                operation,
+                                "cannot reach the hive",
+                                attempt,
+                                None,
+                            );
+                        }
                         thread::sleep(RETRY_DELAY);
                     }
                     Err(e) => {
+                        let lost_to_outage = matches!(e, HiveError::Network(_));
+                        if lost_to_outage {
+                            outage.failed(Instant::now());
+                        } else {
+                            outage.reached();
+                        }
                         if segments_unsupported_note(segments_unsupported_noted, &outbound, &e) {
                             segments_unsupported_noted = true;
                             let (_, status, _) = hive_fault(&e);
@@ -579,7 +609,9 @@ fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receive
                             );
                         }
                         let (kind, status, error) = hive_fault(&e);
-                        let _ = app.emit("capture-warning", e.to_string());
+                        if !lost_to_outage || outage.first_loss() {
+                            let _ = app.emit("capture-warning", e.to_string());
+                        }
                         record_fault(
                             &app,
                             Component::Send,
@@ -596,6 +628,48 @@ fn spawn_sender(app: AppHandle, hive: Arc<Hive>, meeting_id: String, rx: Receive
             }
         }
     });
+}
+
+/// A network outage as the sender sees it: from the first send that could not reach the hive to
+/// the next one the hive answered (#266).
+#[derive(Debug, Default)]
+struct Outage {
+    since: Option<Instant>,
+    loss_warned: bool,
+}
+
+impl Outage {
+    /// Notes a send that could not reach the hive at `now`; true when it starts the outage.
+    fn failed(&mut self, now: Instant) -> bool {
+        if self.since.is_some() {
+            return false;
+        }
+        self.since = Some(now);
+        true
+    }
+
+    /// Whether a send that could not reach the hive is held and retried rather than lost: while
+    /// the outage is younger than [`OUTAGE_HOLD`] and the person has not stopped (after Stop the
+    /// meeting is ended on the hive, so a held backlog has nowhere to go).
+    fn holds(&self, now: Instant, stopped: bool) -> bool {
+        if stopped {
+            return false;
+        }
+        match self.since {
+            Some(since) => now.duration_since(since) < OUTAGE_HOLD,
+            None => true,
+        }
+    }
+
+    /// True for the first chunk this outage loses, so the window is told once, not per chunk.
+    fn first_loss(&mut self) -> bool {
+        !std::mem::replace(&mut self.loss_warned, true)
+    }
+
+    /// The hive answered: the outage, if any, is over.
+    fn reached(&mut self) {
+        *self = Self::default();
+    }
 }
 
 /// Scores each pause the early-turn hook hands over (turn.rs) and reports the ones the model
@@ -940,13 +1014,14 @@ fn end_meeting(app: &AppHandle, meeting_id: &str) {
 mod tests {
     use super::{
         capture_stopped, helper_log_line, poll_applies, reserve_start, route_missing,
-        segments_unsupported_note, stopped_on_its_own, HiveError, Outbound, CAPTURE_STOPPED,
-        TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
+        segments_unsupported_note, stopped_on_its_own, HiveError, Outage, Outbound, CAPTURE_STOPPED,
+        OUTAGE_HOLD, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::Channel;
     use crate::parakeet::TextSegment;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn a_second_start_is_refused_while_one_is_in_flight() {
@@ -1081,5 +1156,43 @@ mod tests {
         assert!(TURN_SIGNAL_UNSUPPORTED.contains("turn signal"));
         assert!(TEXT_SEGMENTS_UNSUPPORTED.contains("text segments"));
         assert_ne!(TURN_SIGNAL_UNSUPPORTED, TEXT_SEGMENTS_UNSUPPORTED);
+    }
+
+    #[test]
+    fn a_network_outage_is_held_until_the_hold_runs_out() {
+        let start = Instant::now();
+        let mut outage = Outage::default();
+        assert!(outage.holds(start, false), "a first failure is held");
+        assert!(outage.failed(start), "the first failure starts the outage");
+        assert!(!outage.failed(start + Duration::from_secs(5)));
+        // Well past the old three retries (about 2 s), the chunk is still held.
+        assert!(outage.holds(start + Duration::from_secs(60), false));
+        assert!(outage.holds(start + OUTAGE_HOLD - Duration::from_millis(1), false));
+        assert!(!outage.holds(start + OUTAGE_HOLD, false));
+    }
+
+    #[test]
+    fn nothing_is_held_once_the_person_stopped() {
+        let start = Instant::now();
+        let mut outage = Outage::default();
+        assert!(!outage.holds(start, true));
+        outage.failed(start);
+        assert!(!outage.holds(start + Duration::from_secs(1), true));
+    }
+
+    #[test]
+    fn an_outage_warns_its_loss_once_and_a_reply_ends_it() {
+        let start = Instant::now();
+        let mut outage = Outage::default();
+        outage.failed(start);
+        assert!(outage.first_loss());
+        assert!(!outage.first_loss(), "one window warning per outage, not per chunk");
+        outage.reached();
+        // The next outage is held again from its own start and warns again.
+        let later = start + OUTAGE_HOLD * 2;
+        assert!(outage.holds(later, false));
+        assert!(outage.failed(later));
+        assert!(outage.holds(later + Duration::from_secs(60), false));
+        assert!(outage.first_loss());
     }
 }

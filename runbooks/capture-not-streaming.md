@@ -33,7 +33,8 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
 | `smart-turn is unavailable; turns end at the usual pause` | Only with smart-turn ticked in Settings: its model could not load. Audio streams unchanged; Betty answers after the usual pause. If it persists, reinstall the last good release. | Not a capture fault |
 | `barge-in is unavailable; a person talking over Betty does not stop her clip` | Only with `QUORUM_BARGE_IN` set: the trigger's Silero model could not load, so the trigger stays silent for the whole meeting and clips play to their end; the hive's own `cancel_speech` still applies. Playback-only: capture and sending are unaffected. The diagnostics log names the operation `load barge-in` (component `capture`, kind `internal`). | Not a capture fault |
-| `cannot reach the hive: <reason>` | A network error. Only for `audio send` or `text segment` (named in the diagnostics log) is it retried, and only after the retries run out is that chunk or segment lost; `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
+| `cannot reach the hive; audio is held and sent in order when it is back` | A network outage began while sending audio or text segments. Shown once per outage: the companion holds the audio and retries for up to two minutes from the outage's start, then sends the backlog in order, so a shorter dropout loses nothing. The diagnostics log has one `network` line (operation `audio send` or `text segment`) at the outage's start. | Hive reachability, below, if it recurs |
+| `cannot reach the hive: <reason>` | A network error. For `audio send` or `text segment` (named in the diagnostics log) it appears only once an outage has outlasted the two-minute hold (or after Stop): from then on audio that cannot reach the hive is lost, shown once per outage with one diagnostics line per lost chunk or segment. `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
 | `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting |
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Not a capture fault |
@@ -84,8 +85,11 @@ resume.
    Settings. It is kept in the system keyring.
 3. A `409` with a message such as `ended` means the meeting already ended on the
    hive; start a new one.
-4. Network errors on `audio send` and `text segment` are retried three times,
-   750 ms apart, then reported and that chunk or segment is skipped. Other
+4. Network errors on `audio send` and `text segment` hold the audio: it is
+   retried every 750 ms for up to two minutes from the outage's start (one
+   window message, one `network` line), then sent in order when the hive is
+   back. Only past that hold, or after Stop, is a chunk or segment skipped and
+   reported (one window message per outage, one log line each). Other
    operations (`poll replies`, `report speech`, `report turn`) are reported on
    the first failure, without retry. Repeated warnings point at the person's
    network or at the hive being down, not at the app.
