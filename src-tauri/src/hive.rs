@@ -406,7 +406,7 @@ mod tests {
     #[derive(Debug)]
     struct Level {
         message: String,
-        inner: Option<Level>,
+        inner: Option<Box<Level>>,
     }
 
     impl Level {
@@ -420,7 +420,7 @@ mod tests {
         fn wrapping(self, message: &str) -> Level {
             Level {
                 message: message.into(),
-                inner: Some(self),
+                inner: Some(Box::new(self)),
             }
         }
     }
@@ -434,7 +434,7 @@ mod tests {
     impl std::error::Error for Level {
         fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
             self.inner
-                .as_ref()
+                .as_deref()
                 .map(|l| l as &(dyn std::error::Error + 'static))
         }
     }
