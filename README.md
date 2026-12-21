@@ -21,8 +21,11 @@ off-by-default feature on (smart-turn
 cutting the release that ships them
 ([#153](https://github.com/hivecommons/quorum-companion/issues/153))
 ([#177](https://github.com/hivecommons/quorum-companion/issues/177), decided
-there as its option A). The first session is scheduled on its own tracked
-item, [#194](https://github.com/hivecommons/quorum-companion/issues/194),
+there as its option A). Every cycle's session is a tracked item of its own,
+opened with an owner and a target date as the cycle's first act
+([#237](https://github.com/hivecommons/quorum-companion/issues/237)). The
+first session is scheduled on its own tracked item,
+[#194](https://github.com/hivecommons/quorum-companion/issues/194),
 with an owner and a target date: one consented real call on a current-`main`
 macOS build, captured with the filter off, that is at once the first dogfood
 report, the shared fixture recording that the
