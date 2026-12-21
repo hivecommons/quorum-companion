@@ -135,8 +135,9 @@ impl Barge {
         Some(s.abort.clone())
     }
 
-    /// Whether a clip is playing right now: the companion's own barge-in trigger (barge.rs)
-    /// scores the call channel only then.
+    /// Whether a clip is playing right now (the barge-in trigger reads [`Barge::playing`]
+    /// instead, to key on the clip id); kept for the tests.
+    #[cfg(test)]
     pub fn speaking(&self) -> bool {
         self.playing().is_some()
     }
