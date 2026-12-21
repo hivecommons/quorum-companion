@@ -58,6 +58,15 @@ This exercises the helper's `outputs` and `play` modes (`pw-play` into one sink,
 
 "Verified" covers the steps above with the default settings. It does not cover the off-by-default toggles: "Detect a finished turn early (smart-turn)", "Transcribe on this computer and send text, not audio", and barge-in (`QUORUM_BARGE_IN`, tracked on [#154](https://github.com/hivecommons/quorum-companion/issues/154)), nor a "Speech detection sensitivity" other than the default 0.5. The echo suppression (the microphone's repeat of the call when it plays on the computer's speakers) is not one of the toggles: it is on with "Clean up audio" and is covered by the laptop-speakers step in section D above; a run on a headset does not exercise it (record n/a in the template). A report that also tries them is welcome under Notes: [Trying the off-by-default toggles](verify-toggles.md) gives the steps for each, what success and failure look like, and any hive settings they need (barge-in needs none).
 
+## F. Failure notes
+
+- If capture fails, note the exact on-screen error (the window shows the capture helper's own reason) and the helper's stderr: run the app from a terminal and copy what it prints with the report.
+- Check whether the helper and its recorder children are running: `pgrep -af quorum-capture` shows the helper and, during a capture, its `pw-record` child — or `parec`, on the fallback. A helper with no recorder child, or no helper at all, locates the layer the failure is in.
+- Record the session state next to the versions from Setup: `systemctl --user status pipewire wireplumber pipewire-pulse`. The helper never links nodes in the audio graph itself (WirePlumber does), so a stopped WirePlumber leaves a recorder running with no audio, and stopped PipeWire leaves the helper nothing to record: environment faults, not app faults.
+- On the AppImage, check the host tools first: `command -v pw-dump pw-record parec pactl` — a missing one is an environment fault (section A step 2).
+- The diagnostics log (`~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`) may hold the failure as its last line; copy it into Notes rather than summarising it.
+- Known, not a fail: with no Secret Service provider running, saving the token shows section B step 3's clear error — that is the expected path, not a fault. The `parec` fallback engaging where `pw-record` cannot take the per-node target (PipeWire 0.3.48, or a session manager that refuses the link) is backend selection, not a failure: record which backend ran (C step 5); capture must still work on both. And the helper exiting when the meeting app goes away is by design — only an exit while the app is still in the call is a failure.
+
 ## Results template (paste into a platform verification issue)
 
 ```
