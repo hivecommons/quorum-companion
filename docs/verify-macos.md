@@ -104,7 +104,7 @@ The [#194](https://github.com/hivecommons/quorum-companion/issues/194) session i
 After the run (Stop pressed, call left), copy the newest lines of your diagnostics log into the report's Diagnostics row, so a fault that already left the window still reaches the report as the log's own line instead of a note from memory:
 
 ```
-tail -n 50 '~/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log'
+tail -n 50 "$HOME/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log"
 ```
 
 The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. A fault-free run leaves it empty (a `capability` line is not a fault); record "empty" rather than leaving the row out.
