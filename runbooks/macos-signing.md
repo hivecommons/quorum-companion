@@ -12,7 +12,11 @@ them.
 
 Neither option is notarized: Gatekeeper still asks for **Open Anyway** once per
 install. An Apple Developer ID with notarization would remove that step; it
-needs a paid membership and is tracked as a separate decision.
+needs a paid membership and is the stated direction once adoption justifies
+the fee (decided on #153; see "Signing and permissions" in
+[docs/design.md](../docs/design.md)). This runbook covers the identity
+itself; the whole release procedure, with this identity as one of its gates,
+is [release-cut.md](release-cut.md).
 
 ## Rules
 

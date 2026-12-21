@@ -109,6 +109,11 @@ expected and not part of the fault.
 4. Ask homebrew-hive to bump the cask's `version` and `sha256` together to the
    new release.
 
+The bump-and-tag steps here are the procedure every release follows;
+[release-cut.md](release-cut.md) has it in full, including every file a
+version bump touches (the committed lockfiles among them) and the checks
+between the tag and the cask.
+
 ## After
 
 - `gh release view --repo hivecommons/quorum-companion` (no tag) shows the

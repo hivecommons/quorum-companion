@@ -230,10 +230,14 @@ Mitigation:
 - The release workflow checks the signature after the build: it fails a tag build when only some of the three secrets are set, or when the secrets are set but the app's designated requirement has no `certificate leaf`, and the release notes say which signature shipped.
 - If a grant is stale, `tccutil reset ScreenCapture dev.hivecommons.quorum-companion` (and `Microphone`) clears it.
 
+Decision ([#153](https://github.com/hivecommons/quorum-companion/issues/153), its option A): releases sign with the stable self-signed identity — the owner adds the three secrets once and the privacy grants survive every later release signed with the same certificate. Buying an Apple Developer ID and notarizing stays the stated direction once adoption justifies the fee; until then the self-signed certificate above is the answer. The procedure that carries this gate into a release is [runbooks/release-cut.md](../runbooks/release-cut.md).
+
 ## Distribution
 
 - GitHub Release per tag `vX.Y.Z`: `QuorumCompanion-X.Y.Z-macos-arm64.dmg`, `.zip`, `QuorumCompanion-X.Y.Z-windows-x64.msi`, `.zip` (portable: the app, `quorum-capture.exe`, and a `smart-turn/` folder containing `onnxruntime.dll`, `smart-turn-v3.2-cpu.onnx`, `onnxruntime-LICENSE.txt`, and `onnxruntime-ThirdPartyNotices.txt`), `QuorumCompanion-X.Y.Z-linux-x64.deb`, `QuorumCompanion-X.Y.Z-linux-x64.AppImage` and `SHA256SUMS`. Windows and Linux builds are unsigned.
 - Homebrew cask `quorum-companion` in `hivecommons/homebrew-hive`, pointing at the release zip with its sha256, `depends_on macos: ">= :sonoma"`, with caveats describing Open Anyway and the two permissions.
+
+How a release is cut — the gates it waits on, the version bump, the tag, the checks and the Homebrew cask update — is [runbooks/release-cut.md](../runbooks/release-cut.md).
 
 ### Updates
 

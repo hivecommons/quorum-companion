@@ -20,6 +20,13 @@ function designSection(name) {
   return after.split("\n## ")[0];
 }
 
+// One top-level "## <name>" section of a runbook, up to the next "## " heading.
+function runbookSection(file, name) {
+  const after = read(file).split(`## ${name}\n`)[1];
+  assert.ok(after !== undefined, `${file} has no "## ${name}" section`);
+  return after.split("\n## ")[0];
+}
+
 test("design.md names exactly the macOS entitlements in src-tauri/Entitlements.plist", () => {
   const documented = [
     ...designSection("Signing and permissions").matchAll(/`(com\.apple\.security\.[a-z0-9.-]+)`/g),
@@ -242,4 +249,40 @@ test("CONTRIBUTING's toolchain line names the rust-version every Cargo.toml requ
         "requires it — change the docs in the same PR as the Cargo.toml"
     );
   }
+});
+
+test("release-cut.md's version bump names exactly the files that carry the app version", () => {
+  // The "Bump the version" section of the runbook lists, in backticks, every file whose
+  // version field or lockfile entry must move with a release: the root package.json and
+  // package-lock.json, tauri.conf.json, every Cargo.toml manifest of the project's crates,
+  // and every committed Cargo.lock. If a crate root or a lockfile is added or removed, the
+  // runbook must change with it (the 0.2.0 bump predates the lockfiles, so its pattern
+  // already went stale once).
+  const documented = new Set(
+    [...runbookSection("runbooks/release-cut.md", "Bump the version").matchAll(/`([^`]+)`/g)]
+      .map((m) => m[1])
+      .filter((token) => /\.(json|toml|lock)$/.test(token))
+  );
+
+  // The manifests and lockfiles under the two crate trees (target/ and node_modules/ are
+  // never part of a checkout's claim), plus the three files at the root and in src-tauri
+  // that carry the version directly.
+  const actual = new Set(["package.json", "package-lock.json", "src-tauri/tauri.conf.json"]);
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      if (entry.name === "target" || entry.name === "node_modules") continue;
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.name === "Cargo.toml" || entry.name === "Cargo.lock") actual.add(rel);
+    }
+  };
+  walk("src-tauri");
+  walk("capture");
+
+  assert.deepEqual(
+    [...documented].sort(),
+    [...actual].sort(),
+    'runbooks/release-cut.md "Bump the version" does not name exactly the version-bearing ' +
+      "files — change the runbook in the same PR as the crate or lockfile it added or removed"
+  );
 });
