@@ -9,7 +9,14 @@ never runs them.
 ```bash
 scripts/spike-b/measure.sh            # first use + soak; results in build/spike-b/
 scripts/spike-b/score.sh --smoke      # plumbing check on local `say` audio (NOT a scorecard number)
+scripts/spike-b/score.sh --filter-ab --smoke  # the same check through both speech-filter paths
 ```
+
+`score.sh --filter-ab --smoke` runs the same off/on loop the fixture scoring below will run,
+on the hotword-rich smoke lines: `smoke-hypotheses-filter-off.jsonl` and
+`smoke-hypotheses-filter-on.jsonl`, each row carrying its `speech_filter` label, each scored
+by `wer.py`. It proves the filter-on path end to end (#160) before the consented recording
+exists — still synthetic `say` audio, never a scorecard number.
 
 `measure.sh` measures, on the machine it runs on:
 
