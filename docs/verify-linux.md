@@ -65,7 +65,7 @@ After the run (Stop pressed, call left), copy the newest lines of your diagnosti
 tail -n 50 ~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log
 ```
 
-The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. A fault-free run leaves it empty (a `capability` line is not a fault); record "empty" rather than leaving the row out.
+The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault. On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
 
 ## Results template (paste into a platform verification issue)
 
@@ -82,7 +82,7 @@ Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participan
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Betty's voice (app: ): Betty sink listed pass/fail | own voice heard through Monitor of Betty (loopback) pass/fail | no device disables tick pass/fail | unticked answers in window only pass/fail | disclosure then reply heard by other participant pass/fail | not on own speakers pass/fail | "(spoken)" in window pass/fail | no duplicate chat line, no speech diagnostic pass/fail | player in helper log: pw-play / paplay | Stop mid-reply falls back to text pass/fail | sink removed falls back to text pass/fail
 Second machine (other PipeWire generation): (same block)
-Diagnostics (newest lines; the log holds no tokens or URLs by design): (paste; "empty" if no faults)
+Diagnostics (newest lines; the log holds no tokens or URLs by design): (this run's lines only; "empty" or "no file" if none; or "see the Diagnostics field")
 Notes / errors:
 Verdict: verified on a real call / not verified
 ```

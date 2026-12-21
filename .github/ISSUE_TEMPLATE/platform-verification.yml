@@ -50,5 +50,5 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics (newest lines)
-      description: For a verification result, after Stop paste the newest lines of your diagnostics.log (the paths are in the README's "Diagnostics" section; the verify doc's last step shows the command). The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it is safe. A fault-free run leaves it empty — say "empty" rather than leaving this blank. Never paste a companion token.
+      description: For a verification result, after Stop paste the newest lines of your diagnostics.log (the paths are in the README's "Diagnostics" section; the verify doc's last step shows the command). The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it is safe. The log accumulates across sessions, so keep only lines whose `at` time (UTC) is after you pressed Start. If there are none, or the file does not exist yet (a machine that never logged anything), write "empty" or "no file" rather than leaving this blank. Never paste a companion token.
       render: text
