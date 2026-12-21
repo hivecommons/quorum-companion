@@ -86,6 +86,7 @@ Linux verification
 Companion version / source: (release X.Y.Z | dry-run artifact, run id)
 Distro / desktop / session (Wayland or X11):
 pipewire --version / wireplumber --version:
+CPU: (x86_64 or aarch64 — the companion ships for x86_64; Linux on aarch64 is a recorded non-shipping architecture, see the README's "Status")
 Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 .deb install: pass/fail   AppImage: pass/fail
 Token in keyring, survives reboot: pass/fail   (provider: )

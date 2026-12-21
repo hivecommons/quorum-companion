@@ -82,6 +82,7 @@ The log holds no meeting ids, participant names, transcript or reply text, audio
 Windows verification
 Companion version / source: (msi release X.Y.Z | dry-run artifact, run id)
 Windows build (winver):
+CPU: (x64 or Arm64 — the companion ships for x64; Windows on Arm is a recorded non-shipping architecture, see the README's "Status")
 Hive URL host (no token):
 Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 Install .msi: pass/fail   portable .zip: pass/fail

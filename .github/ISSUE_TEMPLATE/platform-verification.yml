@@ -13,6 +13,7 @@ body:
         The project collects no telemetry, so these reports are also how it learns the companion works on real meetings: maintainers and community members dogfood macOS through the same form, one consented real call per release cycle.
         The form also asks what language the call was in: the companion's language scope is documented (the README's "Language scope" — the voice stop "betty leave" is English, and the local transcription model covers 25 European languages), and a report in a language that scope does not cover is what would widen it.
         For a verification result it also asks whether anyone joined the call after the capture started and whether they were told: the consent confirmation covers the whole call (the README's "How it works"), so a report carries the answer rather than an ambiguous consent claim.
+        It also asks the machine's CPU architecture: the companion ships for Apple-silicon macOS, x64 Windows and x86_64 Linux, and Intel Macs, Windows on Arm and Linux on aarch64 are its recorded non-shipping architectures (design.md, "Not in v1") — a request from one of them is what would reopen that decision.
         Never paste a companion token.
   - type: dropdown
     id: platform
@@ -22,6 +23,16 @@ body:
         - macOS
         - Windows
         - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: architecture
+    attributes:
+      label: CPU architecture
+      description: "arm64 is Apple-silicon macOS, Windows on Arm or Linux aarch64; x86_64 is an Intel Mac, x64 Windows or x86_64 Linux. The companion ships for the first only on macOS and for the second only on Windows and Linux — an Intel Mac, Windows on Arm or Linux on aarch64 is a recorded non-shipping architecture (design.md, \"Architecture scope decision\"), and a request from one of them is the signal that would reopen that decision, so name it here even if you are only requesting the platform or an app. If you do not know: \"About This Mac\" on macOS, System Summary on Windows, or uname -m on Linux says."
+      options:
+        - arm64 (aarch64)
+        - x86_64 (Intel / x64)
     validations:
       required: true
   - type: dropdown

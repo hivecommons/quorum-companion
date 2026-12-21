@@ -118,6 +118,7 @@ The log holds no meeting ids, participant names, transcript or reply text, audio
 macOS verification
 Companion version / source: (release X.Y.Z | dry-run artifact, run id)
 macOS version (sw_vers) / Mac model:
+CPU: (Apple silicon or Intel — the companion ships for Apple silicon; an Intel Mac is a recorded non-shipping architecture, see the README's "Status")
 Hive URL host (no token):
 Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 Install: brew cask / .dmg (which): pass/fail   Gatekeeper Open Anyway: pass/fail
