@@ -6,13 +6,13 @@ All three toggles are unreleased (v0.2.0 has none of them): use a build of curre
 
 ## Before you start: what the hive needs
 
-Two of the three toggles talk to routes a default hive does not serve, and one needs a flag on the hive's quorum. The README's "Hive compatibility" table names the minimum for each, and [runbooks/feature-missing.md](../runbooks/feature-missing.md) is the lookup when one is missing. The short version:
+Two of the three toggles talk to routes a default hive does not serve; barge-in's companion-side trigger needs nothing from the hive. The README's "Hive compatibility" table names the minimum for each, and [runbooks/feature-missing.md](../runbooks/feature-missing.md) is the lookup when one is missing. The short version:
 
 | Toggle | The hive needs | When it lacks that |
 |---|---|---|
 | Smart-turn | a hive that serves the turn route ([hivecommons/hive#22308](https://github.com/hivecommons/hive/issues/22308)) | one `capability` line (`report turn`) in the diagnostics log; turns end at the usual pause |
 | Local transcription | a hive whose quorum runs `QUORUM_COMPANION_TEXT_SEGMENTS` on (off by default; [hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410)) | one `capability` line (`text segment`), and every segment refused with a warning in the window; the meeting gets no transcript from this person |
-| Barge-in | a quorum with `QUORUM_BARGE_IN` set ([hivecommons/hive#21473](https://github.com/hivecommons/hive/issues/21473)) | a person talking over Betty does not cut her off; nothing is recorded |
+| Barge-in | nothing: the companion's own trigger ([#154](https://github.com/hivecommons/quorum-companion/issues/154)) runs on the companion's flag alone | quorum never sends its `cancel_speech` field, which the companion's trigger does not use |
 
 A missing prerequisite is a property of the hive, not a defect of the build under verification: record it as n/a with the `capability` line you saw in the diagnostics log (paths in the README, "Diagnostics"), and do not file it as, for example, "local transcription broken" — that report is what [runbooks/feature-missing.md](../runbooks/feature-missing.md) triages.
 
@@ -35,15 +35,15 @@ A missing prerequisite is a property of the hive, not a defect of the build unde
 
 ## Barge-in (`QUORUM_BARGE_IN`)
 
-Barge-in only does something while Betty speaks into the call, so it needs section E of the verify procedure (Betty's voice) set up first: virtual device chosen in Settings, your microphone wired into it, and **Let Betty speak in this call** ticked in the prompt.
+Barge-in only does something while Betty speaks into the call, so it needs section E of the verify procedure (Betty's voice) set up first: virtual device chosen in Settings, your microphone wired into it, and **Let Betty speak in this call** ticked in the prompt. Nothing is needed from the hive: the companion's own trigger ([#154](https://github.com/hivecommons/quorum-companion/issues/154), decided as its option A) detects the person talking over Betty itself.
 
-1. Hive first: ask your hive's operator to set `QUORUM_BARGE_IN=1` (or `true`) on its quorum. It is a paired setting — quorum only sends the cancel field with its own flag on, and the companion only acts on it with its own flag on — so one side alone changes nothing.
-2. Start the companion with `QUORUM_BARGE_IN=1` in its environment; it reads the variable at launch. Quit the app first if it is running, then start it from a terminal:
+1. Start the companion with `QUORUM_BARGE_IN=1` in its environment; it reads the variable at launch. Quit the app first if it is running, then start it from a terminal:
    - macOS: `QUORUM_BARGE_IN=1 /Applications/Quorum\ Companion.app/Contents/MacOS/quorum-companion`
    - Windows (PowerShell, from the folder you installed to or unzipped the portable `.zip` to): `$env:QUORUM_BARGE_IN = "1"; & ".\Quorum Companion.exe"`
    - Linux: `QUORUM_BARGE_IN=1 ./QuorumCompanion-X.Y.Z-linux-x64.AppImage` (or the installed binary)
-3. In the spoken-reply call, ask Betty a long question and, while she is answering, start talking over her. Success: her clip stops — within about two seconds (the replies-poll interval) plus the request time — and the rest of the reply arrives in the companion window as text. A cancelled clip is reported neither played nor failed.
-4. False cancel: quorum's trigger is energy-based and false-fires on echo and noise, which is why the pair is off by default. It looks like Betty going silent mid-sentence with nobody talking over her, the rest arriving in the window. Use headphones so the call does not reach your microphone, and count false cancels: they are the number [#154](https://github.com/hivecommons/quorum-companion/issues/154) cares about.
+2. In the spoken-reply call, ask Betty a long question and, while she is answering, start talking over her. Success: her clip stops within a fraction of a second of your speech being confirmed (a quarter of a second of speech on the meeting app's own audio — the trigger does not wait for the replies poll), and the rest of the reply arrives in the companion window as text, because the stopped clip is reported as cut short. Headphones or laptop speakers both work: the trigger watches the `call` channel, which never carries Betty's own voice, so her playback cannot echo into it.
+3. False cancel: the trigger is Silero speech detection with a confirmation window, so it should not fire on noise. A false cancel looks like Betty going silent mid-sentence with nobody talking over her, the rest arriving in the window. Count these: they are the number [#154](https://github.com/hivecommons/quorum-companion/issues/154) cares about. `QUORUM_COMPANION_BARGE_IN_MS` and `QUORUM_COMPANION_BARGE_IN_THRESHOLD` (launch-time overrides of the confirmation window and the speech threshold) exist so the scorecard and reports can name the settings they ran with.
+4. Quorum's own cancel path (`cancel_speech`, which needs `QUORUM_BARGE_IN` on the hive's quorum too) still works beside the companion's trigger; it is not required for step 2.
 5. Turn it off: quit the app and start it again without the variable.
 
 ## Reporting
@@ -55,5 +55,5 @@ Opt-in toggles (docs/verify-toggles.md)
 Build: (main dry-run artifact, run id | other)
 Smart-turn: hive serves turn route yes/no | earlier Betty answer pass/fail/n.a. | false early ends: (count, what they looked like)
 Local transcription: QUORUM_COMPANION_TEXT_SEGMENTS on yes/no | model download pass/fail/n.a. (first use, minutes) | transcript from text segments pass/fail | segments refused with warning yes/no
-Barge-in: quorum flag on yes/no | companion started with flag yes/no | cancel on talking over pass/fail/n.a. | false cancels: (count)
+Barge-in: companion started with flag yes/no | cancel on talking over pass/fail/n.a. | false cancels: (count) | overrides: (BARGE_IN_MS / BARGE_IN_THRESHOLD, or default) | quorum flag on yes/no
 ```

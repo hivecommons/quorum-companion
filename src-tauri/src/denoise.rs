@@ -25,8 +25,9 @@ use silero_vad_crs::SileroVad;
 
 /// The companion's audio rate, the rate the helpers emit and the contract expects.
 pub const SAMPLE_RATE_HZ: usize = 16_000;
-/// Silero's window at 16 kHz: 512 samples (32 ms).
-const VAD_WINDOW: usize = 512;
+/// Silero's window at 16 kHz: 512 samples (32 ms). The barge-in trigger (barge.rs) scores the
+/// same window.
+pub const VAD_WINDOW: usize = 512;
 /// RNNoise's native frame: 480 samples at 48 kHz, i.e. 160 samples (10 ms) at 16 kHz.
 const RNNOISE_FRAME_16K: usize = 160;
 const RNNOISE_FRAME_48K: usize = 480;

@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::{self, Channel, Chunker};
+use crate::barge::Gate;
 use crate::diagnostics::{Component, Kind};
 use crate::hive::{Hive, HiveError, Speech, StartRequest};
 use crate::parakeet::{self, TextSegment};
@@ -47,6 +48,10 @@ const HELPER_LOG_PREFIX: &str = "quorum-capture: ";
 const LAST_LOG_WAIT: Duration = Duration::from_secs(1);
 const VAD_UNAVAILABLE: &str =
     "speech detection is unavailable; audio is sent without the speech filter";
+/// Shown once when the barge-in trigger's Silero model cannot load, so the person knows a person
+/// talking over Betty will not stop her clip (#154).
+const BARGE_IN_UNAVAILABLE: &str =
+    "barge-in is unavailable; a person talking over Betty does not stop her clip";
 const QUEUE_FULL: &str = "the hive is not keeping up; some audio was dropped";
 /// Shown once when smart-turn cannot load, so the person knows turns end at the usual pause.
 const SMART_TURN_UNAVAILABLE: &str = "smart-turn is unavailable; turns end at the usual pause";
@@ -178,6 +183,10 @@ pub(crate) fn start_blocking(
             stop.clone(),
         );
     }
+    // The clip ledger both barge-in paths share: the hive's `cancel_speech` (the replies poll
+    // below) and the companion's own trigger (barge.rs, #154's decided option A), which scores
+    // the call channel for a person talking over Betty while a clip plays.
+    let barge = Arc::new(speech::Barge::new(speech::barge_in_enabled()));
     let (tx, rx) = mpsc::sync_channel::<Outbound>(SEND_QUEUE);
     spawn_reader(
         app.clone(),
@@ -188,9 +197,9 @@ pub(crate) fn start_blocking(
         denoise::FilterConfig::from_settings(saved.noise_suppression, saved.vad_threshold),
         early_turn,
         local,
+        barge.enabled().then(|| barge.clone()),
     );
     spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx);
-    let barge = Arc::new(speech::Barge::new(speech::barge_in_enabled()));
     let speaker = spawn_speaker(
         app.clone(),
         hive.clone(),
@@ -265,7 +274,9 @@ fn spawn_helper_log(app: AppHandle, stderr: std::process::ChildStderr) -> Receiv
 /// Reads helper frames into per-channel chunks for the sender; at the end of the stream (the
 /// helper stopped) the remaining audio is flushed. With local transcription on, the filtered PCM
 /// goes to the local pipeline instead of the chunker: utterances are transcribed on this
-/// computer and only their text is queued for the sender.
+/// computer and only their text is queued for the sender. The companion's own barge-in trigger
+/// (barge.rs), when `QUORUM_BARGE_IN` is set, scores the raw call frames here too, before the
+/// speech filter, so it also runs with the filter off.
 #[allow(clippy::too_many_arguments)]
 fn spawn_reader(
     app: AppHandle,
@@ -276,6 +287,7 @@ fn spawn_reader(
     filter: denoise::FilterConfig,
     mut early_turn: Option<turn::EarlyTurn>,
     local: Option<parakeet::Engine>,
+    barge: Option<Arc<speech::Barge>>,
 ) {
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
@@ -293,6 +305,20 @@ fn spawn_reader(
                 Kind::Capture,
                 "speech filter",
                 VAD_UNAVAILABLE,
+            );
+        }
+        // Built here like the filters, because Silero keeps state that must not cross threads.
+        // A model that cannot load leaves the trigger silent for the whole meeting: a clip is
+        // never cut short on a guess.
+        let mut barge_gate = barge.map(Gate::new);
+        if barge_gate.as_ref().is_some_and(|gate| !gate.vad_active()) {
+            let _ = app.emit("capture-warning", BARGE_IN_UNAVAILABLE);
+            fault(
+                &app,
+                Component::Capture,
+                Kind::Internal,
+                "load barge-in",
+                BARGE_IN_UNAVAILABLE,
             );
         }
         // The segmenters are built here, on the capture thread (Silero keeps raw pointers that
@@ -324,7 +350,15 @@ fn spawn_reader(
         let mut echo = echo::EchoSuppressor::new(filter.enabled);
         loop {
             let (frames, ended) = match audio::read_frame(&mut reader) {
-                Ok(Some((channel, pcm))) => (echo.push(channel, &pcm), false),
+                Ok(Some((channel, pcm))) => {
+                    // The barge-in trigger watches the raw call frames (before the echo
+                    // suppressor and the filter), so it works with both off too; it never blocks
+                    // and never changes the audio the rest of this loop sees.
+                    if let Some(gate) = barge_gate.as_mut() {
+                        gate.push(channel, &pcm);
+                    }
+                    (echo.push(channel, &pcm), false)
+                }
                 Ok(None) => (echo.flush(), true),
                 Err(e) => {
                     let message = format!("capture helper: {e}");
@@ -704,7 +738,10 @@ fn play_clip(
 /// comes first, so it is always played first) and reports each one played or failed. A clip
 /// that may not be played (no tick, no device, unreadable audio, a failed playback, or the
 /// person pressed Stop before or while it played) is reported failed with the reason, so the
-/// hive falls back to chat. A played clip's text is shown in the window's reply list.
+/// hive falls back to chat. A played clip's text is shown in the window's reply list. A clip
+/// the companion's own barge-in trigger (barge.rs) cut short is reported failed with
+/// `speech::BARGED_IN`, the same shape, so the hive settles that line too; only a clip the hive
+/// itself cancelled goes unreported, as quorum settled it already.
 fn spawn_speaker(
     app: AppHandle,
     api: Arc<Hive>,
@@ -717,7 +754,7 @@ fn spawn_speaker(
     thread::spawn(move || {
         for clip in rx {
             // Stop is checked again while the clip plays, so Stop cuts it off mid-sentence.
-            // A clip cancelled (barge-in) while queued is dropped, and one cancelled while
+            // A clip the hive cancelled while queued is dropped, and one cancelled while
             // playing is cut off; neither is reported, quorum settled it as cancelled already.
             let Some(abort) = barge.begin(clip.id) else {
                 continue;
@@ -727,7 +764,31 @@ fn spawn_speaker(
             } else {
                 play_clip(&plan, &clip, &stop, &abort)
             };
-            if barge.finish(clip.id) || outcome == Err(speech::CANCELLED.to_string()) {
+            // A clip this companion's own trigger stopped is different: the hive did not
+            // settle it, so it is reported failed with BARGED_IN — the same shape as the person
+            // pressing Stop — and the hive falls back to chat for the line. That is the report
+            // route every clip already uses, so no contract changes.
+            let barged_in =
+                outcome == Err(speech::CANCELLED.to_string()) && barge.take_interrupted(clip.id);
+            let cancelled = barge.finish(clip.id);
+            if barged_in {
+                let reason = speech::clip_reason(speech::BARGED_IN);
+                if let Err(e) = api.speech(&meeting_id, clip.id, false, Some(reason.as_str())) {
+                    let (kind, status, error) = hive_fault(&e);
+                    let _ = app.emit("capture-warning", e.to_string());
+                    record_fault(
+                        &app,
+                        Component::Send,
+                        kind,
+                        "report speech",
+                        &error,
+                        0,
+                        status,
+                    );
+                }
+                continue;
+            }
+            if cancelled || outcome == Err(speech::CANCELLED.to_string()) {
                 continue;
             }
             let reason = match &outcome {

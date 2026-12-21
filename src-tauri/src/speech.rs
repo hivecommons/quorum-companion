@@ -28,6 +28,10 @@ pub const BAD_AUDIO: &str = "unreadable_audio";
 pub const TIMED_OUT: &str = "playback_timed_out";
 /// Reason reported for a clip cut short (or never started) because the person pressed Stop.
 pub const STOPPED: &str = "stopped";
+/// Reason reported for a clip the companion's own barge-in trigger (barge.rs) cut short because
+/// someone talked over Betty: the hive did not settle this one itself, so it is reported failed
+/// — the same shape as [`STOPPED`] — and the hive falls back to chat for the line.
+pub const BARGED_IN: &str = "barge_in";
 /// Internal outcome of a clip the hive cancelled (barge-in); it is never reported to the hive.
 pub const CANCELLED: &str = "cancelled";
 /// Reason reported for a clip whose `duration_ms` is past `MAX_CLIP` or gives no usable deadline.
@@ -57,8 +61,9 @@ pub fn parse_barge_in(value: Option<&str>) -> bool {
     )
 }
 
-/// Which clips are waiting or playing, so a `cancel_speech` from the hive can stop the right one.
-/// A clip is known from the moment it is queued until it finishes; an id that is not known (it
+/// Which clips are waiting or playing, so a `cancel_speech` from the hive can stop the right one
+/// — and so the companion's own barge-in trigger (barge.rs) can stop the one that is playing. A
+/// clip is known from the moment it is queued until it finishes; an id that is not known (it
 /// already finished, or never arrived) is ignored. Off unless `QUORUM_BARGE_IN` is set on the
 /// companion as well as on quorum, so enabling it on one side alone changes nothing.
 #[derive(Default)]
@@ -71,6 +76,9 @@ pub struct Barge {
 struct BargeState {
     known: HashSet<u64>,
     cancelled: HashSet<u64>,
+    /// The clips this companion's own trigger stopped (barge.rs), so the speaker can tell them
+    /// from the hive's cancels and report them failed with [`BARGED_IN`].
+    interrupted: HashSet<u64>,
     playing: Option<u64>,
     abort: Arc<AtomicBool>,
 }
@@ -127,12 +135,52 @@ impl Barge {
         Some(s.abort.clone())
     }
 
+    /// Whether a clip is playing right now: the companion's own barge-in trigger (barge.rs)
+    /// scores the call channel only then.
+    pub fn speaking(&self) -> bool {
+        let Ok(s) = self.state.lock() else {
+            return false;
+        };
+        s.playing.is_some()
+    }
+
+    /// The companion's own barge-in trigger fired (barge.rs): someone is talking over Betty, so
+    /// the clip she is playing is stopped the way a hive `cancel_speech` stops it — except that
+    /// the hive did not settle this clip, so the speaker reports it failed with [`BARGED_IN`]
+    /// instead of leaving it unreported. True when a playing clip was stopped. The first cause
+    /// wins: a clip the hive already cancelled is not re-marked.
+    pub fn interrupt(&self) -> bool {
+        if !self.enabled() {
+            return false;
+        }
+        let Ok(mut s) = self.state.lock() else {
+            return false;
+        };
+        let Some(id) = s.playing else {
+            return false;
+        };
+        if !s.abort.swap(true, Ordering::SeqCst) {
+            s.interrupted.insert(id);
+        }
+        true
+    }
+
+    /// Takes the mark [`interrupt`] left on clip `id`: true when this companion stopped the clip
+    /// and the speaker owes the hive a failed report for it.
+    pub fn take_interrupted(&self, id: u64) -> bool {
+        let Ok(mut s) = self.state.lock() else {
+            return false;
+        };
+        s.interrupted.remove(&id)
+    }
+
     /// The speaker is done with `id`; true when it was cancelled meanwhile.
     pub fn finish(&self, id: u64) -> bool {
         let Ok(mut s) = self.state.lock() else {
             return false;
         };
         s.known.remove(&id);
+        s.interrupted.remove(&id);
         if s.playing == Some(id) {
             s.playing = None;
         }
@@ -580,6 +628,71 @@ mod tests {
         let abort = barge.begin(1).unwrap();
         assert!(!abort.load(Ordering::SeqCst));
         assert!(!barge.finish(1));
+    }
+
+    #[test]
+    fn the_companions_own_trigger_stops_the_playing_clip_and_marks_it() {
+        let barge = Barge::new(true);
+        assert!(!barge.speaking());
+        barge.queued(1);
+        let abort = barge.begin(1).unwrap();
+        assert!(barge.speaking());
+        assert!(barge.interrupt(), "the playing clip is stopped");
+        assert!(abort.load(Ordering::SeqCst));
+        assert!(barge.take_interrupted(1), "the speaker owes a failed report");
+        assert!(!barge.take_interrupted(1), "the mark is taken once");
+        assert!(barge.finish(1));
+        assert!(!barge.speaking());
+    }
+
+    #[test]
+    fn the_trigger_marks_nothing_with_no_clip_playing_or_the_flag_off() {
+        let barge = Barge::new(true);
+        assert!(!barge.interrupt());
+        barge.queued(1);
+        assert!(!barge.interrupt(), "a queued clip is not stopped by the trigger");
+        let off = Barge::new(false);
+        off.queued(2);
+        let abort = off.begin(2).unwrap();
+        assert!(!off.interrupt());
+        assert!(!abort.load(Ordering::SeqCst));
+        assert!(!off.take_interrupted(2));
+    }
+
+    #[test]
+    fn the_first_cause_wins_when_both_sides_cancel_the_same_clip() {
+        // The hive cancelled first: the clip stays unreported (quorum settled it), and the
+        // companion's later trigger does not re-mark it.
+        let barge = Barge::new(true);
+        barge.queued(1);
+        let abort = barge.begin(1).unwrap();
+        assert!(barge.cancel(1));
+        assert!(barge.interrupt());
+        assert!(!barge.take_interrupted(1));
+        assert!(abort.load(Ordering::SeqCst));
+        assert!(barge.finish(1));
+
+        // The companion's trigger fired first: the failed report is owed even if the hive
+        // cancels the same clip a moment later.
+        let barge = Barge::new(true);
+        barge.queued(1);
+        barge.begin(1).unwrap();
+        assert!(barge.interrupt());
+        assert!(barge.cancel(1));
+        assert!(barge.take_interrupted(1));
+        assert!(barge.finish(1));
+    }
+
+    #[test]
+    fn finish_clears_a_mark_the_speaker_never_took() {
+        // The trigger fired in the last instant of a clip that finished anyway: the mark must
+        // not outlive the clip.
+        let barge = Barge::new(true);
+        barge.queued(1);
+        barge.begin(1).unwrap();
+        assert!(barge.interrupt());
+        assert!(barge.finish(1), "aborted while playing");
+        assert!(!barge.take_interrupted(1));
     }
 
     #[cfg(unix)]
