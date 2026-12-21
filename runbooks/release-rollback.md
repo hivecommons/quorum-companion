@@ -106,10 +106,14 @@ expected and not part of the fault.
 3. After the PR merges, tag the merge commit `vX.Y.Z+1` and push the tag.
    To check the Windows and Linux packaging before tagging, run the release
    workflow by hand (Actions, release, Run workflow): it publishes nothing.
+   A regression in a *security patch* fixes forward the way a security fix
+   ships: another patch cut from the last release tag with the fix
+   cherry-picked onto it, never from `main`'s tip — see
+   [release-cut.md](release-cut.md), "Cut a security patch".
 4. Ask homebrew-hive to bump the cask's `version` and `sha256` together to the
    new release.
 
-The bump-and-tag steps here are the procedure every release follows;
+The bump-and-tag steps here are the procedure every scheduled release follows;
 [release-cut.md](release-cut.md) has it in full, including every file a
 version bump touches (the committed lockfiles among them) and the checks
 between the tag and the cask.
