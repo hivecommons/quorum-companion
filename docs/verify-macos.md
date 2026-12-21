@@ -24,16 +24,17 @@ This is the exact human procedure. Do every step; record each result in the temp
 2. Within a few seconds the companion asks "Let Betty listen to this call?" and names the right app (Zoom, Microsoft Teams, Slack or Webex; the hive records `zoom`, `teams`, `slack` or `webex`).
 3. First capture only: macOS asks for **Microphone** and **Screen & System Audio Recording**. Allow both. If capture fails right after granting Screen & System Audio Recording, reopen the app and start again (record that under Notes, not as a fail).
 4. Consent gate: press Let Betty listen without ticking the consent box: nothing must be captured. Then tick the box and press Let Betty listen: the red "Betty is listening" indicator appears.
-5. Both channels: the other person speaks (call channel) and you speak (mic channel). Both appear in the hive transcript as the right speaker. Play a sound in another app (a different browser than the one in section C, or Music): it must NOT appear in the transcript.
-6. Betty's consent notice and replies appear in the companion window and in the hive meeting panel. Ask Betty a question and confirm the reply shows in both.
-7. Stop: press Stop, confirm the indicator goes away and no more audio reaches the hive. Start again, then say "betty leave" in the call: capture ends the same way.
-8. Leave the call: the prompt does not reappear.
-9. Unrecognized app: with the app still running, let any app outside the supported list use the microphone briefly (a short Voice Memos recording, for example; note which app). It is never offered as a call, and the diagnostics log (section H) gains one `unrecognized` line naming it — the only signal by which a supported app's renamed bundle id would surface, there being no telemetry ([#257](https://github.com/hivecommons/quorum-companion/issues/257)).
+5. Mid-call arrival: with the capture still running, have the second participant leave and rejoin the call. The capture continues and the indicator stays on — and telling the rejoiner is on you: the tick at the start covers the whole call, not the moment you pressed it, so tell them Betty is listening (**Copy notice** stays in the window beside Stop for exactly that; chat scrollback does not count). Record in the template's mid-call row that someone joined and was told ([#260](https://github.com/hivecommons/quorum-companion/issues/260)).
+6. Both channels: the other person speaks (call channel) and you speak (mic channel). Both appear in the hive transcript as the right speaker. Play a sound in another app (a different browser than the one in section C, or Music): it must NOT appear in the transcript.
+7. Betty's consent notice and replies appear in the companion window and in the hive meeting panel. Ask Betty a question and confirm the reply shows in both.
+8. Stop: press Stop, confirm the indicator goes away and no more audio reaches the hive. Start again, then say "betty leave" in the call: capture ends the same way.
+9. Leave the call: the prompt does not reappear.
+10. Unrecognized app: with the app still running, let any app outside the supported list use the microphone briefly (a short Voice Memos recording, for example; note which app). It is never offered as a call, and the diagnostics log (section H) gains one `unrecognized` line naming it — the only signal by which a supported app's renamed bundle id would surface, there being no telemetry ([#257](https://github.com/hivecommons/quorum-companion/issues/257)).
 
 ## C. Browser Google Meet (Safari, Chrome, Edge or Arc; at least one)
 
 1. Join a Meet in the browser with the microphone on.
-2. The prompt names the browser. Accept and run steps B4 to B7 (the hive records `browser`).
+2. The prompt names the browser. Accept and run steps B4 to B8 (the hive records `browser`).
 3. The capture filter is the whole browser app, not one tab: keep other tabs quiet during the call, and record under Notes whether audio from another tab appeared in the transcript anyway.
 
 ## D. Listening chime and speech filter (in one of the calls above)
@@ -109,7 +110,7 @@ After the run (Stop pressed, call left), copy the newest lines of your diagnosti
 tail -n 50 "$HOME/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log"
 ```
 
-The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault, and neither is an `unrecognized` line (section B9's check; it names an app that used the microphone without matching the supported list). On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
+The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault, and neither is an `unrecognized` line (section B10's check; it names an app that used the microphone without matching the supported list). On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
 
 ## Results template (paste into a platform verification issue)
 
@@ -124,6 +125,7 @@ Token in keychain (dev.hivecommons.quorum-companion), survives restart: pass/fai
 App 1 (name): prompt names right app pass/fail | permissions asked (Microphone, Screen & System Audio) pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 App 2 (name): (same fields)
 Browser Meet (which browser): (same fields) | other-tab audio: (what happened)
+Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B5)
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)

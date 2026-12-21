@@ -12,6 +12,7 @@ body:
         It is also where to ask for a meeting app: the companion recognizes a fixed list per platform (the README's "Supported meeting apps"), and an addition waits for a request made here.
         The project collects no telemetry, so these reports are also how it learns the companion works on real meetings: maintainers and community members dogfood macOS through the same form, one consented real call per release cycle.
         The form also asks what language the call was in: the companion's language scope is documented (the README's "Language scope" — the voice stop "betty leave" is English, and the local transcription model covers 25 European languages), and a report in a language that scope does not cover is what would widen it.
+        For a verification result it also asks whether anyone joined the call after the capture started and whether they were told: the consent confirmation covers the whole call (the README's "How it works"), so a report carries the answer rather than an ambiguous consent claim.
         Never paste a companion token.
   - type: dropdown
     id: platform
@@ -48,11 +49,18 @@ body:
       description: "The language(s) the call was spoken in, for example: English; or German with some English. The companion is documented and judged in English (the README's \"Language scope\"): the voice stop \"betty leave\" is an English phrase, and local transcription covers 25 European languages — so this is how the project learns where that scope breaks. If you are only requesting the platform or an app, write the language you would use it in."
     validations:
       required: true
+  - type: input
+    id: midcall
+    attributes:
+      label: Mid-call arrivals (verification results)
+      description: "Did anyone join the call after the capture started, and did you tell them Betty is listening? For example: one person joined at minute 10, told in the chat. The consent tick covers the whole call, not the moment it was made (the README's \"How it works\"), and telling mid-call arrivals is the runner's responsibility — so this is how the project learns whether it happens and whether the duty is bearable. If nobody joined, write none. If you are only requesting the platform or an app, leave this empty."
+    validations:
+      required: false
   - type: textarea
     id: results
     attributes:
       label: Results template
-      description: For a verification result, paste the filled-in template from the end of the verify doc, including the chime, speech filter, Betty's voice and diagnostics rows. Otherwise leave this empty or describe your use.
+      description: For a verification result, paste the filled-in template from the end of the verify doc, including the consent, chime, speech filter, Betty's voice and diagnostics rows. Otherwise leave this empty or describe your use.
       render: text
   - type: textarea
     id: diagnostics

@@ -27,11 +27,12 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 1. Start a call with the second participant, microphone unmuted.
 2. The companion asks "Let Betty listen to this call?" and names the right app (the executable name, for example `zoom`, `teams-for-linux`, `chrome`).
 3. Consent gate: pressing Let Betty listen without the box ticked captures nothing; with it ticked the red "Betty is listening" indicator shows.
-4. Per-app output only: the other person speaks (call channel) and you speak (mic channel); both appear in the hive transcript. Play a video or music in a different app: it must NOT appear in the transcript.
-5. Helper log: find the helper's log (run the app from a terminal, or check the app's log output) and note which backend it used: `pw-record` (per-node) or `parec` (pipewire-pulse sink-input fallback). Expect `parec` on 0.3.48 and `pw-record` on 1.0+, but record what you actually see. Capture must work on both.
-6. Betty's consent notice and replies appear in the companion window and in the hive meeting panel.
-7. Stop, then a second capture ended with "betty leave" in the call: both end capture and the indicator clears.
-8. Unrecognized app: with the app still running, let any app outside the supported list use the microphone briefly (GNOME Sound Recorder, or `rec -n` from sox, for example; note which app). It is never offered as a call, and the diagnostics log (section G) gains one `unrecognized` line naming the binary — the only signal by which a supported app's renamed binary would surface, there being no telemetry ([#257](https://github.com/hivecommons/quorum-companion/issues/257)).
+4. Mid-call arrival: with the capture still running, have the second participant leave and rejoin the call. The capture continues and the indicator stays on — and telling the rejoiner is on you: the tick at the start covers the whole call, not the moment you pressed it, so tell them Betty is listening (**Copy notice** stays in the window beside Stop for exactly that; chat scrollback does not count). Record in the template's mid-call row that someone joined and was told ([#260](https://github.com/hivecommons/quorum-companion/issues/260)).
+5. Per-app output only: the other person speaks (call channel) and you speak (mic channel); both appear in the hive transcript. Play a video or music in a different app: it must NOT appear in the transcript.
+6. Helper log: find the helper's log (run the app from a terminal, or check the app's log output) and note which backend it used: `pw-record` (per-node) or `parec` (pipewire-pulse sink-input fallback). Expect `parec` on 0.3.48 and `pw-record` on 1.0+, but record what you actually see. Capture must work on both.
+7. Betty's consent notice and replies appear in the companion window and in the hive meeting panel.
+8. Stop, then a second capture ended with "betty leave" in the call: both end capture and the indicator clears.
+9. Unrecognized app: with the app still running, let any app outside the supported list use the microphone briefly (GNOME Sound Recorder, or `rec -n` from sox, for example; note which app). It is never offered as a call, and the diagnostics log (section G) gains one `unrecognized` line naming the binary — the only signal by which a supported app's renamed binary would surface, there being no telemetry ([#257](https://github.com/hivecommons/quorum-companion/issues/257)).
 
 ## D. Listening chime and speech filter (in one of the calls above, on each machine)
 
@@ -66,7 +67,7 @@ This exercises the helper's `outputs` and `play` modes (`pw-play` into one sink,
 - Record the session state next to the versions from Setup: `systemctl --user status pipewire wireplumber pipewire-pulse`. The helper never links nodes in the audio graph itself (WirePlumber does), so a stopped WirePlumber leaves a recorder running with no audio, and stopped PipeWire leaves the helper nothing to record: environment faults, not app faults.
 - On the AppImage, check the host tools first: `command -v pw-dump pw-record parec pactl` — a missing one is an environment fault (section A step 2).
 - The diagnostics log (`~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`) may hold the failure as its last line; copy it into Notes rather than summarising it.
-- Known, not a fail: with no Secret Service provider running, saving the token shows section B step 3's clear error — that is the expected path, not a fault. The `parec` fallback engaging where `pw-record` cannot take the per-node target (PipeWire 0.3.48, or a session manager that refuses the link) is backend selection, not a failure: record which backend ran (C step 5); capture must still work on both. And the helper exiting when the meeting app goes away is by design — only an exit while the app is still in the call is a failure.
+- Known, not a fail: with no Secret Service provider running, saving the token shows section B step 3's clear error — that is the expected path, not a fault. The `parec` fallback engaging where `pw-record` cannot take the per-node target (PipeWire 0.3.48, or a session manager that refuses the link) is backend selection, not a failure: record which backend ran (C step 6); capture must still work on both. And the helper exiting when the meeting app goes away is by design — only an exit while the app is still in the call is a failure.
 
 ## G. Diagnostics
 
@@ -76,7 +77,7 @@ After the run (Stop pressed, call left), copy the newest lines of your diagnosti
 tail -n 50 ~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log
 ```
 
-The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault, and neither is an `unrecognized` line (section C8's check; it names an app that used the microphone without matching the supported list). On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
+The log holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens by design, so pasting it into the issue is safe. The log accumulates across sessions and builds, so note the time you pressed Start and keep only the lines whose `at` timestamp (UTC) is after it; older lines are not from this run. A `capability` line is not a fault, and neither is an `unrecognized` line (section C9's check; it names an app that used the microphone without matching the supported list). On a machine that has never logged anything the file does not exist yet, and the command above then reports a missing file: that is not a failure. If there are no lines from this run, or no file, record "empty" or "no file" rather than leaving the row out. On the issue form, paste the lines into its Diagnostics field (the results template's Diagnostics row can then just say "see the Diagnostics field").
 
 ## Results template (paste into a platform verification issue)
 
@@ -90,6 +91,7 @@ Call language: (the language(s) spoken on the call, e.g. English — see the REA
 Token in keyring, survives reboot: pass/fail   (provider: )
 App 1 (name): prompt names right app pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | backend in helper log: pw-record / parec | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 App 2 (name): (same fields)
+Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step C4)
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
