@@ -258,12 +258,15 @@ Check with `brew info --cask hivecommons/hive/quorum-companion`.
 These name the current release or call fixes unreleased, so they go stale the
 moment the tag is pushed. Update them in one pull request right after:
 
-- [README.md](../README.md), the "Unreleased features" paragraph,
+- [README.md](../README.md), the "Unreleased features" paragraph and the
+  "not in vX.Y.Z" caveats in "How it works" and the install sections,
 - [docs/verify-macos.md](../docs/verify-macos.md),
   [docs/verify-windows.md](../docs/verify-windows.md),
   [docs/verify-linux.md](../docs/verify-linux.md) and
   [docs/verify-toggles.md](../docs/verify-toggles.md), the Setup lines saying
-  which features are in the current release,
+  which features are in the current release, plus the "not in vX.Y.Z" and
+  "n.a. on vX.Y.Z" caveats in the three verify procedures' steps and results
+  templates,
 - [runbooks/capture-not-streaming.md](capture-not-streaming.md), which names
   the current release,
 - [docs/design.md](../docs/design.md), "Updates", which cites fixes as under

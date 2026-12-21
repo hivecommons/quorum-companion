@@ -8,13 +8,13 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 - A Secret Service provider unlocked (GNOME Keyring, KWallet, or KeePassXC).
 - A hive with the companion enabled, a companion token, and a second participant for the call.
 - Get the builds: `QuorumCompanion-X.Y.Z-linux-x64.deb` and `...AppImage` from Releases (or the `release-linux` artifact of a release-workflow dry run). Check against `SHA256SUMS` (`sha256sum -c`).
-- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-linux` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a.
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-linux` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Two things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A3) and the diagnostics log (step C9 and section G).
 
 ## A. Install (do both formats, on each machine)
 
 1. `.deb`: `sudo apt install ./QuorumCompanion-X.Y.Z-linux-x64.deb`. Confirm it pulled in `pipewire-bin` and `pulseaudio-utils` and that the app starts from the launcher.
 2. AppImage: `chmod +x` it and run it. It needs `pw-dump`, `pw-record`, `parec` and `pactl` on the host (`command -v` each).
-3. Settings: enter the hive URL, display name and token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
+3. Settings: enter the hive URL, display name and token, press **Test connection** (not in v0.2.0: on that build record n/a and just save; otherwise it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
 
 ## B. Token in the keyring
 
@@ -89,12 +89,13 @@ pipewire --version / wireplumber --version:
 CPU: (x86_64 or aarch64 — the companion ships for x86_64; Linux on aarch64 is a recorded non-shipping architecture, see the README's "Status")
 Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 .deb install: pass/fail   AppImage: pass/fail
+Test connection (step A3): answered Connected pass/fail/n.a. (n.a. on v0.2.0) | if not, the exact answer:
 Token in keyring, survives reboot: pass/fail   (provider: )
 App 1 (name): prompt names right app pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | backend in helper log: pw-record / parec | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 App 2 (name): (same fields)
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step C4)
 Title (optional prompt field, step C3): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
-Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
+Unrecognized app (name): one `unrecognized` diagnostics line pass/fail/n.a. (n.a. on v0.2.0) | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Echo suppression (laptop speakers): other participant once, not twice pass/fail/n.a. | own speech over echo kept pass/fail/n.a.

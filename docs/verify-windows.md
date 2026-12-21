@@ -7,14 +7,14 @@ Status of the Windows build: prototype, built in CI and shipped in every release
 - A Windows 10 version 2004 (build 19041) or later, or Windows 11, x64 machine. Record the exact build (`winver`).
 - A hive with the companion feature enabled, a companion token created in its dashboard, and a second person (or a second device) to join the test call.
 - Get the build: a release `QuorumCompanion-X.Y.Z-windows-x64.msi` and its `.zip` from Releases, or, before a release exists, the `release-windows` artifact of a dry-run of the release workflow. Check the file against `SHA256SUMS` (`certutil -hashfile <file> SHA256`).
-- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-windows` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a.
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-windows` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Two things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A3) and the diagnostics log (step B9 and section G).
 - Settings, Privacy & security, Microphone: "Let desktop apps access your microphone" is On.
 
 ## A. Install
 
 1. Run the `.msi`. SmartScreen warns once: More info, Run anyway. The app installs and starts.
 2. Also test the portable `.zip` once: unzip to a new folder, confirm `Quorum Companion.exe` and `quorum-capture.exe` sit together, run it.
-3. In Settings enter the hive URL, your display name and the token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
+3. In Settings enter the hive URL, your display name and the token, press **Test connection** (not in v0.2.0: on that build record n/a and just save; otherwise it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
 4. Open Credential Manager, Windows Credentials, Generic Credentials: an entry under `dev.hivecommons.quorum-companion` exists. Do not copy the secret into the issue. Restart the app: it still has the token (no re-entry).
 
 ## B. Zoom or new Teams desktop app (repeat per app)
@@ -86,6 +86,7 @@ CPU: (x64 or Arm64 — the companion ships for x64; Windows on Arm is a recorded
 Hive URL host (no token):
 Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 Install .msi: pass/fail   portable .zip: pass/fail
+Test connection (step A3): answered Connected pass/fail/n.a. (n.a. on v0.2.0) | if not, the exact answer:
 Token in Credential Manager (dev.hivecommons.quorum-companion), survives restart: pass/fail
 Zoom:  prompt names zoom.exe pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 Teams: (same fields, ms-teams.exe)
@@ -93,7 +94,7 @@ Meet in Chrome: (same fields, chrome.exe)
 Meet in Edge: (same fields, msedge.exe)
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B4)
 Title (optional prompt field, step B3): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
-Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
+Unrecognized app (name): one `unrecognized` diagnostics line pass/fail/n.a. (n.a. on v0.2.0) | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Echo suppression (laptop speakers): other participant once, not twice pass/fail/n.a. | own speech over echo kept pass/fail/n.a.

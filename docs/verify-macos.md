@@ -9,13 +9,13 @@ This is the exact human procedure. Do every step; record each result in the temp
 - An Apple silicon Mac with macOS 14.2 or later. Record the exact version (`sw_vers`).
 - A hive with the companion feature enabled, a companion token created in its dashboard, and a second person (or a second device) to join the test call.
 - Get the build: the `.dmg` (or `.zip`) from Releases, or, for features not yet released, the `release-macos` artifact of a dry-run of the release workflow. Check the file against `SHA256SUMS` (`shasum -a 256 <file>`).
-- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-macos` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a.
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-macos` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Two things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A2) and the diagnostics log (step B10 and section H).
 - The app is ad-hoc signed and not notarized (the project has no Apple Developer ID), so Gatekeeper asks once per install. Nothing to prepare for that.
 
 ## A. Install
 
 1. Homebrew: `brew install --cask hivecommons/hive/quorum-companion`; or download the `.dmg` from Releases and drag **Quorum Companion** to Applications. Either way macOS says once that it cannot verify the developer: **System Settings, Privacy & Security**, scroll to the message about Quorum Companion and click **Open Anyway**, then confirm.
-2. In Settings enter the hive URL, your display name and the token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
+2. In Settings enter the hive URL, your display name and the token, press **Test connection** (not in v0.2.0: on that build record n/a and just save; otherwise it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
 3. Open Keychain Access and search for `dev.hivecommons.quorum-companion`: an entry exists whose account is the hive URL (one token per hive URL). Do not copy the secret into the issue. Restart the app: it still has the token (no re-entry).
 
 ## B. Zoom, Teams, Slack or Webex desktop app (repeat per app)
@@ -122,13 +122,14 @@ CPU: (Apple silicon or Intel — the companion ships for Apple silicon; an Intel
 Hive URL host (no token):
 Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 Install: brew cask / .dmg (which): pass/fail   Gatekeeper Open Anyway: pass/fail
+Test connection (step A2): answered Connected pass/fail/n.a. (n.a. on v0.2.0) | if not, the exact answer:
 Token in keychain (dev.hivecommons.quorum-companion), survives restart: pass/fail
 App 1 (name): prompt names right app pass/fail | permissions asked (Microphone, Screen & System Audio) pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 App 2 (name): (same fields)
 Browser Meet (which browser): (same fields) | other-tab audio: (what happened)
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B5)
 Title (optional prompt field, step B4): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
-Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
+Unrecognized app (name): one `unrecognized` diagnostics line pass/fail/n.a. (n.a. on v0.2.0) | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Echo suppression (laptop speakers): other participant once, not twice pass/fail/n.a. | own speech over echo kept pass/fail/n.a.

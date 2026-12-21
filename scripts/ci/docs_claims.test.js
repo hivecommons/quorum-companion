@@ -204,6 +204,51 @@ test("the docs do not deny that a hand run of the release workflow builds the ma
   );
 });
 
+test("a Settings control the changelog calls unreleased is flagged where the docs say to press it", () => {
+  // The install walkthroughs sent a v0.2.0 user to press Test connection, a button only `main`
+  // had, and the README's unreleased-features note did not list it (#290). A changelog bullet
+  // that introduces a control opens with "**<name>** in Settings"; while such a bullet sits
+  // under "Unreleased", the README's note must name the control, and every install or verify
+  // step that says to press it must say "not in vX.Y.Z". A cut release retitles the section,
+  // which leaves nothing to check. A feature whose bullet opens any other way is not seen here.
+  const unreleased = read("CHANGELOG.md").split("## Unreleased\n")[1];
+  if (unreleased === undefined) return; // just after a release: everything listed has shipped
+  const controls = [
+    ...unreleased.split("\n## ")[0].matchAll(/^- \*\*([^*]+)\*\* in Settings\b/gm),
+  ].map((m) => m[1]);
+  if (controls.length === 0) return;
+
+  const readme = read("README.md");
+  const note = readme.split("\n\n").find((p) => p.startsWith("Unreleased features:"));
+  assert.ok(note !== undefined, 'README.md has no "Unreleased features:" paragraph');
+  const installs = readme.split("\n## ").filter((s) => s.startsWith("Install ("));
+  assert.ok(installs.length > 0, 'README.md has no "## Install (<platform>)" section');
+  const walkthroughs = [["README.md", installs.join("\n")]];
+  for (const platform of ["macos", "windows", "linux"]) {
+    const file = `docs/verify-${platform}.md`;
+    walkthroughs.push([file, read(file)]);
+  }
+
+  for (const control of controls) {
+    assert.ok(
+      note.replace(/\s+/g, " ").includes(`**${control}**`),
+      `CHANGELOG.md's "Unreleased" section introduces **${control}**, but the README's ` +
+        '"Unreleased features" paragraph does not name it — list it there in the same PR'
+    );
+    for (const [file, text] of walkthroughs) {
+      for (const line of text.split("\n")) {
+        if (!line.toLowerCase().includes(`press **${control.toLowerCase()}**`)) continue;
+        assert.match(
+          line,
+          /\bnot in v\d+\.\d+\.\d+/,
+          `${file} says to press **${control}**, which is unreleased, without saying "not in ` +
+            'vX.Y.Z" (the current release) — a person on the released build has no such button'
+        );
+      }
+    }
+  }
+});
+
 test("README's Supported meeting apps table names exactly the apps each capture table lists", () => {
   // The README's "Supported meeting apps" section is the documented supported-app list (decided
   // on #214): each row must name exactly the apps that platform's capture-helper table
