@@ -46,6 +46,32 @@ move a published tag) apply from the moment the tag is pushed.
    should ride it is merged before the bump retitles the section. A security
    patch holds this gate narrowed to its cherry-picked fix —
    [Cut a security patch](#cut-a-security-patch) below.
+4. **Every hive-coupled feature the release ships is servable by a named
+   released hive and quorum, or is named in the release notes as not yet
+   usable through released hives.** The README's
+   [Hive compatibility](../README.md#hive-compatibility) table is the lookup:
+   each row names the first hive release (and quorum setting) its feature
+   needs, or says no release serves it yet. A row in that second state is the
+   half-landed case above spread across repositories: the companion ships its
+   side while no hive release serves the other — through every released hive,
+   local transcription's toggle degrades to each segment being refused with a
+   warning, the meeting getting nothing from that person, on the path chosen
+   for privacy, where no audio is uploaded as a fallback
+   ([hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410);
+   the quorum side,
+   [hivecommons/quorum#176](https://github.com/hivecommons/quorum/pull/176),
+   is in no tagged quorum release either). Shipping such a feature is allowed
+   only openly: the release notes must say it is not yet usable through
+   released hives — the hive-coupled features sentence the workflow's notes
+   template carries (`.github/workflows/release.yml`) must be true at the tag,
+   not stale. The prerequisite itself is tracked dormant, the
+   [#247](https://github.com/hivecommons/quorum-companion/issues/247) pattern,
+   on
+   [#281](https://github.com/hivecommons/quorum-companion/issues/281): when a
+   hive release and a tagged quorum release serve the text-segment route, that
+   item unparks and the next release ships the feature usable. Decided on
+   [#278](https://github.com/hivecommons/quorum-companion/issues/278), its
+   option A.
 
 ## Cut a security patch
 
