@@ -23,7 +23,7 @@ This is the exact human procedure. Do every step; record each result in the temp
 1. Start a call with the second participant, microphone unmuted.
 2. Within a few seconds the companion asks "Let Betty listen to this call?" and names the right app (Zoom, Microsoft Teams, Slack or Webex; the hive records `zoom`, `teams`, `slack` or `webex`).
 3. First capture only: macOS asks for **Microphone** and **Screen & System Audio Recording**. Allow both. If capture fails right after granting Screen & System Audio Recording, reopen the app and start again (record that under Notes, not as a fail).
-4. Consent gate: press Let Betty listen without ticking the consent box: nothing must be captured. Then tick the box and press Let Betty listen: the red "Betty is listening" indicator appears.
+4. Consent gate: press Let Betty listen without ticking the consent box: nothing must be captured. Then, in the prompt's optional **Title** field, type a distinctive title (a capture with the field empty starts the same way — try that once in a later capture), tick the box and press Let Betty listen: the red "Betty is listening" indicator appears, and the hive's meeting panel shows the meeting under the title you typed.
 5. Mid-call arrival: with the capture still running, have the second participant leave and rejoin the call. The capture continues and the indicator stays on — and telling the rejoiner is on you: the tick at the start covers the whole call, not the moment you pressed it, so tell them Betty is listening (**Copy notice** stays in the window beside Stop for exactly that; chat scrollback does not count). Record in the template's mid-call row that someone joined and was told ([#260](https://github.com/hivecommons/quorum-companion/issues/260)).
 6. Both channels: the other person speaks (call channel) and you speak (mic channel). Both appear in the hive transcript as the right speaker. Play a sound in another app (a different browser than the one in section C, or Music): it must NOT appear in the transcript.
 7. Betty's consent notice and replies appear in the companion window and in the hive meeting panel. Ask Betty a question and confirm the reply shows in both.
@@ -126,6 +126,7 @@ App 1 (name): prompt names right app pass/fail | permissions asked (Microphone, 
 App 2 (name): (same fields)
 Browser Meet (which browser): (same fields) | other-tab audio: (what happened)
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B5)
+Title (optional prompt field, step B4): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)

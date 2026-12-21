@@ -26,7 +26,7 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 
 1. Start a call with the second participant, microphone unmuted.
 2. The companion asks "Let Betty listen to this call?" and names the right app (the executable name, for example `zoom`, `teams-for-linux`, `chrome`).
-3. Consent gate: pressing Let Betty listen without the box ticked captures nothing; with it ticked the red "Betty is listening" indicator shows.
+3. Consent gate: pressing Let Betty listen without the box ticked captures nothing. Then, in the prompt's optional **Title** field, type a distinctive title (a capture with the field empty starts the same way — try that once in a later capture); with the box ticked the red "Betty is listening" indicator shows, and the hive's meeting panel shows the meeting under the title you typed.
 4. Mid-call arrival: with the capture still running, have the second participant leave and rejoin the call. The capture continues and the indicator stays on — and telling the rejoiner is on you: the tick at the start covers the whole call, not the moment you pressed it, so tell them Betty is listening (**Copy notice** stays in the window beside Stop for exactly that; chat scrollback does not count). Record in the template's mid-call row that someone joined and was told ([#260](https://github.com/hivecommons/quorum-companion/issues/260)).
 5. Per-app output only: the other person speaks (call channel) and you speak (mic channel); both appear in the hive transcript. Play a video or music in a different app: it must NOT appear in the transcript.
 6. Helper log: find the helper's log (run the app from a terminal, or check the app's log output) and note which backend it used: `pw-record` (per-node) or `parec` (pipewire-pulse sink-input fallback). Expect `parec` on 0.3.48 and `pw-record` on 1.0+, but record what you actually see. Capture must work on both.
@@ -92,6 +92,7 @@ Token in keyring, survives reboot: pass/fail   (provider: )
 App 1 (name): prompt names right app pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | backend in helper log: pw-record / parec | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
 App 2 (name): (same fields)
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step C4)
+Title (optional prompt field, step C3): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail | not offered as a call pass/fail
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
