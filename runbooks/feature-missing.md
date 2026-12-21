@@ -7,7 +7,11 @@ no text — while calls themselves work: audio streams, Betty replies in the
 window. The usual cause is the hive (or its quorum) predating the feature or
 being configured without it. The companion degrades silently by design, so the
 window shows nothing, and the handshake carries no version or capability list
-the companion could have asked.
+the companion could have asked — a decided limit ([#168](https://github.com/hivecommons/quorum-companion/issues/168),
+its option A); the handshake extension that would answer it is a dormant
+tracked item ([#292](https://github.com/hivecommons/quorum-companion/issues/292)),
+reopened when the probed set proves hard to keep in step or a report like this
+one cannot be diagnosed without the hive's version.
 
 1. Read the README's "Hive compatibility" table: it names the minimum hive
    (and quorum setting) each feature needs.
@@ -30,7 +34,11 @@ the companion could have asked.
    absence cannot be told apart from the feature being turned off on the hive
    (`meetings.listening_tone`, the meeting's voice settings, quorum's
    `say.tone`). Check the hive's own settings against the README table before
-   concluding anything about versions.
+   concluding anything about versions. This ambiguity is the accepted limit of
+   companion-only probing ([#168](https://github.com/hivecommons/quorum-companion/issues/168));
+   a support report that cannot be resolved at this step is one of the two
+   things that reopen the handshake extension tracked on
+   [#292](https://github.com/hivecommons/quorum-companion/issues/292).
 4. Fix it on the hive side: upgrade the hive (and its quorum) to what the
    table names, or turn the feature on there. There is nothing to change on
    the person's computer, and a new call is enough; there is nothing to
