@@ -1436,7 +1436,11 @@ mod tests {
             "a full one-second chunk while more is owed"
         );
         assert_eq!(lost.next_chunk(Channel::Mic), Some(vec![0u8; CHUNK_BYTES]));
-        assert_eq!(lost.next_chunk(Channel::Mic), Some(vec![0u8; 9]), "the tail");
+        assert_eq!(
+            lost.next_chunk(Channel::Mic),
+            Some(vec![0u8; 9]),
+            "the tail"
+        );
         assert_eq!(lost.owed(Channel::Mic), 0);
         // Each channel is owed on its own clock.
         assert_eq!(lost.owed(Channel::Call), 0);
@@ -1457,21 +1461,50 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel::<Outbound>(2);
         let mut dropped = LostAudio::default();
         // The queue takes two chunks...
-        assert!(queue_audio(&tx, Channel::Mic, vec![1u8; CHUNK_BYTES], &mut dropped));
-        assert!(queue_audio(&tx, Channel::Mic, vec![2u8; CHUNK_BYTES], &mut dropped));
+        assert!(queue_audio(
+            &tx,
+            Channel::Mic,
+            vec![1u8; CHUNK_BYTES],
+            &mut dropped
+        ));
+        assert!(queue_audio(
+            &tx,
+            Channel::Mic,
+            vec![2u8; CHUNK_BYTES],
+            &mut dropped
+        ));
         // ...but not the third: it is dropped and its span owed to the record (#285).
-        assert!(!queue_audio(&tx, Channel::Mic, vec![3u8; CHUNK_BYTES], &mut dropped));
+        assert!(!queue_audio(
+            &tx,
+            Channel::Mic,
+            vec![3u8; CHUNK_BYTES],
+            &mut dropped
+        ));
         assert_eq!(dropped.owed(Channel::Mic), CHUNK_BYTES as u64);
         // Once the queue has room again, the owed silence is queued ahead of the newer audio.
-        assert_eq!(rx.try_recv(), Ok(Outbound::Audio(Channel::Mic, vec![1u8; CHUNK_BYTES])));
-        assert_eq!(rx.try_recv(), Ok(Outbound::Audio(Channel::Mic, vec![2u8; CHUNK_BYTES])));
-        assert!(queue_audio(&tx, Channel::Mic, vec![4u8; CHUNK_BYTES], &mut dropped));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Outbound::Audio(Channel::Mic, vec![1u8; CHUNK_BYTES]))
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Outbound::Audio(Channel::Mic, vec![2u8; CHUNK_BYTES]))
+        );
+        assert!(queue_audio(
+            &tx,
+            Channel::Mic,
+            vec![4u8; CHUNK_BYTES],
+            &mut dropped
+        ));
         assert_eq!(
             rx.try_recv(),
             Ok(Outbound::Audio(Channel::Mic, vec![0u8; CHUNK_BYTES])),
             "the lost span is paid as digital silence first"
         );
-        assert_eq!(rx.try_recv(), Ok(Outbound::Audio(Channel::Mic, vec![4u8; CHUNK_BYTES])));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Outbound::Audio(Channel::Mic, vec![4u8; CHUNK_BYTES]))
+        );
         assert_eq!(dropped.owed(Channel::Mic), 0);
     }
 
@@ -1479,13 +1512,28 @@ mod tests {
     fn owed_silence_waits_when_the_queue_is_still_full() {
         let (tx, rx) = mpsc::sync_channel::<Outbound>(1);
         let mut dropped = LostAudio::default();
-        assert!(queue_audio(&tx, Channel::Call, vec![1u8; CHUNK_BYTES], &mut dropped));
+        assert!(queue_audio(
+            &tx,
+            Channel::Call,
+            vec![1u8; CHUNK_BYTES],
+            &mut dropped
+        ));
         // The queue fills: the next chunk is dropped and owed...
-        assert!(!queue_audio(&tx, Channel::Call, vec![2u8; CHUNK_BYTES], &mut dropped));
+        assert!(!queue_audio(
+            &tx,
+            Channel::Call,
+            vec![2u8; CHUNK_BYTES],
+            &mut dropped
+        ));
         // ...and when exactly one slot frees, the silence takes it — the older loss is paid
         // first, so the newer audio is dropped and owed in its turn rather than jumping the
         // gap (#285: the timeline the hive rebuilds stays true).
-        assert!(!queue_audio(&tx, Channel::Call, vec![3u8; CHUNK_BYTES], &mut dropped));
+        assert!(!queue_audio(
+            &tx,
+            Channel::Call,
+            vec![3u8; CHUNK_BYTES],
+            &mut dropped
+        ));
         assert_eq!(
             rx.try_recv(),
             Ok(Outbound::Audio(Channel::Call, vec![0u8; CHUNK_BYTES])),
