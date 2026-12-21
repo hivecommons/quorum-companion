@@ -198,11 +198,14 @@ impl Barge {
         };
         s.known.remove(&id);
         let interrupted = s.interrupted.remove(&id);
-        if s.playing == Some(id) {
+        let was_playing = s.playing == Some(id);
+        if was_playing {
             s.playing = None;
         }
+        // The abort flag belongs to the clip that was playing; a second settle for the same id
+        // (or one for a clip that never played) must not inherit its cancel.
         Settled {
-            cancelled: s.abort.load(Ordering::SeqCst),
+            cancelled: was_playing && s.abort.load(Ordering::SeqCst),
             interrupted,
         }
     }
