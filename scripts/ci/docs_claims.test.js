@@ -243,3 +243,22 @@ test("CONTRIBUTING's toolchain line names the rust-version every Cargo.toml requ
     );
   }
 });
+
+test("README's Hive compatibility table names a hive release, not only an issue, for each feature", () => {
+  const section = read("README.md").split("## Hive compatibility\n")[1];
+  assert.ok(section !== undefined, 'README.md has no "Hive compatibility" section');
+  const rows = section
+    .split("\n## ")[0]
+    .split("\n")
+    .filter((line) => line.startsWith("| ") && !line.startsWith("| Feature"));
+  assert.ok(rows.length >= 5, "the Hive compatibility table lost rows");
+  for (const row of rows) {
+    const needs = row.split("|")[2];
+    assert.match(
+      needs,
+      /\bhive v\d+\.\d+\.\d+|no tagged quorum release/,
+      `the Hive compatibility row "${row.split("|")[1].trim()}" names no hive release; a closed issue link ` +
+        "does not tell a hive owner which release to upgrade to"
+    );
+  }
+});

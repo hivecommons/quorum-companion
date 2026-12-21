@@ -97,13 +97,13 @@ Several features need the hive (and sometimes its quorum) to be new enough, or c
 
 | Feature | Needs | When the hive lacks it |
 |---|---|---|
-| Listening chime | a hive with Quorum v0.6.0 or later ([hivecommons/hive#19116](https://github.com/hivecommons/hive/pull/19116), [#19121](https://github.com/hivecommons/hive/pull/19121)) | no chime; nothing is recorded, because a missing `tone` in the replies cannot be told apart from the hive's `meetings.listening_tone` being off |
-| Betty's voice (spoken replies) | a hive that sends spoken replies ([hivecommons/hive#20615](https://github.com/hivecommons/hive/issues/20615)) | Betty answers in the window only; nothing is recorded, because a missing `speech` in the replies cannot be told apart from the hive's voice settings |
-| Barge-in | quorum with `QUORUM_BARGE_IN` set on both sides ([hivecommons/hive#21473](https://github.com/hivecommons/hive/issues/21473)) | a person talking over Betty does not cut her off |
-| Early end of turn (smart-turn) | a hive that serves the turn route ([hivecommons/hive#22308](https://github.com/hivecommons/hive/issues/22308)) | one `capability` line (`report turn`) per session; turns end at the usual pause |
-| Local transcription (text segments) | a hive whose quorum accepts text segments (`QUORUM_COMPANION_TEXT_SEGMENTS`, off by default; [hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410)) | one `capability` line (`text segment`) per session, and each segment is refused with a warning; the meeting gets nothing from this person |
+| Listening chime | hive v6.71.0 or later, with Quorum v0.6.0 or later ([hivecommons/hive#19116](https://github.com/hivecommons/hive/pull/19116), [#19121](https://github.com/hivecommons/hive/pull/19121)) | no chime; nothing is recorded, because a missing `tone` in the replies cannot be told apart from the hive's `meetings.listening_tone` being off |
+| Betty's voice (spoken replies) | hive v6.72.0 or later, which sends spoken replies ([hivecommons/hive#20615](https://github.com/hivecommons/hive/issues/20615)) | Betty answers in the window only; nothing is recorded, because a missing `speech` in the replies cannot be told apart from the hive's voice settings |
+| Barge-in | hive v6.103.1 or later, which relays the cancel to the companion, and a quorum with `QUORUM_BARGE_IN` set on both sides ([hivecommons/hive#21473](https://github.com/hivecommons/hive/issues/21473); the quorum side is [hivecommons/quorum#162](https://github.com/hivecommons/quorum/pull/162) and [#163](https://github.com/hivecommons/quorum/pull/163), in no tagged quorum release yet, the newest being v0.7.4) | a person talking over Betty does not cut her off |
+| Early end of turn (smart-turn) | hive v6.103.0 or later, which serves the turn route ([hivecommons/hive#22308](https://github.com/hivecommons/hive/issues/22308)) | one `capability` line (`report turn`) per session; turns end at the usual pause |
+| Local transcription (text segments) | a hive whose quorum accepts text segments (`QUORUM_COMPANION_TEXT_SEGMENTS`, off by default; [hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410)). The route is [hivecommons/quorum#176](https://github.com/hivecommons/quorum/pull/176), in no tagged quorum release yet (the newest is v0.7.4), so it needs a quorum built from `main` after that change | one `capability` line (`text segment`) per session, and each segment is refused with a warning; the meeting gets nothing from this person |
 
-For support, [runbooks/feature-missing.md](runbooks/feature-missing.md) turns "Betty doesn't chime or speak" into a lookup.
+The hive releases named above are the first ones that contain each change (checked against the hive's v6 release line on 2026-12-20); any later hive release has it too. For support, [runbooks/feature-missing.md](runbooks/feature-missing.md) turns "Betty doesn't chime or speak" into a lookup.
 
 ## Betty's voice (virtual microphone)
 
