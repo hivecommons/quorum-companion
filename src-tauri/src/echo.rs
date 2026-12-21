@@ -99,7 +99,8 @@ impl EchoSuppressor {
                 for sample in samples(&mut self.mic_pending, pcm) {
                     self.mic_window.push(sample);
                     if self.mic_window.len() == WINDOW {
-                        self.held.push((self.mic_next, std::mem::take(&mut self.mic_window)));
+                        self.held
+                            .push((self.mic_next, std::mem::take(&mut self.mic_window)));
                         self.mic_next += WINDOW;
                     }
                 }
@@ -273,10 +274,7 @@ mod tests {
     }
 
     fn mix(a: &[i16], b: &[i16]) -> Vec<i16> {
-        a.iter()
-            .zip(b)
-            .map(|(x, y)| x.saturating_add(*y))
-            .collect()
+        a.iter().zip(b).map(|(x, y)| x.saturating_add(*y)).collect()
     }
 
     /// Runs both channels through in 20 ms frames, interleaved as the helpers send them, and
