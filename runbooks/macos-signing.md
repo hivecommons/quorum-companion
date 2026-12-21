@@ -56,12 +56,14 @@ gh secret list --repo hivecommons/quorum-companion
 Then store the `.p12` and its password in the owners' backup and delete the
 local copy.
 
-## Verify on the next release
+## Verify
 
-The macOS job runs only for a tag push, so the first tag after the secrets are
-added is the first time the identity is used.
+The macOS job runs on a tag push and on a manual dry run of the release
+workflow (Actions, release, Run workflow), so the identity can be checked with
+a dry run as soon as the secrets are added; the first tag after that is the
+first time it ships in a release.
 
-1. In the run of `release` for the tag, the macOS job's **Stable signing
+1. In the run of `release` (tag or dry run), the macOS job's **Stable signing
    identity (optional)** step prints `signing with the stable self-signed
    identity`.
 2. Its **Verify the signature and its designated requirement** step prints a

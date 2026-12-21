@@ -100,3 +100,34 @@ test("release.yml's macos job builds the dry-run artifact verify-macos.md and th
       "run dispatched on a branch fails it — gate the step like the windows and linux jobs do"
   );
 });
+
+test("the docs do not deny that a hand run of the release workflow builds the macOS job", () => {
+  // The test above guards release.yml's side: the macos job runs on a hand dispatch. Two docs
+  // describe the same workflow in prose and both claimed the opposite while the workflow was
+  // being fixed — README "Building" said a hand run builds "only the Windows and Linux jobs"
+  // and runbooks/macos-signing.md said the macOS job "runs only for a tag push" — so a reader
+  // following them would conclude the release-macos artifact the unreleased-features note
+  // sends them to cannot be built by hand.
+  const readme = read("README.md").split("## Building\n")[1];
+  assert.ok(readme !== undefined, 'README.md has no "## Building" section');
+  const handRun = readme
+    .split("\n## ")[0]
+    .match(/[^.]*run the release workflow by hand[^.]*\.?/);
+  assert.ok(
+    handRun !== null,
+    'README "Building" no longer explains how to run the release workflow by hand — keep the ' +
+      "instruction, and keep it true"
+  );
+  assert.ok(
+    !/only the Windows and Linux jobs/.test(handRun[0]),
+    'README "Building" couples running the release workflow by hand with "only the Windows and ' +
+      'Linux jobs", but release.yml\'s macos job runs on a hand dispatch too — change the README ' +
+      "in the same PR as the workflow"
+  );
+
+  assert.ok(
+    !/macOS job runs only for a tag push/.test(read("runbooks/macos-signing.md")),
+    'runbooks/macos-signing.md says the macOS job runs only for a tag push, but release.yml\'s ' +
+      "macos job runs on a hand dispatch too — change the runbook in the same PR as the workflow"
+  );
+});
