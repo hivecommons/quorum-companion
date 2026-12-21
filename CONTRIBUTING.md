@@ -9,7 +9,7 @@ Open an issue before large changes. Keep pull requests focused, with tests for n
 - Capture modules are per OS (`capture/macos`, `capture/windows`, `capture/linux`) and speak the same frame protocol on stdout (see `src-tauri/src/audio.rs`). They never touch the network. Code the Rust helpers share (PCM framing, the resampler, the stdout/stdin plumbing) lives in the platform-neutral `capture/common` crate (`quorum-capture-common`); the host's frame reader in `src-tauri/src/audio.rs` uses the crate too, for the channel bytes and the frame writer its tests use.
 - No platform's bot detection is ever bypassed: the companion only reads audio from the person's own meeting app on their own computer.
 
-Ask in the [Hive Commons Discord](https://hivecommons.dev/discord) if in doubt.
+Ask in the [Hive Commons Discord](https://hivecommons.dev/discord) if in doubt — but never for anything security-sensitive: report vulnerabilities privately as [SECURITY.md](SECURITY.md) describes, not in a public issue, PR or the Discord.
 
 ## Keeping the docs true
 
