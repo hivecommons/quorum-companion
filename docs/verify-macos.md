@@ -117,6 +117,7 @@ macOS verification
 Companion version / source: (release X.Y.Z | dry-run artifact, run id)
 macOS version (sw_vers) / Mac model:
 Hive URL host (no token):
+Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 Install: brew cask / .dmg (which): pass/fail   Gatekeeper Open Anyway: pass/fail
 Token in keychain (dev.hivecommons.quorum-companion), survives restart: pass/fail
 App 1 (name): prompt names right app pass/fail | permissions asked (Microphone, Screen & System Audio) pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail

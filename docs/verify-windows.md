@@ -81,6 +81,7 @@ Windows verification
 Companion version / source: (msi release X.Y.Z | dry-run artifact, run id)
 Windows build (winver):
 Hive URL host (no token):
+Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 Install .msi: pass/fail   portable .zip: pass/fail
 Token in Credential Manager (dev.hivecommons.quorum-companion), survives restart: pass/fail
 Zoom:  prompt names zoom.exe pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail

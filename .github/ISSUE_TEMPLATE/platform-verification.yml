@@ -11,6 +11,7 @@ body:
         A request to use it is the signal the maintainers wait for before investing further, so a short one is welcome.
         It is also where to ask for a meeting app: the companion recognizes a fixed list per platform (the README's "Supported meeting apps"), and an addition waits for a request made here.
         The project collects no telemetry, so these reports are also how it learns the companion works on real meetings: maintainers and community members dogfood macOS through the same form, one consented real call per release cycle.
+        The form also asks what language the call was in: the companion's language scope is documented (the README's "Language scope" — the voice stop "betty leave" is English, and the local transcription model covers 25 European languages), and a report in a language that scope does not cover is what would widen it.
         Never paste a companion token.
   - type: dropdown
     id: platform
@@ -38,6 +39,13 @@ body:
     attributes:
       label: OS version and meeting apps
       description: "For example: macOS 15.2, Apple silicon, Zoom and Safari Meet; or Windows 11 23H2, Zoom and Teams; or Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5, Zoom. To ask for an app the companion does not list, name it here."
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Call language
+      description: "The language(s) the call was spoken in, for example: English; or German with some English. The companion is documented and judged in English (the README's \"Language scope\"): the voice stop \"betty leave\" is an English phrase, and local transcription covers 25 European languages — so this is how the project learns where that scope breaks. If you are only requesting the platform or an app, write the language you would use it in."
     validations:
       required: true
   - type: textarea

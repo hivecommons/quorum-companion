@@ -84,6 +84,7 @@ Linux verification
 Companion version / source: (release X.Y.Z | dry-run artifact, run id)
 Distro / desktop / session (Wayland or X11):
 pipewire --version / wireplumber --version:
+Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 .deb install: pass/fail   AppImage: pass/fail
 Token in keyring, survives reboot: pass/fail   (provider: )
 App 1 (name): prompt names right app pass/fail | consent gate pass/fail | call channel pass/fail | mic channel pass/fail | other-app audio excluded pass/fail | backend in helper log: pw-record / parec | Betty reply in window pass/fail | in hive panel pass/fail | Stop pass/fail | "betty leave" pass/fail
