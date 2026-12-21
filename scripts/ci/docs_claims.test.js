@@ -73,3 +73,30 @@ test("design.md's Distribution section names exactly the release assets release.
       "assets — change the docs in the same PR as the workflow"
   );
 });
+
+test("release.yml's macos job builds the dry-run artifact verify-macos.md and the README point at", () => {
+  // docs/verify-macos.md's Setup sends a verifier of unreleased features to "the
+  // `release-macos` artifact of a dry-run of the release workflow", and the README's
+  // unreleased-features note says the same for `release-*`. Both claims rest on the macos
+  // job running on a manual dry run (workflow_dispatch), not only on a tag push.
+  const release = read(".github/workflows/release.yml");
+  const macosJob = release.split("\n  macos:\n")[1];
+  assert.ok(macosJob !== undefined, "release.yml has no macos job");
+  const jobGate = macosJob.split("\n  windows:\n")[0].match(/^ {4}if: ([^\n]+)/m);
+  assert.ok(jobGate !== null, "release.yml's macos job has no if:");
+  assert.match(
+    jobGate[1],
+    /github\.event_name == 'workflow_dispatch'/,
+    "docs/verify-macos.md and the README send unreleased-feature builds to the release-macos " +
+      "artifact of a dry run, but release.yml's macos job does not run on workflow_dispatch — " +
+      "change the workflow in the same PR as the docs"
+  );
+  // A dry run is dispatched on a branch, so the tag-only version check must stay tag-only
+  // (the windows and linux jobs gate it), or the macos dry run fails it.
+  const tagCheck = macosJob.match(/- name: Tag matches the app version\n {8}if: ([^\n]+)/);
+  assert.ok(
+    tagCheck !== null && tagCheck[1].includes("startsWith(github.ref, 'refs/tags/v')"),
+    'release.yml\'s macos job runs "Tag matches the app version" outside a tag push, so a dry ' +
+      "run dispatched on a branch fails it — gate the step like the windows and linux jobs do"
+  );
+});

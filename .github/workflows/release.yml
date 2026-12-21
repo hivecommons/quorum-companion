@@ -2,9 +2,11 @@ name: release
 
 # Tags v* build every platform and publish one release. Dry run (no release, no tag):
 # run this workflow by hand (Actions, release, Run workflow) on a branch, or open a PR that
-# touches this file or a build script. Both run only the windows and linux jobs, including
-# the collect steps and a check of the files they produce, and upload them as 7-day
-# workflow artifacts. The macos and publish jobs run only for a tag push.
+# touches this file or a build script. A manual run builds every platform, macos included
+# (docs/verify-macos.md and the README send unreleased-feature builds to the release-macos
+# artifact); a PR dry run builds only the windows and linux jobs, including the collect
+# steps and a check of the files they produce. Both upload 7-day workflow artifacts.
+# The publish job runs only for a tag push.
 on:
   push:
     tags: ["v*"]
@@ -19,7 +21,10 @@ permissions:
 
 jobs:
   macos:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A tag push, or a manual dry run: docs/verify-macos.md, the README's unreleased-features
+    # note and the consented real-call session (#194's Build step) point at the release-macos
+    # artifact of a dry run, so one has to exist. A PR dry run still skips this job.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     outputs:
       signing: ${{ steps.verify-signature.outputs.signing }}
@@ -38,6 +43,7 @@ jobs:
           rustup target add aarch64-apple-darwin
       - run: npm ci
       - name: Tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -93,11 +99,24 @@ jobs:
       - name: Zip the app
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          # tauri.conf.json, not the ref: a dry run dispatched on a branch would otherwise
+          # name the artifact after the branch instead of the app version.
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
           bundle=src-tauri/target/aarch64-apple-darwin/release/bundle
           mkdir -p dist
           ditto -c -k --keepParent "$bundle/macos/Quorum Companion.app" "dist/QuorumCompanion-${version}-macos-arm64.zip"
           cp "$bundle"/dmg/*.dmg "dist/QuorumCompanion-${version}-macos-arm64.dmg"
+      - name: Checksums (dry run only)
+        # verify-macos.md tells the verifier to check the download against SHA256SUMS, and a
+        # dry-run artifact is the build source for unreleased features. Tag runs must not
+        # carry one: the publish job writes the release's SHA256SUMS with `sha256sum *` over
+        # dist/, which would pick up (and truncate) an artifact-side copy.
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          cd dist
+          shasum -a 256 *.zip *.dmg > SHA256SUMS
+          cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos
