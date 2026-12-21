@@ -99,7 +99,7 @@ pub(crate) fn reserve_start(starting: &Arc<AtomicBool>) -> Option<StartGuard> {
 
 /// What leaves the computer for one captured frame: an audio chunk (today's pipeline) or, with
 /// local transcription on, a text segment the companion transcribed itself.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 enum Outbound {
     Audio(Channel, Vec<u8>),
     Text(TextSegment),
@@ -284,11 +284,13 @@ fn spawn_helper_log(app: AppHandle, stderr: std::process::ChildStderr) -> Receiv
 }
 
 /// Reads helper frames into per-channel chunks for the sender; at the end of the stream (the
-/// helper stopped) the remaining audio is flushed. With local transcription on, the filtered PCM
-/// goes to the local pipeline instead of the chunker: utterances are transcribed on this
-/// computer and only their text is queued for the sender. The companion's own barge-in trigger
-/// (barge.rs), when `QUORUM_BARGE_IN` is set, scores the raw call frames here too, before the
-/// speech filter, so it also runs with the filter off.
+/// helper stopped) the remaining audio is flushed. A chunk the send queue cannot take is
+/// dropped and owed to the record as digital silence (#285), paid ahead of newer audio on the
+/// channel once there is room, so the timeline the hive rebuilds stays true. With local
+/// transcription on, the filtered PCM goes to the local pipeline instead of the chunker:
+/// utterances are transcribed on this computer and only their text is queued for the sender.
+/// The companion's own barge-in trigger (barge.rs), when `QUORUM_BARGE_IN` is set, scores the
+/// raw call frames here too, before the speech filter, so it also runs with the filter off.
 #[allow(clippy::too_many_arguments)]
 fn spawn_reader(
     app: AppHandle,
@@ -360,6 +362,9 @@ fn spawn_reader(
         // Cross-channel duplicate suppression (echo.rs, #201) runs on the raw frames, before the
         // speech filter, and is switched with it: with the filter off every byte passes through.
         let mut suppressor = echo::EchoSuppressor::new(filter.enabled);
+        // Audio a full send queue made the reader drop, owed to the record as digital silence
+        // (#285) and paid ahead of newer audio on the channel once the queue has room.
+        let mut dropped = LostAudio::default();
         loop {
             let (frames, ended) = match audio::read_frame(&mut reader) {
                 Ok(Some((channel, pcm))) => {
@@ -417,7 +422,7 @@ fn spawn_reader(
                     }
                     None => {
                         for chunk in chunkers.entry(channel).or_default().push(&filtered) {
-                            if tx.try_send(Outbound::Audio(channel, chunk)).is_err() {
+                            if !queue_audio(&tx, channel, chunk, &mut dropped) {
                                 let _ = app.emit("capture-warning", QUEUE_FULL);
                                 fault(
                                     &app,
@@ -473,6 +478,7 @@ fn spawn_reader(
             }
             None => {
                 for (channel, mut c) in chunkers {
+                    pay_dropped(&tx, channel, &mut dropped);
                     if let Some(rest) = c.flush() {
                         let _ = tx.send(Outbound::Audio(channel, rest));
                     }
@@ -513,8 +519,11 @@ fn stopped_on_its_own(
 /// and retries it, while the capture queues behind it, for up to [`OUTAGE_HOLD`] from the start
 /// of the outage (#266): the window is told once, the diagnostics log gets one `network` line, and
 /// the backlog is sent in order when the hive is back. Past the hold, or once the person stopped,
-/// a chunk that cannot reach the hive is lost as before (one window warning per outage, one log
-/// line per chunk). With local transcription on, the first "no such route" answer on a text segment
+/// a chunk that cannot reach the hive is lost (one window warning per outage, one log line per
+/// chunk) — and its span is owed to the record as digital silence, paid at the hive's next gap
+/// answer ahead of anything newer on the channel, so the timeline the hive rebuilds stays true
+/// and the segmenter sees the lost span as silence instead of a contiguous-looking hole (#285).
+/// With local transcription on, the first "no such route" answer on a text segment
 /// also writes one capability line to the diagnostics log (#168), naming a hive that takes no
 /// text segments so support can tell it from a refused segment.
 fn spawn_sender(
@@ -528,11 +537,24 @@ fn spawn_sender(
         let mut seqs: HashMap<Channel, u64> = HashMap::new();
         let mut segments_unsupported_noted = false;
         let mut outage = Outage::default();
+        let mut lost = LostAudio::default();
         for outbound in rx {
             let (channel, operation) = match &outbound {
                 Outbound::Audio(channel, _) => (*channel, "audio send"),
                 Outbound::Text(segment) => (segment.channel, "text segment"),
             };
+            // Audio an earlier outage lost is sent as digital silence before anything newer on
+            // the channel (#285), so the record's timeline stays true.
+            send_owed_silence(
+                &app,
+                &hive,
+                &meeting_id,
+                channel,
+                &mut seqs,
+                &mut lost,
+                &mut outage,
+                &stop,
+            );
             let seq = seqs.entry(channel).or_insert(0);
             let mut attempt = 0;
             loop {
@@ -598,6 +620,11 @@ fn spawn_sender(
                         let lost_to_outage = matches!(e, HiveError::Network(_));
                         if lost_to_outage {
                             outage.failed(Instant::now());
+                            // The chunk never left the computer: its span is owed to the record
+                            // as digital silence (#285), paid once the hive answers again.
+                            if let Outbound::Audio(channel, pcm) = &outbound {
+                                lost.owe(*channel, pcm.len());
+                            }
                         } else {
                             outage.reached();
                         }
@@ -675,6 +702,196 @@ impl Outage {
     /// The hive answered: the outage, if any, is over.
     fn reached(&mut self) {
         *self = Self::default();
+    }
+}
+
+/// Audio a network outage lost before it reached the hive, per channel, in bytes (#285): the
+/// record is owed that span as digital silence — the same "nothing" the speech filter and echo
+/// suppression already send, so the frame protocol, the sample count and the upload contract
+/// do not change — because the alternative is a stream that looks contiguous and has a hole in
+/// it. The reader owes what a full send queue made it drop (paid by queueing silence ahead of
+/// newer audio on the channel); the sender owes what could not reach the hive past the
+/// two-minute hold (paid at the hive's next gap answer).
+#[derive(Debug, Default)]
+struct LostAudio(HashMap<Channel, u64>);
+
+impl LostAudio {
+    /// Records `bytes` of `channel` audio as lost.
+    fn owe(&mut self, channel: Channel, bytes: usize) {
+        *self.0.entry(channel).or_insert(0) += bytes as u64;
+    }
+
+    /// The next silence chunk owed on `channel` (`None` when nothing is): a full one-second
+    /// chunk while more than that is owed, the remainder when less is.
+    fn next_chunk(&mut self, channel: Channel) -> Option<Vec<u8>> {
+        let owed = self.0.get_mut(&channel).filter(|bytes| **bytes > 0)?;
+        let len = owed.min(audio::CHUNK_BYTES as u64) as usize;
+        *owed -= len as u64;
+        Some(vec![0u8; len])
+    }
+
+    /// Gives an undelivered silence chunk back: still owed, like the audio it stands for.
+    fn reowe(&mut self, channel: Channel, bytes: usize) {
+        self.owe(channel, bytes);
+    }
+
+    /// The bytes still owed on `channel`.
+    fn owed(&self, channel: Channel) -> u64 {
+        self.0.get(&channel).copied().unwrap_or(0)
+    }
+}
+
+/// Sends the audio a network outage lost as digital silence, ahead of anything newer on the
+/// channel (#285, decided there as its option A): the hive's gap answer (409 with the seq it
+/// expects) names where the hole starts, and the silence fills it from there, one chunk per
+/// owed second, through the same hold/retry/lose state machine as the audio itself — a
+/// recovered outage pays its debt; a still-ongoing one defers it, because silence that cannot
+/// reach the hive is owed again and the audio behind it fails the same way and is owed in its
+/// own turn. What was paid is told to the window (the record's gap notice) and the diagnostics
+/// log, once per channel and payment.
+#[allow(clippy::too_many_arguments)]
+fn send_owed_silence(
+    app: &AppHandle,
+    hive: &Hive,
+    meeting_id: &str,
+    channel: Channel,
+    seqs: &mut HashMap<Channel, u64>,
+    lost: &mut LostAudio,
+    outage: &mut Outage,
+    stop: &AtomicBool,
+) {
+    if stop.load(Ordering::SeqCst) {
+        // After Stop (or the hive ending the meeting) the meeting is ended on the hive, so a
+        // held backlog — silence included — has nowhere to go.
+        return;
+    }
+    let mut paid_chunks = 0u64;
+    'pay: while lost.owed(channel) > 0 {
+        let silence = lost.next_chunk(channel).expect("owed silence");
+        let seq = seqs.entry(channel).or_insert(0);
+        let mut attempt = 0;
+        loop {
+            match hive.audio(meeting_id, channel.as_str(), *seq, silence.clone()) {
+                Ok(()) => {
+                    outage.reached();
+                    *seq += 1;
+                    paid_chunks += 1;
+                    continue 'pay;
+                }
+                Err(HiveError::Gap { expected }) if expected != *seq => {
+                    outage.reached();
+                    record_fault(
+                        app,
+                        Component::Send,
+                        Kind::Gap,
+                        "audio send",
+                        &format!("silence out of order; the hive expects {expected}"),
+                        attempt,
+                        None,
+                    );
+                    *seq = expected;
+                }
+                Err(HiveError::Network(_))
+                    if outage.holds(Instant::now(), stop.load(Ordering::SeqCst)) =>
+                {
+                    attempt += 1;
+                    if outage.failed(Instant::now()) {
+                        let _ = app.emit("capture-warning", NETWORK_HELD);
+                        record_fault(
+                            app,
+                            Component::Send,
+                            Kind::Network,
+                            "audio send",
+                            "cannot reach the hive",
+                            attempt,
+                            None,
+                        );
+                    }
+                    thread::sleep(RETRY_DELAY);
+                }
+                Err(e) => {
+                    // The silence could not reach the hive either: it is owed again, and the
+                    // rest of the debt waits with it for the next outbound.
+                    lost.reowe(channel, silence.len());
+                    let lost_to_outage = matches!(e, HiveError::Network(_));
+                    if lost_to_outage {
+                        outage.failed(Instant::now());
+                    } else {
+                        outage.reached();
+                    }
+                    let (kind, status, error) = hive_fault(&e);
+                    if !lost_to_outage || outage.first_loss() {
+                        let _ = app.emit("capture-warning", e.to_string());
+                    }
+                    record_fault(
+                        app,
+                        Component::Send,
+                        kind,
+                        "audio send",
+                        &error,
+                        attempt,
+                        status,
+                    );
+                    *seq += 1;
+                    break 'pay;
+                }
+            }
+        }
+    }
+    if paid_chunks > 0 {
+        gap_paid(app, channel, paid_chunks);
+    }
+}
+
+/// Tells the window and the diagnostics log that a network outage's lost span was paid into the
+/// record as digital silence (#285): the window's gap notice accumulates it for the rest of the
+/// call (`record-gap`), and the log gets one summary line per channel and payment, so a hole in
+/// a transcript is readable from the log as a filled gap rather than an unexplained one.
+fn gap_paid(app: &AppHandle, channel: Channel, seconds: u64) {
+    let _ = app.emit("record-gap", seconds);
+    record_fault(
+        app,
+        Component::Send,
+        Kind::Gap,
+        "audio send",
+        &format!(
+            "{}: {seconds} s of audio lost to a network outage sent as digital silence",
+            channel.as_str()
+        ),
+        0,
+        None,
+    );
+}
+
+/// Queues one chunk of captured audio for the sender, paying the silence the record is owed on
+/// that channel first (#285): a chunk the queue cannot take is dropped and its span owed, so
+/// once there is room the lost span is queued as digital silence ahead of any newer audio on
+/// the channel and the timeline the hive rebuilds stays true instead of silently shrinking.
+/// Returns `false` when the chunk was dropped; the caller warns as before.
+fn queue_audio(
+    tx: &SyncSender<Outbound>,
+    channel: Channel,
+    chunk: Vec<u8>,
+    dropped: &mut LostAudio,
+) -> bool {
+    pay_dropped(tx, channel, dropped);
+    let len = chunk.len();
+    if tx.try_send(Outbound::Audio(channel, chunk)).is_err() {
+        dropped.owe(channel, len);
+        return false;
+    }
+    true
+}
+
+/// Queues as much of the owed silence as fits (`try_send`, so the reader never blocks on it).
+fn pay_dropped(tx: &SyncSender<Outbound>, channel: Channel, dropped: &mut LostAudio) {
+    while dropped.owed(channel) > 0 {
+        let silence = dropped.next_chunk(channel).expect("owed silence");
+        let len = silence.len();
+        if tx.try_send(Outbound::Audio(channel, silence)).is_err() {
+            dropped.reowe(channel, len);
+            return;
+        }
     }
 }
 
@@ -1019,13 +1236,14 @@ fn end_meeting(app: &AppHandle, meeting_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_stopped, helper_log_line, poll_applies, reserve_start, route_missing,
-        segments_unsupported_note, stopped_on_its_own, HiveError, Outage, Outbound,
+        capture_stopped, helper_log_line, poll_applies, queue_audio, reserve_start, route_missing,
+        segments_unsupported_note, stopped_on_its_own, HiveError, LostAudio, Outage, Outbound,
         CAPTURE_STOPPED, OUTAGE_HOLD, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
-    use crate::audio::Channel;
+    use crate::audio::{Channel, CHUNK_BYTES};
     use crate::parakeet::TextSegment;
     use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -1203,5 +1421,81 @@ mod tests {
         assert!(outage.failed(later));
         assert!(outage.holds(later + Duration::from_secs(60), false));
         assert!(outage.first_loss());
+    }
+
+    #[test]
+    fn lost_audio_is_paid_in_full_seconds_then_the_remainder() {
+        let mut lost = LostAudio::default();
+        assert_eq!(lost.owed(Channel::Mic), 0);
+        assert!(lost.next_chunk(Channel::Mic).is_none(), "nothing owed");
+        // Two seconds and a short tail (a flush chunk): full one-second chunks, then the rest.
+        lost.owe(Channel::Mic, 2 * CHUNK_BYTES + 9);
+        assert_eq!(
+            lost.next_chunk(Channel::Mic),
+            Some(vec![0u8; CHUNK_BYTES]),
+            "a full one-second chunk while more is owed"
+        );
+        assert_eq!(lost.next_chunk(Channel::Mic), Some(vec![0u8; CHUNK_BYTES]));
+        assert_eq!(lost.next_chunk(Channel::Mic), Some(vec![0u8; 9]), "the tail");
+        assert_eq!(lost.owed(Channel::Mic), 0);
+        // Each channel is owed on its own clock.
+        assert_eq!(lost.owed(Channel::Call), 0);
+    }
+
+    #[test]
+    fn undelivered_silence_is_owed_again() {
+        let mut lost = LostAudio::default();
+        lost.owe(Channel::Call, CHUNK_BYTES);
+        let silence = lost.next_chunk(Channel::Call).expect("owed");
+        assert_eq!(lost.owed(Channel::Call), 0);
+        lost.reowe(Channel::Call, silence.len());
+        assert_eq!(lost.owed(Channel::Call), CHUNK_BYTES as u64);
+    }
+
+    #[test]
+    fn a_dropped_chunk_is_paid_as_silence_ahead_of_newer_audio() {
+        let (tx, rx) = mpsc::sync_channel::<Outbound>(2);
+        let mut dropped = LostAudio::default();
+        // The queue takes two chunks...
+        assert!(queue_audio(&tx, Channel::Mic, vec![1u8; CHUNK_BYTES], &mut dropped));
+        assert!(queue_audio(&tx, Channel::Mic, vec![2u8; CHUNK_BYTES], &mut dropped));
+        // ...but not the third: it is dropped and its span owed to the record (#285).
+        assert!(!queue_audio(&tx, Channel::Mic, vec![3u8; CHUNK_BYTES], &mut dropped));
+        assert_eq!(dropped.owed(Channel::Mic), CHUNK_BYTES as u64);
+        // Once the queue has room again, the owed silence is queued ahead of the newer audio.
+        assert_eq!(rx.try_recv(), Ok(Outbound::Audio(Channel::Mic, vec![1u8; CHUNK_BYTES])));
+        assert_eq!(rx.try_recv(), Ok(Outbound::Audio(Channel::Mic, vec![2u8; CHUNK_BYTES])));
+        assert!(queue_audio(&tx, Channel::Mic, vec![4u8; CHUNK_BYTES], &mut dropped));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Outbound::Audio(Channel::Mic, vec![0u8; CHUNK_BYTES])),
+            "the lost span is paid as digital silence first"
+        );
+        assert_eq!(rx.try_recv(), Ok(Outbound::Audio(Channel::Mic, vec![4u8; CHUNK_BYTES])));
+        assert_eq!(dropped.owed(Channel::Mic), 0);
+    }
+
+    #[test]
+    fn owed_silence_waits_when_the_queue_is_still_full() {
+        let (tx, rx) = mpsc::sync_channel::<Outbound>(1);
+        let mut dropped = LostAudio::default();
+        assert!(queue_audio(&tx, Channel::Call, vec![1u8; CHUNK_BYTES], &mut dropped));
+        // The queue fills: the next chunk is dropped and owed...
+        assert!(!queue_audio(&tx, Channel::Call, vec![2u8; CHUNK_BYTES], &mut dropped));
+        // ...and when exactly one slot frees, the silence takes it — the older loss is paid
+        // first, so the newer audio is dropped and owed in its turn rather than jumping the
+        // gap (#285: the timeline the hive rebuilds stays true).
+        assert!(!queue_audio(&tx, Channel::Call, vec![3u8; CHUNK_BYTES], &mut dropped));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Outbound::Audio(Channel::Call, vec![0u8; CHUNK_BYTES])),
+            "the freed slot pays the owed silence"
+        );
+        assert_eq!(
+            dropped.owed(Channel::Call),
+            CHUNK_BYTES as u64,
+            "the newest audio is owed in its turn"
+        );
+        assert!(rx.try_recv().is_err(), "nothing else was queued");
     }
 }

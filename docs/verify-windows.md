@@ -28,6 +28,7 @@ Status of the Windows build: prototype, built in CI and shipped in every release
 7. Stop: press Stop, confirm the indicator goes away and no more audio reaches the hive. Start again, then say "betty leave" in the call: capture ends the same way.
 8. Leave the call: the prompt does not reappear.
 9. Unrecognized app: with the app still running, let any app outside the supported list use the microphone briefly (a short Voice Recorder recording, for example; note which app). It is never offered as a call, and the diagnostics log (section G) gains one `unrecognized` line naming its executable — the only signal by which a supported app's renamed executable would surface, there being no telemetry ([#257](https://github.com/hivecommons/quorum-companion/issues/257)).
+10. Network outage (once is enough, not per app): with a capture running and the other participant speaking, turn off Wi-Fi (or unplug the network) for two and a half minutes — past the two-minute hold ([#266](https://github.com/hivecommons/quorum-companion/issues/266)) — then reconnect. During the outage the window shows `cannot reach the hive; audio is held and sent in order when it is back` and, past the hold, `cannot reach the hive: <reason>`, while the capture keeps running. After the reconnect the backlog is sent, the window keeps a gap notice under the listening line for the rest of the call ("This call's record has a gap of …: audio lost while the hive could not be reached, sent as silence in its place"), and the hive's transcript is silent for the outage's span: the participant's words during it are missing, but the lines after the reconnect carry times about the outage's length after the last line before it — the timeline stays true — instead of following it at once ([#285](https://github.com/hivecommons/quorum-companion/issues/285)). The diagnostics log gains one `gap` summary line per channel (`N s of audio lost to a network outage sent as digital silence`). If you cannot pull the network for that long, record n/a.
 
 ## C. Browser Google Meet (Chrome and Edge)
 
@@ -95,6 +96,7 @@ Meet in Edge: (same fields, msedge.exe)
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B4)
 Title (optional prompt field, step B3): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail/n.a. (n.a. on v0.2.0) | not offered as a call pass/fail
+Network outage (2½ min, step B10): gap notice kept in window pass/fail/n.a. | transcript silent for the span, timeline true pass/fail/n.a. | one `gap` summary diagnostics line per channel pass/fail/n.a.
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Speech filter (on): quiet speech kept pass/fail | non-speech noise not transcribed pass/fail | filter-off comparison: (optional, what changed)
 Echo suppression (laptop speakers): other participant once, not twice pass/fail/n.a. | own speech over echo kept pass/fail/n.a.

@@ -13,6 +13,9 @@ let pending = null; // { bundle_id, app, name }
 const INT16_FULL_SCALE = 32767;
 let chime = null; // { ctx, buffer }
 let speechDevice = ""; // the saved output device id for spoken replies; empty = none
+// Seconds of this call's audio a network outage lost past the two-minute hold (#285): the lost
+// span is sent to the hive as digital silence, and the record's gap notice below accumulates it.
+let gapSeconds = 0;
 
 function show(section) {
   for (const id of ["idle", "prompt", "live"]) $(id).hidden = id !== section;
@@ -310,6 +313,9 @@ async function start() {
 function goLive(session) {
   $("live-app").textContent = session.app;
   $("replies").textContent = "";
+  gapSeconds = 0;
+  $("record-gap").hidden = true;
+  $("record-gap").textContent = "";
   status("");
   show("live");
 }
@@ -331,6 +337,14 @@ function addReplies(lines, spoken) {
     li.textContent = spoken ? `(spoken) ${l.text}` : l.text;
     list.appendChild(li);
   }
+}
+
+// "95 s" or "3 min 12 s": the span of audio this call's record lost to network outages (#285).
+function gapSpan(seconds) {
+  if (seconds < 90) return `${seconds} s`;
+  const min = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? `${min} min ${rest} s` : `${min} min`;
 }
 
 $("open-settings").addEventListener("click", () => ($("settings").hidden = !$("settings").hidden));
@@ -382,6 +396,15 @@ listen("meeting-ended", () => {
 listen("session-stopped", () => show("idle"));
 listen("capture-error", (e) => status(String(e.payload)));
 listen("capture-warning", (e) => status(String(e.payload)));
+// Audio a network outage lost past the two-minute hold is sent to the hive as digital silence,
+// so the record's timeline stays true (#285); each payment adds its seconds to the one gap
+// notice, which stays visible for the rest of the call instead of scrolling away.
+listen("record-gap", (e) => {
+  gapSeconds += Math.max(0, Number(e.payload) || 0);
+  const gap = $("record-gap");
+  gap.textContent = `This call's record has a gap of ${gapSpan(gapSeconds)}: audio lost while the hive could not be reached, sent as silence in its place.`;
+  gap.hidden = false;
+});
 // The local-transcription model downloading (percent): at a capture start (first use) or from
 // the Settings pre-download, which also mirrors the progress next to its button.
 listen("parakeet-download", (e) => {

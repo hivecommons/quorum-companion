@@ -32,9 +32,15 @@ async function loadWindow(overrides = {}) {
     },
   });
   const $ = (id) => {
-    // As in ui/index.html, the prompt and live sections and the update notice start hidden.
+    // As in ui/index.html, the prompt and live sections, the update notice and the record's
+    // gap notice start hidden.
     if (!elements.has(id)) {
-      elements.set(id, element(id === "prompt" || id === "live" || id === "update-notice"));
+      elements.set(
+        id,
+        element(
+          id === "prompt" || id === "live" || id === "update-notice" || id === "record-gap",
+        ),
+      );
     }
     return elements.get(id);
   };
@@ -104,6 +110,33 @@ test("the prompted app's call ending closes the consent prompt", async () => {
   await emit("call-ended", { bundle_id: "zoom", app: "zoom" });
   assert.strictEqual($("prompt").hidden, true);
   assert.strictEqual($("idle").hidden, false);
+});
+
+test("the record's gap notice accumulates an outage's lost seconds and resets per call", async () => {
+  const { $, emit, click } = await loadWindow({
+    start_capture: { meeting_id: "m1", app: "zoom" },
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  const gap = $("record-gap");
+  assert.strictEqual(gap.hidden, true, "no gap notice before any audio is lost");
+  // Two payments of lost audio accumulate into the one notice (#285).
+  await emit("record-gap", 60);
+  assert.strictEqual(gap.hidden, false);
+  assert.match(gap.textContent, /gap of 60 s/);
+  assert.match(gap.textContent, /sent as silence/);
+  await emit("record-gap", 70);
+  assert.match(gap.textContent, /gap of 2 min 10 s/, "payments add up");
+  // The next call starts with a clean record.
+  await click("stop");
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  assert.strictEqual(gap.hidden, true, "the notice is cleared for the next call");
+  assert.strictEqual(gap.textContent, "");
+  await emit("record-gap", 30);
+  assert.match(gap.textContent, /gap of 30 s/);
 });
 
 test("Test Betty's voice plays into the device picked in Speak through", async () => {
