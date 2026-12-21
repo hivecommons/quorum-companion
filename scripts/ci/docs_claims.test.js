@@ -330,3 +330,36 @@ test("release-cut.md's version bump names exactly the files that carry the app v
       "files — change the runbook in the same PR as the crate or lockfile it added or removed"
   );
 });
+
+test("the PR template's doc checklist covers every hand-written doc", () => {
+  // The template's doc list went stale once: it named design.md, verify-windows.md and
+  // verify-linux.md while docs/ had also gained verify-macos.md and verify-toggles.md, and it
+  // never named NOTICE or the runbooks (#224) — so a contributor changing a Settings toggle or
+  // anything the macOS procedure checks was not told those docs need updating in the same PR.
+  // A doc is covered when the checklist names the file or the tree it lives in (README.md,
+  // CONTRIBUTING.md and NOTICE live at the root and are named); a doc added to docs/ or
+  // runbooks/ is covered by its tree without the template changing.
+  const line = read(".github/PULL_REQUEST_TEMPLATE.md")
+    .split("\n")
+    .find((l) => l.includes("The docs change with the code"));
+  assert.ok(
+    line !== undefined,
+    '.github/PULL_REQUEST_TEMPLATE.md has no "The docs change with the code" checklist item'
+  );
+  const covered = (doc) =>
+    line.includes(`\`${doc}\``) ||
+    (doc.includes("/") && line.includes(`\`${doc.split("/")[0]}/\``));
+  const handWritten = ["README.md", "CONTRIBUTING.md", "NOTICE"];
+  for (const dir of ["docs", "runbooks"]) {
+    for (const entry of fs.readdirSync(path.join(root, dir))) {
+      if (entry.endsWith(".md")) handWritten.push(`${dir}/${entry}`);
+    }
+  }
+  for (const doc of handWritten) {
+    assert.ok(
+      covered(doc),
+      `the PR template's doc checklist names neither ${doc} nor its tree — a PR changing ` +
+        "what it describes would not be told to update it in the same PR"
+    );
+  }
+});
