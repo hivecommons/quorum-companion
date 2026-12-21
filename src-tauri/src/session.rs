@@ -205,7 +205,13 @@ pub(crate) fn start_blocking(
         local,
         barge.enabled().then(|| barge.clone()),
     );
-    spawn_sender(app.clone(), hive.clone(), meeting.id.clone(), rx, stop.clone());
+    spawn_sender(
+        app.clone(),
+        hive.clone(),
+        meeting.id.clone(),
+        rx,
+        stop.clone(),
+    );
     let speaker = spawn_speaker(
         app.clone(),
         hive.clone(),
@@ -1014,8 +1020,8 @@ fn end_meeting(app: &AppHandle, meeting_id: &str) {
 mod tests {
     use super::{
         capture_stopped, helper_log_line, poll_applies, reserve_start, route_missing,
-        segments_unsupported_note, stopped_on_its_own, HiveError, Outage, Outbound, CAPTURE_STOPPED,
-        OUTAGE_HOLD, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
+        segments_unsupported_note, stopped_on_its_own, HiveError, Outage, Outbound,
+        CAPTURE_STOPPED, OUTAGE_HOLD, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::Channel;
     use crate::parakeet::TextSegment;
@@ -1186,7 +1192,10 @@ mod tests {
         let mut outage = Outage::default();
         outage.failed(start);
         assert!(outage.first_loss());
-        assert!(!outage.first_loss(), "one window warning per outage, not per chunk");
+        assert!(
+            !outage.first_loss(),
+            "one window warning per outage, not per chunk"
+        );
         outage.reached();
         // The next outage is held again from its own start and warns again.
         let later = start + OUTAGE_HOLD * 2;
