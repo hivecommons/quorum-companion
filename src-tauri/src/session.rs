@@ -725,7 +725,7 @@ impl LostAudio {
     /// chunk while more than that is owed, the remainder when less is.
     fn next_chunk(&mut self, channel: Channel) -> Option<Vec<u8>> {
         let owed = self.0.get_mut(&channel).filter(|bytes| **bytes > 0)?;
-        let len = owed.min(audio::CHUNK_BYTES as u64) as usize;
+        let len = (*owed).min(audio::CHUNK_BYTES as u64) as usize;
         *owed -= len as u64;
         Some(vec![0u8; len])
     }
