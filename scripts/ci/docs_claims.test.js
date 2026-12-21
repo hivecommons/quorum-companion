@@ -152,3 +152,66 @@ test("the docs do not deny that a hand run of the release workflow builds the ma
       "macos job runs on a hand dispatch too — change the runbook in the same PR as the workflow"
   );
 });
+
+test("README's Supported meeting apps table names exactly the apps each capture table lists", () => {
+  // The README's "Supported meeting apps" section is the documented supported-app list (decided
+  // on #214): each row must name exactly the apps that platform's capture-helper table
+  // recognizes, so a table entry and its documentation change in the same PR.
+  const section = read("README.md").split("## Supported meeting apps\n")[1];
+  assert.ok(section !== undefined, 'README.md has no "## Supported meeting apps" section');
+  const documented = {};
+  for (const [, platform, cell] of section
+    .split("\n## ")[0]
+    .matchAll(/^\| ([A-Za-z][A-Za-z ]*) \| (.+) \|$/gm)) {
+    documented[platform] = new Set(cell.split(",").map((name) => name.trim()));
+  }
+
+  // Windows and Linux name each app in its table's third quoted argument.
+  const rustNames = (file) =>
+    new Set(
+      [...read(file).matchAll(/meeting_app\(\s*"[^"]*",\s*"[^"]*",\s*"([^"]*)"/g)].map((m) => m[1])
+    );
+
+  // macOS's table holds bundle ids, not display names; map each bundle to the product name the
+  // README uses. A bundle missing from the map fails below, so a new table entry cannot skip
+  // its README line.
+  const MACOS_BUNDLES = {
+    "us.zoom.xos": "Zoom",
+    "com.microsoft.teams2": "Microsoft Teams",
+    "com.microsoft.teams": "Microsoft Teams",
+    "com.tinyspeck.slackmacgap": "Slack",
+    "Cisco-Systems.Spark": "Webex",
+    "com.cisco.webexmeetingsapp": "Webex",
+    "com.google.Chrome": "Google Chrome",
+    "com.microsoft.edgemac": "Microsoft Edge",
+    "company.thebrowser.Browser": "Arc",
+    "com.apple.Safari": "Safari",
+    "com.apple.WebKit": "Safari",
+  };
+  const swiftTable = read("capture/macos/main.swift").split("let meetingApps")[1].split("\n]")[0];
+  const macosNames = new Set();
+  for (const [, bundle] of swiftTable.matchAll(/\("[^"]*", "([^"]*)", "[^"]*"\)/g)) {
+    assert.ok(
+      MACOS_BUNDLES[bundle] !== undefined,
+      `capture/macos/main.swift's meetingApps table names bundle "${bundle}", which this test ` +
+        "cannot map to a product name — add it to MACOS_BUNDLES here and to the README's macOS " +
+        "row in the same PR"
+    );
+    macosNames.add(MACOS_BUNDLES[bundle]);
+  }
+
+  const expected = {
+    macOS: macosNames,
+    Windows: rustNames("capture/windows/src/apps.rs"),
+    Linux: rustNames("capture/linux/src/apps.rs"),
+  };
+  for (const [platform, names] of Object.entries(expected)) {
+    assert.ok(documented[platform] !== undefined, `README's table has no ${platform} row`);
+    assert.deepEqual(
+      [...documented[platform]].sort(),
+      [...names].sort(),
+      `README's "${platform}" row and the ${platform} capture table name different meeting apps ` +
+        "— change the docs in the same PR as the table"
+    );
+  }
+});

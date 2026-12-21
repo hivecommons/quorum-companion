@@ -6,7 +6,7 @@ It is how Betty works on Zoom without a Zoom app or bot (Zoom does not allow aut
 
 Design and comparison: [hivecommons/hive#18596](https://github.com/hivecommons/hive/issues/18596). Streaming contract: hive [docs/meetings.md, "Desktop companion"](https://github.com/hivecommons/hive/blob/HEAD/src/docs/meetings.md) and quorum [docs/contract.md, "Companion audio"](https://github.com/hivecommons/quorum/blob/main/docs/contract.md).
 
-Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows prototype** (x64, Windows 10 version 2004 or later, WASAPI process loopback) and **Linux prototype** (x86_64, PipeWire). Windows and Linux are experimental: they build in CI but have not been verified on a real call. To help verify, follow [Verify on macOS](docs/verify-macos.md), [Verify on Windows](docs/verify-windows.md) or [Verify on Linux](docs/verify-linux.md) and paste the results into a [platform verification issue](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml). If you want to use the companion on Windows or Linux, open the same form and say so: further work on these two platforms waits for that request. A platform moves to v1 prototype once a report of a verified real call lands there ([reports so far](https://github.com/hivecommons/quorum-companion/issues?q=is%3Aissue+in%3Atitle+%22Platform+verification%22)).
+Status: **macOS v1 prototype** (Apple silicon, macOS 14.2 or later), **Windows prototype** (x64, Windows 10 version 2004 or later, WASAPI process loopback) and **Linux prototype** (x86_64, PipeWire). Windows and Linux are experimental: they build in CI but have not been verified on a real call. To help verify, follow [Verify on macOS](docs/verify-macos.md), [Verify on Windows](docs/verify-windows.md) or [Verify on Linux](docs/verify-linux.md) and paste the results into a [platform verification issue](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml). If you want to use the companion on Windows or Linux, open the same form and say so: further work on these two platforms waits for that request. If your meeting app is not in the [supported list](#supported-meeting-apps), the same form is where to ask for it. A platform moves to v1 prototype once a report of a verified real call lands there ([reports so far](https://github.com/hivecommons/quorum-companion/issues?q=is%3Aissue+in%3Atitle+%22Platform+verification%22)).
 
 No real-call report has landed on any platform yet, and the companion collects
 no telemetry by design (see [Diagnostics](#diagnostics)), so those reports are
@@ -52,9 +52,23 @@ in the next release (see
 and a Releases or Homebrew install does not. That release also waits on the
 dogfood gate above: at least one real-call report on macOS.
 
+## Supported meeting apps
+
+The companion recognizes a fixed list of meeting apps, one table per platform in each capture helper (`meetingApps` in `capture/macos/main.swift`, `MEETING_APPS` in `capture/windows/src/apps.rs` and `capture/linux/src/apps.rs`). The list is the whole story: an app outside it is invisible to the companion — it is never detected automatically and never appears in the **Ask now** picker — so a call in it cannot be captured, even by hand.
+
+| Platform | Meeting apps |
+|---|---|
+| macOS | Zoom, Microsoft Teams, Slack, Webex, Google Chrome, Microsoft Edge, Arc, Safari |
+| Windows | Zoom, Microsoft Teams, Microsoft Teams (classic), Slack, Webex, Webex Meetings, Google Chrome, Microsoft Edge, Firefox, Brave, Arc |
+| Linux | Zoom, Microsoft Teams, Slack, Webex, Google Chrome, Chromium, Microsoft Edge, Brave, Firefox, Vivaldi |
+
+Browsers are in the lists because a meeting played in one — Google Meet, for instance — is captured like any other app's audio.
+
+To ask for another meeting app, open a [platform verification issue](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml) and say which app you want. It is the same form and the same rule as a platform request: additions wait for that request, and land as one more line in the platform's table. There is deliberately no setting to add an app yourself, and apps are not offered just because they use the microphone; decided on [#214](https://github.com/hivecommons/quorum-companion/issues/214), see [Supported-app list decision](docs/design.md#supported-app-list-decision) in the design doc. `scripts/ci/docs_claims.test.js` checks the table above against the three capture tables, so a new entry and its line here change in the same pull request.
+
 ## How it works
 
-1. The companion notices a meeting app start using the microphone (macOS: Core Audio process objects; Windows: WASAPI audio sessions; Zoom, Teams, Webex, Slack, Chrome, Edge, Arc, Safari, and on Windows also Firefox and Brave).
+1. The companion notices a meeting app start using the microphone (macOS: Core Audio process objects; Windows: WASAPI audio sessions). Only the apps in [Supported meeting apps](#supported-meeting-apps) are recognized.
 2. It asks **"Let Betty listen to this call?"** and shows your hive's consent notice. You tick "I told everyone in this call that Betty is listening, and they agreed" and press **Let Betty listen**. Without that, nothing is captured. **Copy notice** puts the notice on the clipboard to paste into the meeting chat.
 3. While it captures, the window shows a red **Betty is listening** indicator. The meeting app's audio (macOS: ScreenCaptureKit; Windows: WASAPI process loopback of the app and its helper processes; no virtual audio driver either way) and your microphone are sent to your hive as 16 kHz mono PCM, one second at a time, over HTTPS.
 4. Your hive transcribes both sides. Your microphone is attributed to you (the name in **Settings**), but the meeting app mixes everyone else in the call into one stream, so all of their lines are attributed to one speaker, "Call": Betty's notes cannot say which remote participant said what, and she cannot address them by name. That holds with local transcription on, too. On Discord and through Vexa she does tell people apart. See [Speaker separation decision](docs/design.md#speaker-separation-decision).
@@ -154,7 +168,7 @@ Status: **experimental prototype, not yet verified on a real call** (see [Verify
 
 - Install the `.deb` from [Releases](https://github.com/hivecommons/quorum-companion/releases) (`sudo apt install ./QuorumCompanion-X.Y.Z-linux-x64.deb`, which pulls in `pipewire-bin` and `pulseaudio-utils`), or make the AppImage executable and run it (it needs `pw-dump`, `pw-record` and, for the fallback, `parec` and `pactl` from the system).
 - Call audio: the companion records **only the meeting app's own output stream** (PipeWire per-node capture: `pw-record --target <the app's stream node>`), never the whole speaker mix and with no virtual device. Where `pw-record` cannot do that (an older PipeWire such as 0.3.48, or a session manager that refuses the link) it records the same stream through pipewire-pulse (`parec --monitor-stream=<the app's sink-input>`). The microphone is the default source.
-- Call detection: a meeting app (Zoom, Teams for Linux, Slack, Webex, Chrome, Chromium, Edge, Brave, Firefox, Vivaldi) has a running PipeWire recording stream, i.e. it uses the microphone. The app id the window shows is the executable name (`zoom`, `teams-for-linux`, `chrome`, ...).
+- Call detection: a meeting app (see [Supported meeting apps](#supported-meeting-apps)) has a running PipeWire recording stream, i.e. it uses the microphone. The app id the window shows is the executable name (`zoom`, `teams-for-linux`, `chrome`, ...).
 - The companion token is kept in the **Secret Service** keyring (GNOME Keyring, KWallet with its Secret Service enabled, or KeePassXC), one entry per hive URL under the service `dev.hivecommons.quorum-companion`. Without a Secret Service provider (some minimal window-manager setups), saving the token fails with an error; install and unlock one (for example `gnome-keyring`) first. Settings are in `~/.config/dev.hivecommons.quorum-companion/`.
 - CI builds the `.deb` and the AppImage on Ubuntu 22.04 (`scripts/build-linux.sh`: the Rust helper in `capture/linux`, the icons, then `tauri build --bundles deb,appimage`) and unit-tests the helper's platform-independent logic (resampler, framing, app lookup, stream choice, detection). Design notes: [docs/design.md](docs/design.md#linux-capture-module).
 

@@ -1,5 +1,5 @@
 name: Real-call platform verification
-description: Paste a verification result from a real call, or say you want to use the companion on a platform.
+description: Paste a verification result from a real call, or say you want to use the companion on a platform or with another meeting app.
 title: "Platform verification: "
 labels: ["help wanted"]
 body:
@@ -9,6 +9,7 @@ body:
         The Windows and Linux builds ship in every release but have not yet been verified on a real call; macOS, the v1 platform, now has the same procedure.
         Use this form either to paste the results of [Verify on macOS](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-macos.md) / [Verify on Windows](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-windows.md) / [Verify on Linux](https://github.com/hivecommons/quorum-companion/blob/main/docs/verify-linux.md), or just to say you want to use the companion there.
         A request to use it is the signal the maintainers wait for before investing further, so a short one is welcome.
+        It is also where to ask for a meeting app: the companion recognizes a fixed list per platform (the README's "Supported meeting apps"), and an addition waits for a request made here.
         The project collects no telemetry, so these reports are also how it learns the companion works on real meetings: maintainers and community members dogfood macOS through the same form, one consented real call per release cycle.
         Never paste a companion token.
   - type: dropdown
@@ -29,13 +30,14 @@ body:
         - Verification result (I ran the procedure)
         - Dogfood report (my own hive meeting, per the release-cycle loop)
         - I want to use the companion on this platform
+        - I want to use the companion with another meeting app
     validations:
       required: true
   - type: input
     id: system
     attributes:
       label: OS version and meeting apps
-      description: "For example: macOS 15.2, Apple silicon, Zoom and Safari Meet; or Windows 11 23H2, Zoom and Teams; or Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5, Zoom."
+      description: "For example: macOS 15.2, Apple silicon, Zoom and Safari Meet; or Windows 11 23H2, Zoom and Teams; or Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5, Zoom. To ask for an app the companion does not list, name it here."
     validations:
       required: true
   - type: textarea
