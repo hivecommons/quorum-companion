@@ -19,6 +19,7 @@ capture/common/              quorum-capture-common: resampler, PCM conversion, f
 src-tauri/src/main.rs        Tauri app: commands, detection, consent prompt
 src-tauri/src/audio.rs       helper frame protocol, 1 s chunker
 src-tauri/src/denoise.rs     capture speech filter: high-pass, RNNoise, Silero VAD
+src-tauri/src/echo.rs        cross-channel duplicate suppression: `mic` windows that only repeat the `call` sent as digital silence
 src-tauri/src/diagnostics.rs bounded local diagnostics log (ring buffer) for runtime faults and absent hive capabilities
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/session.rs     capture session: start, reader/sender/turn/speaker/replies threads, stop
@@ -53,7 +54,7 @@ Before the chunker, each channel runs through `denoise.rs`, on by default and sw
 
 Silero decides per 32 ms window whether it is speech; a window it rejects, and any window outside a two-window hangover after speech, is sent as **digital silence**. This is additive: the frame protocol, the sample count and the upload contract do not change, and quorum's segmenter (`src/companion/segmenter.ts`, RMS 500 with a 500 ms silence window) keeps working exactly as before, because digital silence is silence to it. The stage never drops audio; if the model cannot load it fails open (high-pass and RNNoise still run, every window is kept). `vad_threshold` in Settings (default 0.5) trades quiet speech against background noise.
 
-Neither part cancels echo: on laptop speakers the microphone still hears the call, and Silero keeps it because it is speech. See "Echo".
+Neither part cancels echo: on laptop speakers the microphone still hears the call, and Silero keeps it because it is speech. The same switch also runs cross-channel duplicate suppression (`echo.rs`) ahead of the filter, which sends `mic` windows that only repeat the call as digital silence. See "Echo".
 
 #### Cost to transcription (unmeasured)
 
@@ -177,7 +178,14 @@ Paths 1 and 2 are judged on the same consented real fixture that #148 asks for (
 
 ### Echo
 
-Without headphones the microphone also hears the speakers, so the call can be transcribed twice. v1 recommends headphones. A later version can use voice processing on the microphone input (AVAudioEngine `setVoiceProcessingEnabled`) or drop `mic` segments that duplicate a `call` segment.
+Without headphones the microphone also hears the speakers, so the call can be transcribed twice. Headphones still give the cleanest result. Since [#201](https://github.com/hivecommons/quorum-companion/issues/201) (path 2 of the decision below), `echo.rs` suppresses the duplicate on the companion:
+
+- Each 100 ms `mic` window is compared with the `call` audio at every speaker-to-microphone delay up to 500 ms (and up to 50 ms the other way, for channels that start a little apart), at 4 kHz. When its normalized correlation with the call reaches 0.6 at some delay, by magnitude, the window only repeats the call and is sent as digital silence. A window quieter than RMS 100 is left alone.
+- It is a similarity test, not time overlap: when the person talks over someone in the call, their own voice lowers the correlation and the window is kept, echo included. Speech that is much quieter than the echo can still be lost, which is what the fixture judges.
+- It runs on the raw frames, ahead of the speech filter, and is switched with it ("Clean up audio on this computer before sending it"): with the filter off every byte passes through. `call` audio is never changed. `mic` audio waits for the call audio that covers it, at most one second, and is never dropped, so the frame protocol, the sample count and the upload contract stay the same.
+- With PCM upload, quorum's segmenter sees the silenced windows as silence. With local transcription on, the parakeet segmenter cuts no utterance from them, so a duplicated `mic` utterance is never sent to `POST .../segments`.
+
+The 0.6 threshold and the delay range are first values, to be judged on the laptop-speakers case of the consented fixture (#148, #194) as described below.
 
 #### Echo decision
 
@@ -191,7 +199,7 @@ Nothing tracked that "later version". The speech filter does not remove echo (se
    A plain time-overlap rule would also drop the person's real speech whenever they talk over someone in the call. So the match needs a similarity test between the two channels (for example, correlation at the speaker-to-microphone delay), not just overlapping times.
 3. **Stay headphones-only on purpose.** Headphones stay the documented answer, and echo suppression stays out of scope. #154 then records echo as an accepted cause of false barge-in fires.
 
-Paths 1 and 2 are judged on the consented real fixture that #148 asks for; the session that produces the fixture is tracked on [#194](https://github.com/hivecommons/quorum-companion/issues/194) (#193). Its laptop-speakers case is already on that list (see "Early end-of-turn (smart-turn)", "Enablement decision"). The fixture counts duplicated `call` speech that is left in `mic`, and the person's own speech that is wrongly removed. Path 1 can start with a cheap macOS-only experiment, since it is one call on the v1 platform. Until #159 is decided, v1 recommends headphones and nothing in the capture or upload path changes.
+Paths 1 and 2 are judged on the consented real fixture that #148 asks for; the session that produces the fixture is tracked on [#194](https://github.com/hivecommons/quorum-companion/issues/194) (#193). Its laptop-speakers case is already on that list (see "Early end-of-turn (smart-turn)", "Enablement decision"). The fixture counts duplicated `call` speech that is left in `mic`, and the person's own speech that is wrongly removed. Path 1 can start with a cheap macOS-only experiment, since it is one call on the v1 platform. #159 took path 2, with the macOS experiment alongside it; path 2 is built (see "Echo" above, #201) and its numbers wait for that fixture.
 
 ## Linux capture module
 
@@ -275,4 +283,4 @@ Revisit when there is evidence to judge either path on: the shared consented fix
 
 ## Not in v1
 
-Linux on aarch64, Windows on Arm, Intel Macs, automatic echo suppression (tracked on [#159](https://github.com/hivecommons/quorum-companion/issues/159), see "Echo decision"), auto-start at login, a menu-bar-only mode, an in-app update check or updater (tracked on [#165](https://github.com/hivecommons/quorum-companion/issues/165), see "Update path decision"), a guided setup for Betty's voice (path 2 of [#176](https://github.com/hivecommons/quorum-companion/issues/176), see "Setup path decision"), telling apart the people on the other end of the call (decided on [#184](https://github.com/hivecommons/quorum-companion/issues/184), see "Speaker separation decision").
+Linux on aarch64, Windows on Arm, Intel Macs, echo cancellation at capture (voice processing; the macOS experiment stays open on [#159](https://github.com/hivecommons/quorum-companion/issues/159), see "Echo decision"), auto-start at login, a menu-bar-only mode, an in-app update check or updater (tracked on [#165](https://github.com/hivecommons/quorum-companion/issues/165), see "Update path decision"), a guided setup for Betty's voice (path 2 of [#176](https://github.com/hivecommons/quorum-companion/issues/176), see "Setup path decision"), telling apart the people on the other end of the call (decided on [#184](https://github.com/hivecommons/quorum-companion/issues/184), see "Speaker separation decision").
