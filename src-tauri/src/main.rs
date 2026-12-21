@@ -20,6 +20,7 @@
 mod audio;
 mod denoise;
 mod diagnostics;
+mod echo;
 mod hive;
 mod ort_runtime;
 mod parakeet;

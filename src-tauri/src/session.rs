@@ -22,8 +22,8 @@ use crate::diagnostics::{Component, Kind};
 use crate::hive::{Hive, HiveError, Speech, StartRequest};
 use crate::parakeet::{self, TextSegment};
 use crate::{
-    client, config_dir, denoise, fault, helper_command, hive_fault, record_fault, resource_dir,
-    settings, smart_turn, spawn_helper, speech, tone, turn, AppState, SessionView,
+    client, config_dir, denoise, echo, fault, helper_command, hive_fault, record_fault,
+    resource_dir, settings, smart_turn, spawn_helper, speech, tone, turn, AppState, SessionView,
 };
 
 /// What to check when the helper stops on its own.
@@ -319,55 +319,13 @@ fn spawn_reader(
                 }
             }
         });
+        // Cross-channel duplicate suppression (echo.rs, #201) runs on the raw frames, before the
+        // speech filter, and is switched with it: with the filter off every byte passes through.
+        let mut echo = echo::EchoSuppressor::new(filter.enabled);
         loop {
-            match audio::read_frame(&mut reader) {
-                Ok(Some((channel, pcm))) => {
-                    let filtered = match filters.get_mut(&channel) {
-                        Some(f) => f.process(&pcm),
-                        None => pcm,
-                    };
-                    // The early-turn gate watches the same bytes the chunker sends, so it sees
-                    // exactly what the hive's own segmenter sees. It never blocks.
-                    if let Some(early) = early_turn.as_mut() {
-                        early.push(channel, &filtered);
-                    }
-                    match &local {
-                        Some(pipeline) => {
-                            let segments = pipeline
-                                .lock()
-                                .ok()
-                                .map(|mut p| p.push(channel, &filtered))
-                                .unwrap_or_default();
-                            for segment in segments {
-                                if tx.try_send(Outbound::Text(segment)).is_err() {
-                                    let _ = app.emit("capture-warning", QUEUE_FULL);
-                                    fault(
-                                        &app,
-                                        Component::Send,
-                                        Kind::Internal,
-                                        "queue text segment",
-                                        QUEUE_FULL,
-                                    );
-                                }
-                            }
-                        }
-                        None => {
-                            for chunk in chunkers.entry(channel).or_default().push(&filtered) {
-                                if tx.try_send(Outbound::Audio(channel, chunk)).is_err() {
-                                    let _ = app.emit("capture-warning", QUEUE_FULL);
-                                    fault(
-                                        &app,
-                                        Component::Send,
-                                        Kind::Internal,
-                                        "queue audio",
-                                        QUEUE_FULL,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-                Ok(None) => break,
+            let (frames, ended) = match audio::read_frame(&mut reader) {
+                Ok(Some((channel, pcm))) => (echo.push(channel, &pcm), false),
+                Ok(None) => (echo.flush(), true),
                 Err(e) => {
                     let message = format!("capture helper: {e}");
                     let _ = app.emit("capture-error", &message);
@@ -378,8 +336,57 @@ fn spawn_reader(
                         "read frame",
                         &message,
                     );
-                    break;
+                    (echo.flush(), true)
                 }
+            };
+            for (channel, pcm) in frames {
+                let filtered = match filters.get_mut(&channel) {
+                    Some(f) => f.process(&pcm),
+                    None => pcm,
+                };
+                // The early-turn gate watches the same bytes the chunker sends, so it sees
+                // exactly what the hive's own segmenter sees. It never blocks.
+                if let Some(early) = early_turn.as_mut() {
+                    early.push(channel, &filtered);
+                }
+                match &local {
+                    Some(pipeline) => {
+                        let segments = pipeline
+                            .lock()
+                            .ok()
+                            .map(|mut p| p.push(channel, &filtered))
+                            .unwrap_or_default();
+                        for segment in segments {
+                            if tx.try_send(Outbound::Text(segment)).is_err() {
+                                let _ = app.emit("capture-warning", QUEUE_FULL);
+                                fault(
+                                    &app,
+                                    Component::Send,
+                                    Kind::Internal,
+                                    "queue text segment",
+                                    QUEUE_FULL,
+                                );
+                            }
+                        }
+                    }
+                    None => {
+                        for chunk in chunkers.entry(channel).or_default().push(&filtered) {
+                            if tx.try_send(Outbound::Audio(channel, chunk)).is_err() {
+                                let _ = app.emit("capture-warning", QUEUE_FULL);
+                                fault(
+                                    &app,
+                                    Component::Send,
+                                    Kind::Internal,
+                                    "queue audio",
+                                    QUEUE_FULL,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            if ended {
+                break;
             }
         }
         // Filters buffer up to one 32 ms window; flush their tails before the chunks' last part.
