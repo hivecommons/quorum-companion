@@ -29,6 +29,7 @@ mod smart_turn;
 mod speech;
 mod tone;
 mod turn;
+mod update;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -68,6 +69,7 @@ struct SettingsView {
     vad_threshold: f32,
     smart_turn: bool,
     transcribe_locally: bool,
+    check_for_updates: bool,
     has_token: bool,
 }
 
@@ -200,6 +202,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         vad_threshold: s.vad_threshold,
         smart_turn: s.smart_turn,
         transcribe_locally: s.transcribe_locally,
+        check_for_updates: s.check_for_updates,
         has_token,
     })
 }
@@ -217,6 +220,7 @@ fn save_settings(
     vad_threshold: f32,
     smart_turn: bool,
     transcribe_locally: bool,
+    check_for_updates: bool,
     token: Option<String>,
 ) -> Result<SettingsView, String> {
     let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
@@ -233,12 +237,41 @@ fn save_settings(
             vad_threshold: vad_threshold.clamp(0.0, 1.0),
             smart_turn,
             transcribe_locally,
+            check_for_updates,
         },
     )?;
     if let Some(t) = token {
         settings::set_token(&url, &t)?;
     }
     get_settings(app)
+}
+
+/// The update check asks GitHub at most once per launch (#165): the first `check_update` that
+/// gets past the setting claims it, so a window reload cannot ask a second time.
+static UPDATE_CHECKED: AtomicBool = AtomicBool::new(false);
+
+/// Claims the once-per-launch update check: true when this call is the first in the process.
+fn reserve_update_check(checked: &AtomicBool) -> bool {
+    !checked.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The startup update check (#165, decided as its option A): asks GitHub's releases API for the
+/// latest release at most once per launch and returns it when it is newer than this copy, for
+/// the window to link. It downloads and installs nothing, and is silent when offline or the
+/// request fails; the Settings toggle `check_for_updates` (on by default) turns it off.
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<update::Update>, String> {
+    let current = app.package_info().version.to_string();
+    let enabled = config_dir(&app)
+        .map(|dir| settings::load(&dir).check_for_updates)
+        .unwrap_or(true);
+    if !enabled || !reserve_update_check(&UPDATE_CHECKED) {
+        return Ok(None);
+    }
+    let api = update::LATEST_RELEASE_API;
+    tauri::async_runtime::spawn_blocking(move || update::check(api, &current))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Whether the local-transcription model is already on this computer, and how big it is, so the
@@ -466,7 +499,8 @@ fn main() {
             start_capture,
             stop_capture,
             parakeet_status,
-            recent_diagnostics
+            recent_diagnostics,
+            check_update
         ])
         .setup(|app| {
             start_detector(app.handle());
@@ -489,12 +523,21 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{hive_fault, should_emit, HiveError};
+    use super::{hive_fault, reserve_update_check, should_emit, HiveError};
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn call_started_is_dropped_when_offer_is_off() {
         assert!(!should_emit("call_started", false));
         assert!(should_emit("call_started", true));
+    }
+
+    #[test]
+    fn the_update_check_runs_at_most_once_per_launch() {
+        let checked = AtomicBool::new(false);
+        assert!(reserve_update_check(&checked));
+        assert!(!reserve_update_check(&checked));
+        assert!(!reserve_update_check(&checked));
     }
 
     #[test]

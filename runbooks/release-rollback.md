@@ -11,11 +11,15 @@ There is no in-app updater: an installed copy only changes when a person
 reinstalls. A rollback therefore means stopping new installs of the bad
 version and telling people how to go back, then fixing forward.
 
-Nothing reaches a copy that is already installed: the app does not check for
-new versions, so "telling people" means release notes, the issue tracker and
-the hive. Whether the app should learn about new versions is tracked on
-[#165](https://github.com/hivecommons/quorum-companion/issues/165) (see
-"Update path decision" in `docs/design.md`).
+Installed copies do learn that a new version exists: once per launch, with
+"Check for updates when the app starts" on (it is on by default and can be
+turned off in Settings), the app asks GitHub's `releases/latest` for the
+newest release and shows a notice linking it (see "Updates" in
+`docs/design.md`). It installs nothing. Containment therefore reaches
+installed copies through that check: `releases/latest` skips pre-releases,
+so the demote step below also stops the notice from offering the bad
+version. People who turned the check off are reached only by release notes,
+the issue tracker and the hive.
 
 ## Rules
 
@@ -45,8 +49,9 @@ the hive. Whether the app should learn about new versions is tracked on
 
 ## Contain
 
-1. Demote the bad release so the README's Releases link and the cask's
-   `livecheck` (`strategy :github_latest`) no longer point at it, and mark the
+1. Demote the bad release so the README's Releases link, the cask's
+   `livecheck` (`strategy :github_latest`) and the app's update check (it
+   asks `releases/latest`) no longer point at it, and mark the
    last good release as Latest:
 
    ```sh

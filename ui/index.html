@@ -12,6 +12,8 @@
     <button id="open-settings" class="link" type="button">Settings</button>
   </header>
 
+  <p id="update-notice" class="hint" hidden></p>
+
   <section id="settings" hidden>
     <h2>Your hive</h2>
     <label>Hive URL <input id="hive-url" type="url" placeholder="https://your-hive.example" autocomplete="off"></label>
@@ -44,6 +46,9 @@
     </div>
     <p class="hint">Plays Betty's chime three times into the device above (only outside a call Betty is listening to). Open your meeting app's microphone test first: its meter should move for the three chimes and for your own voice. If it moves for only one of them, follow "Wiring your microphone and Betty together" in the README. Nothing is sent to your hive.</p>
     <div class="row"><button id="save-settings" type="button">Save</button><span id="settings-status" class="hint"></span></div>
+    <h2>Updates</h2>
+    <label class="check"><input id="check-updates" type="checkbox" checked> Check for updates when the app starts</label>
+    <p class="hint">Once per launch the companion asks GitHub (<code>api.github.com</code>) which release is the latest and, when one is newer than yours, shows a notice with a link to it in the window. It downloads and installs nothing and sends no token; GitHub sees your IP address, so turn this off if you do not want that. To update, install the new release from Releases, or run <code>brew upgrade --cask hivecommons/hive/quorum-companion</code> if you used Homebrew.</p>
     <h2>About</h2>
     <p class="hint">Quorum Companion (Apache-2.0), from <a href="https://github.com/hivecommons/quorum-companion" target="_blank" rel="noopener">Hive Commons</a>. Speech detection by Silero VAD (MIT) and noise suppression by RNNoise (BSD-3-Clause). Local transcription, when you turn it on, uses the Parakeet TDT 0.6B v3 model (Copyright (c) NVIDIA Corporation, CC-BY-4.0, downloaded on first use) through code adapted from Meetily (MIT) and ONNX Runtime (MIT). See the NOTICE file in the repository for the full attributions.</p>
   </section>
