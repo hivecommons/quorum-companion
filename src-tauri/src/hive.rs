@@ -433,7 +433,9 @@ mod tests {
 
     impl std::error::Error for Level {
         fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-            self.inner.as_ref().map(|l| l as &(dyn std::error::Error + 'static))
+            self.inner
+                .as_ref()
+                .map(|l| l as &(dyn std::error::Error + 'static))
         }
     }
 
