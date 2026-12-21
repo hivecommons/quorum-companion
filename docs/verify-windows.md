@@ -14,7 +14,7 @@ Status of the Windows build: prototype, built in CI and shipped in every release
 
 1. Run the `.msi`. SmartScreen warns once: More info, Run anyway. The app installs and starts.
 2. Also test the portable `.zip` once: unzip to a new folder, confirm `Quorum Companion.exe` and `quorum-capture.exe` sit together, run it.
-3. In Settings enter the hive URL, your display name and the token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails), and save.
+3. In Settings enter the hive URL, your display name and the token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
 4. Open Credential Manager, Windows Credentials, Generic Credentials: an entry under `dev.hivecommons.quorum-companion` exists. Do not copy the secret into the issue. Restart the app: it still has the token (no re-entry).
 
 ## B. Zoom or new Teams desktop app (repeat per app)

@@ -15,7 +15,7 @@ This is the exact human procedure. Do every step; record each result in the temp
 ## A. Install
 
 1. Homebrew: `brew install --cask hivecommons/hive/quorum-companion`; or download the `.dmg` from Releases and drag **Quorum Companion** to Applications. Either way macOS says once that it cannot verify the developer: **System Settings, Privacy & Security**, scroll to the message about Quorum Companion and click **Open Anyway**, then confirm.
-2. In Settings enter the hive URL, your display name and the token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails), and save.
+2. In Settings enter the hive URL, your display name and the token, press **Test connection** (it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
 3. Open Keychain Access and search for `dev.hivecommons.quorum-companion`: an entry exists whose account is the hive URL (one token per hive URL). Do not copy the secret into the issue. Restart the app: it still has the token (no re-entry).
 
 ## B. Zoom, Teams, Slack or Webex desktop app (repeat per app)

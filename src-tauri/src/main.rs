@@ -181,6 +181,13 @@ fn hive_fault(e: &HiveError) -> (Kind, Option<u16>, String) {
             format!("hive answered {status}"),
         ),
         HiveError::Network(_) => (Kind::Network, None, "cannot reach the hive".to_string()),
+        // A trust failure keeps the network kind but its own message (#282), so the log tells a
+        // private-CA hive from an outage; the chain's text (which names the URL) is not recorded.
+        HiveError::Trust(_) => (
+            Kind::Network,
+            None,
+            "cannot trust the hive's certificate".to_string(),
+        ),
         HiveError::Config(message) => (Kind::Config, None, message.clone()),
     }
 }
@@ -716,6 +723,16 @@ mod tests {
         assert_eq!(status, None);
         assert!(!error.contains("https://"));
         assert!(!error.contains("hive.example"));
+    }
+
+    #[test]
+    fn a_trust_fault_is_recorded_by_name_without_the_chain() {
+        let e = HiveError::Trust("invalid peer certificate: UnknownIssuer".into());
+        let (kind, status, error) = hive_fault(&e);
+        assert_eq!(kind, crate::diagnostics::Kind::Network);
+        assert_eq!(status, None);
+        // Exactly the fixed message: no chain text, no URL, no certificate detail.
+        assert_eq!(error, "cannot trust the hive's certificate");
     }
 
     #[test]

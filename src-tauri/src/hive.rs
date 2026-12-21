@@ -1,7 +1,9 @@
 //! The hive's companion API (hive docs/meetings.md, "Desktop companion").
 //!
 //! Every request carries the per-user companion token in `X-Hive-Companion-Token`; the hive
-//! admits it on `/api/companion/*` only. TLS is required except for a hive on this machine.
+//! admits it on `/api/companion/*` only. TLS is required except for a hive on this machine, and
+//! the hive's certificate is validated against the public root set bundled in the app (#282): a
+//! hive behind a private CA is refused by name ([`HiveError::Trust`]), not as an unreachable host.
 
 use std::time::Duration;
 
@@ -21,6 +23,10 @@ pub enum HiveError {
     Status { status: u16, message: String },
     /// The request did not complete.
     Network(String),
+    /// The hive was reached but its certificate did not validate against the bundled public
+    /// roots (#282): a private-CA hive (or an expired or mis-issued certificate), named as
+    /// itself so it is not mistaken for an unreachable one.
+    Trust(String),
     /// The settings are not usable (bad URL, no token).
     Config(String),
 }
@@ -33,6 +39,12 @@ impl std::fmt::Display for HiveError {
             }
             HiveError::Status { status, message } => write!(f, "hive answered {status}: {message}"),
             HiveError::Network(m) => write!(f, "cannot reach the hive: {m}"),
+            HiveError::Trust(m) => write!(
+                f,
+                "cannot trust the hive's certificate: {m}; the companion validates the hive \
+                 against public certificate authorities only (the root set bundled in the app), \
+                 so a hive behind a private one cannot be connected to yet"
+            ),
             HiveError::Config(m) => write!(f, "{m}"),
         }
     }
@@ -166,9 +178,7 @@ impl Hive {
     }
 
     fn send(builder: RequestBuilder) -> Result<Response, HiveError> {
-        let resp = builder
-            .send()
-            .map_err(|e| HiveError::Network(e.to_string()))?;
+        let resp = builder.send().map_err(transport_error)?;
         if resp.status().is_success() {
             return Ok(resp);
         }
@@ -302,6 +312,34 @@ impl Hive {
     }
 }
 
+/// A send that failed before the hive answered, sorted into a trust failure (the hive's
+/// certificate did not validate against the bundled public roots, #282) or an ordinary network
+/// error. reqwest reports both as one error type, so the chain's text tells them apart (see
+/// [`certificate_detail`]).
+fn transport_error(e: reqwest::Error) -> HiveError {
+    match certificate_detail(&e) {
+        Some(detail) => HiveError::Trust(detail),
+        None => HiveError::Network(e.to_string()),
+    }
+}
+
+/// The first level of an error chain that names a certificate, if any: the detail of a rejected
+/// hive certificate ("invalid peer certificate: UnknownIssuer", an expired certificate, a fatal
+/// `CertificateUnknown` alert, ...). rustls names the certificate in every trust failure, and no
+/// DNS, timeout or refused-connection message does, so the word cannot appear in a chain that is
+/// not one. `&dyn Error` so a test can walk the same chain a real rustls failure produces.
+fn certificate_detail(e: &(dyn std::error::Error + 'static)) -> Option<String> {
+    let mut level: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = level {
+        let message = err.to_string();
+        if message.to_lowercase().contains("cert") {
+            return Some(message);
+        }
+        level = err.source();
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +388,85 @@ mod tests {
             .to_string(),
             "hive answered 403: nope"
         );
+        assert_eq!(
+            HiveError::Network("no route to host".into()).to_string(),
+            "cannot reach the hive: no route to host"
+        );
+        // A trust failure names itself, so a private-CA hive is not read as an unreachable one.
+        assert_eq!(
+            HiveError::Trust("invalid peer certificate: UnknownIssuer".into()).to_string(),
+            "cannot trust the hive's certificate: invalid peer certificate: UnknownIssuer; the \
+             companion validates the hive against public certificate authorities only (the root \
+             set bundled in the app), so a hive behind a private one cannot be connected to yet"
+        );
+    }
+
+    /// One level of a synthetic error chain, standing in for the reqwest → hyper → rustls chain
+    /// a failed TLS handshake produces; `certificate_detail` walks the real one the same way.
+    #[derive(Debug)]
+    struct Level {
+        message: String,
+        inner: Option<Level>,
+    }
+
+    impl Level {
+        fn new(message: &str) -> Level {
+            Level {
+                message: message.into(),
+                inner: None,
+            }
+        }
+
+        fn wrapping(self, message: &str) -> Level {
+            Level {
+                message: message.into(),
+                inner: Some(self),
+            }
+        }
+    }
+
+    impl std::fmt::Display for Level {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{}", self.message)
+        }
+    }
+
+    impl std::error::Error for Level {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.inner.as_ref().map(|l| l as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn a_rejected_certificate_is_a_trust_failure_and_nothing_else_is() {
+        // Every way rustls reports an untrusted, expired or refused hive certificate names the
+        // certificate somewhere in the chain, whatever the levels above it say.
+        for detail in [
+            "invalid peer certificate: UnknownIssuer",
+            "invalid peer certificate: Expired",
+            "invalid peer certificate: NotValidForName",
+            "received fatal alert: CertificateUnknown",
+        ] {
+            let chain = Level::new(detail).wrapping("error trying to connect");
+            assert_eq!(certificate_detail(&chain).as_deref(), Some(detail));
+        }
+        // A private-CA hive is still reached: the outer level names the URL, the chain's lower
+        // level carries the certificate detail, and only that detail is kept.
+        let chain = Level::new("invalid peer certificate: UnknownIssuer")
+            .wrapping("error sending request for url (https://hive.example/)");
+        assert_eq!(
+            certificate_detail(&chain).as_deref(),
+            Some("invalid peer certificate: UnknownIssuer")
+        );
+        // Ordinary network failures mention no certificate, so they stay network errors.
+        for plain in [
+            "error trying to connect: tcp connect error: Connection refused (os error 111)",
+            "error trying to connect: dns error: no such host",
+            "operation timed out",
+        ] {
+            let chain = Level::new(plain).wrapping("error sending request for url (https://h/)");
+            assert_eq!(certificate_detail(&chain), None, "{plain}");
+        }
     }
 
     #[test]
