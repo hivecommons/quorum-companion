@@ -27,6 +27,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 | Window message | Meaning | Where to look |
 |---|---|---|
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
+| `capture helper: <error>` | The reader could not read a frame from the helper's stdout — an I/O error, an unknown channel byte or an oversized frame — so the stream is malformed or truncated mid-capture. The session is ended by design rather than left hole-punching: the reader treats the stream as ended, `the capture stopped` follows in the status and the window returns to idle. Not the helper exiting on its own (the row above) and not a missing helper (`cannot start the capture helper`, an incomplete install). The diagnostics log names the operation `read frame` (component `capture`, kind `capture`). | Capture helper, below |
 | `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full. | Hive reachability, below |
 | `hive answered <status>: <message>` | The hive refused a request. Only when the diagnostics log names the operation `audio send` or `text segment` was a chunk or segment lost (the sender moves on); `poll replies`, `report speech` and `report turn` lose no audio. | Hive reachability, below |
 | `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
@@ -63,6 +64,14 @@ sending it**, save, and start a new capture.
 5. If the helper is missing (`cannot start the capture helper`), the install is
    incomplete: reinstall the last good release. If a release shipped without it,
    follow `runbooks/release-rollback.md`.
+6. If the window showed `capture helper: <error>`, the helper's stdout broke
+   mid-capture: the reader could not parse its frames (an I/O error, an unknown
+   channel byte or an oversized frame), which is a defect in the helper or a
+   broken pipe — not the helper exiting on its own, and not the missing binary
+   of step 5. One `read frame` line (component `capture`, kind `capture`) names
+   it in the diagnostics log. A repeatable occurrence is a defect in the helper:
+   fix it on a branch with a test and a `CHANGELOG.md` line, as the "After"
+   section asks.
 
 Starting a new call after fixing the cause is enough; there is nothing to
 resume.
