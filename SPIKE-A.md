@@ -39,7 +39,13 @@ The fixture is **synthetic and clearly marked as such**. It is not a consented r
   `QUORUM_NOISE_SUPPRESSION=gate`, RMS 500 and 300 ms hangover, the best currently-shipped
   server-side energy gate), and `companion` (this stage).
 - Segmentation is scored with a direct port of `quorum/src/companion/segmenter.ts` defaults
-  (RMS 500, 500 ms silence, 300 ms minimum speech, 30 s maximum).
+  (RMS 500, 500 ms silence, 300 ms minimum speech, 20 s maximum — quorum's
+  `companionMaxSegmentS: 20`, the same cap the companion's own mirrors use:
+  `MAX_SEGMENT_MS` in `src-tauri/src/turn.rs` and `DEFAULT_MAX_SEGMENT_MS` in
+  `src-tauri/src/parakeet/segment.rs`, both 20 s). The committed numbers below were produced
+  with an earlier harness build whose cap was 30 s; the fixture's phrases run a few seconds
+  each with 800 ms gaps, so the cap never binds on any case and the scorecard is unchanged by
+  the correction.
 
 Reproduce (Apple silicon, release build):
 
