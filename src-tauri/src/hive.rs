@@ -323,16 +323,21 @@ fn transport_error(e: reqwest::Error) -> HiveError {
     }
 }
 
-/// The first level of an error chain that names a certificate, if any: the detail of a rejected
-/// hive certificate ("invalid peer certificate: UnknownIssuer", an expired certificate, a fatal
-/// `CertificateUnknown` alert, ...). rustls names the certificate in every trust failure, and no
-/// DNS, timeout or refused-connection message does, so the word cannot appear in a chain that is
-/// not one. `&dyn Error` so a test can walk the same chain a real rustls failure produces.
+/// The first level below the top of an error chain that names a certificate, if any: the detail
+/// of a rejected hive certificate ("invalid peer certificate: UnknownIssuer", an expired
+/// certificate, a fatal `CertificateUnknown` alert, ...). The top level is skipped on purpose:
+/// reqwest's own message embeds the request URL ("error sending request for url (...)"), so a
+/// hive host or path containing the word would turn every DNS, timeout or refused-connection
+/// failure into a trust failure. The levels below it (hyper, rustls) carry no URL; rustls names
+/// the certificate in every trust failure and the transport's failures do not. The invariant
+/// rests on dependency message text (reqwest 0.12 / rustls 0.23 as pinned in Cargo.lock), so a
+/// bump of either should re-check it. `&dyn Error` so a test can walk a chain shaped like a real
+/// failure.
 fn certificate_detail(e: &(dyn std::error::Error + 'static)) -> Option<String> {
-    let mut level: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    let mut level = e.source();
     while let Some(err) = level {
         let message = err.to_string();
-        if message.to_lowercase().contains("cert") {
+        if message.to_lowercase().contains("certificate") {
             return Some(message);
         }
         level = err.source();
@@ -460,6 +465,11 @@ mod tests {
             certificate_detail(&chain).as_deref(),
             Some("invalid peer certificate: UnknownIssuer")
         );
+        // A hive URL containing the word does not turn a network failure into a trust failure:
+        // the URL-bearing top level is never inspected.
+        let chain = Level::new("error trying to connect: dns error: no such host")
+            .wrapping("error sending request for url (https://cert.hive.example/certs)");
+        assert_eq!(certificate_detail(&chain), None);
         // Ordinary network failures mention no certificate, so they stay network errors.
         for plain in [
             "error trying to connect: tcp connect error: Connection refused (os error 111)",
