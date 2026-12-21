@@ -138,10 +138,13 @@ impl Barge {
     /// Whether a clip is playing right now: the companion's own barge-in trigger (barge.rs)
     /// scores the call channel only then.
     pub fn speaking(&self) -> bool {
-        let Ok(s) = self.state.lock() else {
-            return false;
-        };
-        s.playing.is_some()
+        self.playing().is_some()
+    }
+
+    /// The id of the clip playing right now. The barge-in trigger keys its confirmation on it,
+    /// so a new clip always starts with a fresh run, however brief the gap before it.
+    pub fn playing(&self) -> Option<u64> {
+        self.state.lock().ok().and_then(|s| s.playing)
     }
 
     /// The companion's own barge-in trigger fired (barge.rs): someone is talking over Betty, so

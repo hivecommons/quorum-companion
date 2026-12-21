@@ -36,7 +36,7 @@ pub const DEFAULT_HIGHPASS_HZ: f32 = 80.0;
 /// The default Silero probability above which a window counts as speech.
 pub const DEFAULT_VAD_THRESHOLD: f32 = 0.5;
 /// Windows kept after the last speech window, so a word's tail is never clipped to silence.
-const SPEECH_HANGOVER_WINDOWS: usize = 2;
+pub const SPEECH_HANGOVER_WINDOWS: usize = 2;
 const BYTES_PER_SAMPLE: usize = 2;
 const I16_MAX: f32 = i16::MAX as f32;
 const I16_MIN: f32 = i16::MIN as f32;

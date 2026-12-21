@@ -22,15 +22,17 @@
 //!
 //! A clip this trigger stops is reported failed with reason [`crate::speech::BARGED_IN`] on the
 //! report route every clip already uses, so the hive settles the line and falls back to chat
-//! exactly as when the person pressed Stop — no contract change (a "person talking" event the hive could
-//! act on would be one; that stays quorum's `cancel_speech` to send). If someone is already
+//! exactly as when the person pressed Stop — no contract change (a "person talking" event the
+//! hive could act on would be one; that stays quorum's `cancel_speech` to send). If someone is already
 //! talking when the clip starts, the trigger stops it just the same: Betty yields the floor
 //! rather than talk over them.
 //!
 //! The gate lives on the reader thread, like the speech filter (whose Silero state must not
 //! cross threads), and scores the raw `call` frames before the filter, so it also runs with the
-//! filter off; it never blocks, never touches the captured audio or the upload, and scores only
-//! while a clip is playing. When the model cannot load, the trigger stays silent for the whole
+//! filter off; it never blocks and never touches the captured audio or the upload. It scores
+//! the `call` audio continuously, so the model's state is current at each clip's start, but
+//! counts toward a stop only while a clip is playing, and each clip (by id) starts a fresh
+//! confirmation, back-to-back clips included. When the model cannot load, the trigger stays silent for the whole
 //! meeting — a clip is never cut short on a guess — and the reader writes one line to the
 //! diagnostics log.
 
@@ -39,16 +41,13 @@ use std::sync::Arc;
 use silero_vad_crs::SileroVad;
 
 use crate::audio::Channel;
-use crate::denoise::{self, DEFAULT_VAD_THRESHOLD, VAD_WINDOW};
+use crate::denoise::{self, DEFAULT_VAD_THRESHOLD, SPEECH_HANGOVER_WINDOWS, VAD_WINDOW};
 use crate::speech::Barge;
 
 /// How much speech (with the hangover bridging gaps) the trigger needs while a clip is playing
 /// before it fires: about a syllable and a half, long enough that a cough or a door closing does
 /// not cut Betty off, short enough to stop her within a word or two of being talked over.
 pub const MIN_SPEECH_MS: usize = 256;
-/// Windows kept after speech, as the speech filter keeps them (denoise.rs): they bridge the
-/// pauses inside an utterance, so an "um" gap does not restart the confirmation.
-const SPEECH_HANGOVER_WINDOWS: usize = 2;
 /// One Silero window in milliseconds (512 samples at 16 kHz).
 const WINDOW_MS: usize = VAD_WINDOW * 1000 / denoise::SAMPLE_RATE_HZ;
 /// `QUORUM_COMPANION_BARGE_IN_MS`: overrides `MIN_SPEECH_MS` for a run, in whole milliseconds.
@@ -68,6 +67,8 @@ pub struct Gate {
     vad: Option<SileroVad>,
     threshold: f32,
     min_windows: usize,
+    /// The clip the run belongs to; a different playing clip restarts the confirmation.
+    clip: Option<u64>,
     /// Windows of speech (or hangover) in a row; the trigger fires when the run reaches
     /// `min_windows`.
     run: usize,
@@ -90,6 +91,7 @@ impl Gate {
             vad: SileroVad::new().ok(),
             threshold,
             min_windows: min_windows.max(1),
+            clip: None,
             run: 0,
             hangover: 0,
             pending: Vec::new(),
@@ -102,19 +104,19 @@ impl Gate {
         self.vad.is_some()
     }
 
-    /// Feeds one captured frame, before the speech filter. Only the `call` channel is scored,
-    /// and only while a clip is playing (between clips the confirmation restarts); audio that
-    /// arrives while nothing plays is not buffered. Never blocks and never panics.
+    /// Feeds one captured frame, before the speech filter. Only the `call` channel is scored.
+    /// Windows are scored continuously so the model's state is current when a clip begins, but
+    /// count toward a stop only while a clip plays, and each clip restarts the confirmation.
+    /// Never blocks and never panics.
     pub fn push(&mut self, channel: Channel, pcm: &[u8]) {
         if channel != Channel::Call {
             return;
         }
-        if !self.barge.speaking() {
+        let playing = self.barge.playing();
+        if playing != self.clip {
+            self.clip = playing;
             self.run = 0;
             self.hangover = 0;
-            self.window.clear();
-            self.pending.clear();
-            return;
         }
         self.pending.extend_from_slice(pcm);
         let whole = self.pending.len() - self.pending.len() % BYTES_PER_SAMPLE;
@@ -125,7 +127,9 @@ impl Gate {
                 let rest = self.window.split_off(VAD_WINDOW);
                 let block = std::mem::replace(&mut self.window, rest);
                 let speech = self.is_speech(&block);
-                self.count(speech);
+                if self.clip.is_some() {
+                    self.count(speech);
+                }
             }
         }
         self.pending.drain(..whole);
@@ -194,6 +198,7 @@ fn threshold() -> f32 {
 fn parse_threshold(value: Option<&str>) -> f32 {
     value
         .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
         .map(|v| v.clamp(0.0, 1.0))
         .unwrap_or(DEFAULT_VAD_THRESHOLD)
 }
@@ -279,6 +284,25 @@ mod tests {
     }
 
     #[test]
+    fn the_next_queued_clip_gets_a_fresh_confirmation_without_an_idle_frame() {
+        let (mut gate, barge, abort) = playing(0.0, 2);
+        gate.push(Channel::Call, &noise_pcm(100));
+        assert!(abort.load(Ordering::SeqCst), "clip 7 is stopped");
+        // The speaker moves straight on to clip 8; no frame arrives while nothing plays.
+        barge.queued(8);
+        barge.finish(7);
+        let next = barge.begin(8).expect("clip 8 plays");
+        gate.push(Channel::Call, &noise_pcm(WINDOW_MS));
+        assert!(
+            !next.load(Ordering::SeqCst),
+            "one window is under the confirmation"
+        );
+        gate.push(Channel::Call, &noise_pcm(WINDOW_MS));
+        assert!(next.load(Ordering::SeqCst), "clip 8 is protected too");
+        assert!(barge.take_interrupted(8));
+    }
+
+    #[test]
     fn hangover_bridges_short_gaps_and_silence_restarts_the_run() {
         let (mut gate, _, abort) = playing(0.5, 5);
         gate.count(true);
@@ -345,5 +369,7 @@ mod tests {
         assert_eq!(parse_threshold(Some(" 0.7 ")), 0.7);
         assert_eq!(parse_threshold(Some("1.5")), 1.0);
         assert_eq!(parse_threshold(Some("-3")), 0.0);
+        assert_eq!(parse_threshold(Some("NaN")), DEFAULT_VAD_THRESHOLD);
+        assert_eq!(parse_threshold(Some("inf")), DEFAULT_VAD_THRESHOLD);
     }
 }
