@@ -230,8 +230,10 @@ fn samples(pending: &mut Vec<u8>, pcm: &[u8]) -> Vec<i16> {
     pending.extend_from_slice(pcm);
     let whole = pending.len() - pending.len() % BYTES_PER_SAMPLE;
     let out = pending[..whole]
-        .chunks_exact(BYTES_PER_SAMPLE)
-        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .as_chunks::<BYTES_PER_SAMPLE>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes(*b))
         .collect();
     pending.drain(..whole);
     out
@@ -259,8 +261,10 @@ mod tests {
 
     fn to_samples(bytes: &[u8]) -> Vec<i16> {
         bytes
-            .chunks_exact(2)
-            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b))
             .collect()
     }
 
