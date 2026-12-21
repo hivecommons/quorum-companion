@@ -38,7 +38,9 @@ permission, we are happy to credit you for the report.
 ## Scope
 
 Reports about the code in this repository are in scope: the app
-(`src-tauri`), the per-OS capture helpers (`capture/`), and what the
-release pipeline stages and pins. When in doubt, report it privately and
-let us triage — we would rather hear about a non-issue than miss a real
-one.
+(`src-tauri`), the per-OS capture helpers (`capture/`), the repository's
+own automation (`.github/workflows/`, including the Hive Workflow
+Applier, which validates a hive-approved diff bound for that directory
+and never pushes), and what the release pipeline stages and pins. When
+in doubt, report it privately and let us triage — we would rather hear
+about a non-issue than miss a real one.
