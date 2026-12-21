@@ -1,6 +1,6 @@
-// Tests for the consent prompt and Settings' "Test Betty's voice" in ui/main.js, run with
-// `node --test`. The window's script is loaded into a sandbox with just enough of the DOM and the
-// Tauri bridge.
+// Tests for the window script (ui/main.js), run with `node --test`: the consent prompt, Settings'
+// "Test Betty's voice" and the update notice. The script is loaded into a sandbox with just enough
+// of the DOM and the Tauri bridge.
 "use strict";
 
 const { test } = require("node:test");
@@ -22,14 +22,20 @@ async function loadWindow(overrides = {}) {
     selectedOptions: [],
     dataset: {},
     on: {},
+    appended: [],
     addEventListener(type, handler) {
       this.on[type] = handler;
     },
     appendChild() {},
+    append(...args) {
+      this.appended.push(args);
+    },
   });
   const $ = (id) => {
-    // As in ui/index.html, the prompt and live sections start hidden.
-    if (!elements.has(id)) elements.set(id, element(id === "prompt" || id === "live"));
+    // As in ui/index.html, the prompt and live sections and the update notice start hidden.
+    if (!elements.has(id)) {
+      elements.set(id, element(id === "prompt" || id === "live" || id === "update-notice"));
+    }
     return elements.get(id);
   };
   const replies = {
@@ -39,6 +45,7 @@ async function loadWindow(overrides = {}) {
     current_session: null,
     companion_info: { consent_version: "v1", consent_text: "notice" },
     test_speech: null,
+    check_update: null,
     ...overrides,
   };
   const calls = [];
@@ -57,7 +64,10 @@ async function loadWindow(overrides = {}) {
         event: { listen: (name, handler) => listeners.set(name, handler) },
       },
     },
-    document: { getElementById: $, createElement: () => element() },
+    document: {
+      getElementById: $,
+      createElement: () => element(),
+    },
   });
   await settle();
   const emit = async (name, payload) => {
@@ -115,4 +125,42 @@ test("Test Betty's voice shows why the test sound did not play", async () => {
   await click("test-speech");
   assert.match($("test-speech-status").textContent, /did not play: device not found/);
   assert.strictEqual($("test-speech").disabled, false);
+});
+
+test("a newer release shows the update notice with a link to it", async () => {
+  const { $ } = await loadWindow({
+    check_update: {
+      version: "0.3.0",
+      url: "https://github.com/hivecommons/quorum-companion/releases/tag/v0.3.0",
+    },
+  });
+  assert.strictEqual($("update-notice").hidden, false);
+  const [lead, link, , brew] = $("update-notice").appended[0];
+  assert.strictEqual(lead, "A new version is available: ");
+  assert.strictEqual(link.href, "https://github.com/hivecommons/quorum-companion/releases/tag/v0.3.0");
+  assert.strictEqual(link.textContent, "Quorum Companion 0.3.0");
+  assert.strictEqual(link.target, "_blank");
+  assert.strictEqual(link.rel, "noopener");
+  // The notice also names the Homebrew path.
+  assert.strictEqual(brew.textContent, "brew upgrade --cask hivecommons/hive/quorum-companion");
+});
+
+test("without a newer release the window shows no update notice", async () => {
+  const { $ } = await loadWindow();
+  assert.strictEqual($("update-notice").hidden, true);
+});
+
+test("a failed update check shows no notice and disturbs nothing", async () => {
+  const { $ } = await loadWindow({ check_update: new Error("offline") });
+  assert.strictEqual($("update-notice").hidden, true);
+});
+
+test("Save sends the update-check toggle under the key Tauri derives from check_for_updates", async () => {
+  const { $, click, calls } = await loadWindow();
+  $("check-updates").checked = false;
+  await click("save-settings");
+  const saved = calls.find((c) => c.command === "save_settings");
+  assert.ok(saved, "save_settings was invoked");
+  assert.strictEqual(saved.args.checkForUpdates, false);
+  assert.ok(!("checkUpdates" in saved.args));
 });

@@ -74,6 +74,27 @@ test("design.md's Distribution section names exactly the release assets release.
   );
 });
 
+test("NOTICE's Parakeet model entry names the SHA-256 validation engine.rs performs", () => {
+  // engine.rs pins every artifact of the Parakeet model by SHA-256 (#113), checked after the
+  // download and again before the load; NOTICE is the provenance document a downstream
+  // packager or security reviewer reads to judge that first-use download, so its model entry
+  // must say so (after #114 it still said "validated by exact artifact sizes" alone, #210).
+  const pins = read("src-tauri/src/parakeet/engine.rs").match(/sha256: "[0-9a-f]{64}"/g) ?? [];
+  assert.ok(
+    pins.length >= 4,
+    "src-tauri/src/parakeet/engine.rs no longer pins the model's artifacts by SHA-256 — " +
+      "update NOTICE's Parakeet model entry in the same PR"
+  );
+  const entry = read("NOTICE").split("Parakeet TDT 0.6B v3 model")[1];
+  assert.ok(entry !== undefined, 'NOTICE has no "Parakeet TDT 0.6B v3 model" entry');
+  assert.match(
+    entry.split("\n\n")[0],
+    /SHA-256/,
+    "NOTICE's Parakeet model entry does not name the SHA-256 pins engine.rs checks — " +
+      "change NOTICE in the same PR as src-tauri/src/parakeet/engine.rs"
+  );
+});
+
 test("release.yml's macos job builds the dry-run artifact verify-macos.md and the README point at", () => {
   // docs/verify-macos.md's Setup sends a verifier of unreleased features to "the
   // `release-macos` artifact of a dry-run of the release workflow", and the README's
@@ -98,5 +119,36 @@ test("release.yml's macos job builds the dry-run artifact verify-macos.md and th
     tagCheck !== null && tagCheck[1].includes("startsWith(github.ref, 'refs/tags/v')"),
     'release.yml\'s macos job runs "Tag matches the app version" outside a tag push, so a dry ' +
       "run dispatched on a branch fails it — gate the step like the windows and linux jobs do"
+  );
+});
+
+test("the docs do not deny that a hand run of the release workflow builds the macOS job", () => {
+  // The test above guards release.yml's side: the macos job runs on a hand dispatch. Two docs
+  // describe the same workflow in prose and both claimed the opposite while the workflow was
+  // being fixed — README "Building" said a hand run builds "only the Windows and Linux jobs"
+  // and runbooks/macos-signing.md said the macOS job "runs only for a tag push" — so a reader
+  // following them would conclude the release-macos artifact the unreleased-features note
+  // sends them to cannot be built by hand.
+  const readme = read("README.md").split("## Building\n")[1];
+  assert.ok(readme !== undefined, 'README.md has no "## Building" section');
+  const handRun = readme
+    .split("\n## ")[0]
+    .match(/[^.]*run the release workflow by hand[^.]*\.?/);
+  assert.ok(
+    handRun !== null,
+    'README "Building" no longer explains how to run the release workflow by hand — keep the ' +
+      "instruction, and keep it true"
+  );
+  assert.ok(
+    !/only the Windows and Linux jobs/.test(handRun[0]),
+    'README "Building" couples running the release workflow by hand with "only the Windows and ' +
+      'Linux jobs", but release.yml\'s macos job runs on a hand dispatch too — change the README ' +
+      "in the same PR as the workflow"
+  );
+
+  assert.ok(
+    !/macOS job runs only for a tag push/.test(read("runbooks/macos-signing.md")),
+    'runbooks/macos-signing.md says the macOS job runs only for a tag push, but release.yml\'s ' +
+      "macos job runs on a hand dispatch too — change the runbook in the same PR as the workflow"
   );
 });

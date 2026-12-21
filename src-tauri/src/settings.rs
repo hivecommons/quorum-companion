@@ -47,6 +47,11 @@ pub struct Settings {
     /// default: the audio is uploaded for transcription on the hive, as it always was.
     #[serde(default)]
     pub transcribe_locally: bool,
+    /// Ask GitHub's releases API for the latest release at most once per launch and show a
+    /// notice when one is newer (update.rs). The request goes to GitHub, not to the hive, so
+    /// it is easy to turn off.
+    #[serde(default = "default_true")]
+    pub check_for_updates: bool,
 }
 
 fn default_true() -> bool {
@@ -71,6 +76,7 @@ pub fn load(dir: &Path) -> Settings {
             noise_suppression: true,
             vad_threshold: default_vad_threshold(),
             transcribe_locally: false,
+            check_for_updates: true,
             ..Settings::default()
         })
 }
@@ -116,6 +122,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         assert!(load(&dir).offer_on_call);
         assert!(load(&dir).listening_chime);
+        assert!(load(&dir).check_for_updates);
         let s = Settings {
             hive_url: "https://h.example".into(),
             host_name: "Ana".into(),
@@ -126,6 +133,7 @@ mod tests {
             vad_threshold: 0.7,
             smart_turn: true,
             transcribe_locally: true,
+            check_for_updates: false,
         };
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir), s);
@@ -144,11 +152,14 @@ mod tests {
         );
         // ...and local transcription stays off until the person turns it on.
         assert!(!load(&dir).transcribe_locally);
+        // ...and the update check stays on for settings that predate it.
+        assert!(load(&dir).check_for_updates);
         // A missing file gets the same defaults.
         let fresh = std::env::temp_dir().join(format!("qc-settings-fresh-{}", std::process::id()));
         let _ = fs::remove_dir_all(&fresh);
         assert!(load(&fresh).noise_suppression);
         assert!(!load(&fresh).smart_turn);
+        assert!(load(&fresh).check_for_updates);
         assert_eq!(
             load(&fresh).vad_threshold,
             crate::denoise::DEFAULT_VAD_THRESHOLD
