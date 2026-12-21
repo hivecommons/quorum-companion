@@ -74,6 +74,27 @@ test("design.md's Distribution section names exactly the release assets release.
   );
 });
 
+test("NOTICE's Parakeet model entry names the SHA-256 validation engine.rs performs", () => {
+  // engine.rs pins every artifact of the Parakeet model by SHA-256 (#113), checked after the
+  // download and again before the load; NOTICE is the provenance document a downstream
+  // packager or security reviewer reads to judge that first-use download, so its model entry
+  // must say so (after #114 it still said "validated by exact artifact sizes" alone, #210).
+  const pins = read("src-tauri/src/parakeet/engine.rs").match(/sha256: "[0-9a-f]{64}"/g) ?? [];
+  assert.ok(
+    pins.length >= 4,
+    "src-tauri/src/parakeet/engine.rs no longer pins the model's artifacts by SHA-256 — " +
+      "update NOTICE's Parakeet model entry in the same PR"
+  );
+  const entry = read("NOTICE").split("Parakeet TDT 0.6B v3 model")[1];
+  assert.ok(entry !== undefined, 'NOTICE has no "Parakeet TDT 0.6B v3 model" entry');
+  assert.match(
+    entry.split("\n\n")[0],
+    /SHA-256/,
+    "NOTICE's Parakeet model entry does not name the SHA-256 pins engine.rs checks — " +
+      "change NOTICE in the same PR as src-tauri/src/parakeet/engine.rs"
+  );
+});
+
 test("release.yml's macos job builds the dry-run artifact verify-macos.md and the README point at", () => {
   // docs/verify-macos.md's Setup sends a verifier of unreleased features to "the
   // `release-macos` artifact of a dry-run of the release workflow", and the README's
