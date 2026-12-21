@@ -201,6 +201,31 @@ Status: **experimental prototype, not yet verified on a real call** (see [Verify
 - The companion token is kept in the **Secret Service** keyring (GNOME Keyring, KWallet with its Secret Service enabled, or KeePassXC), one entry per hive URL under the service `dev.hivecommons.quorum-companion`. Without a Secret Service provider (some minimal window-manager setups), saving the token fails with an error; install and unlock one (for example `gnome-keyring`) first. Settings are in `~/.config/dev.hivecommons.quorum-companion/`.
 - CI builds the `.deb` and the AppImage on Ubuntu 22.04 (`scripts/build-linux.sh`: the Rust helper in `capture/linux`, the icons, then `tauri build --bundles deb,appimage`) and unit-tests the helper's platform-independent logic (resampler, framing, app lookup, stream choice, detection). Design notes: [docs/design.md](docs/design.md#linux-capture-module).
 
+## Removing the companion
+
+Deleting the app removes none of what it created on your computer. What survives uninstalling, and how to remove each piece, is the list below; it exists so a person leaving the platform can verify the "nothing is kept locally" claim on the way out, the same claim the install and capture walkthroughs invite on the way in (decided on [#301](https://github.com/hivecommons/quorum-companion/issues/301), see [Removal decision](docs/design.md#removal-decision) in the design doc). An in-app "remove all local data" action is deliberately not built — it waits for the first report asking for one, tracked dormant on [#301](https://github.com/hivecommons/quorum-companion/issues/301).
+
+1. **Delete the app.** On macOS, drag **Quorum Companion** from Applications to the Trash (or uninstall it with the tool that installed it, for example `brew uninstall --cask hivecommons/hive/quorum-companion`). On Windows, uninstall **Quorum Companion** in Settings, Apps (or delete the folder you unzipped, for the portable install). On Linux, remove the package the `.deb` installed (`sudo apt remove quorum-companion`) or delete the AppImage.
+2. **Revoke the companion token in your hive's dashboard** — the same place you created it (see [Install (macOS)](#install-macos), step 3). Do this first: the keychain entry the app kept is only a copy, and the credential itself stays valid until the hive revokes the token or your user account, so removing the local entry alone leaves a live token (see [Streaming to the hive](docs/design.md#streaming-to-the-hive) in the design doc).
+3. **Remove the token's entry from the OS credential store.** There is one entry per hive URL you ever configured, under the service `dev.hivecommons.quorum-companion` (the account is the hive URL):
+   - macOS: open **Keychain Access**, search for `dev.hivecommons.quorum-companion`, and delete each item it finds (one per hive URL).
+   - Windows: open **Credential Manager**, **Windows Credentials**, **Generic Credentials**, and remove the `dev.hivecommons.quorum-companion` entry.
+   - Linux: open your Secret Service keyring tool (Seahorse for GNOME Keyring, or KWallet or KeePassXC with its Secret Service enabled) and remove the entries under the service `dev.hivecommons.quorum-companion`.
+4. **Delete the settings and data folders.** The settings file (`settings.json`, holding your hive URL and display name) is in the config folder; the diagnostics log and the local-transcription model (`models/parakeet/`, about 671 MB if you downloaded it) are in the data folder:
+   - macOS: `~/Library/Application Support/dev.hivecommons.quorum-companion/` — one folder holds both.
+   - Windows: `%APPDATA%\dev.hivecommons.quorum-companion\` — one folder holds both.
+   - Linux: `~/.config/dev.hivecommons.quorum-companion/` (settings) and `~/.local/share/dev.hivecommons.quorum-companion/` (data).
+5. **macOS only: reset the two privacy grants.** The Screen & System Audio Recording and Microphone grants persist with the bundle id after the app is deleted:
+
+   ```
+   tccutil reset ScreenCapture dev.hivecommons.quorum-companion
+   tccutil reset Microphone dev.hivecommons.quorum-companion
+   ```
+
+   The same commands repair a stale grant on an installed app (see [Install (macOS)](#install-macos), "After an update"); here they remove the grants outright.
+
+The diagnostics log and settings are local only and are never sent anywhere, so leaving them removes no privacy exposure beyond the files themselves — but the token in step 2 is a live credential, and only the hive can retire it.
+
 ## License
 
 Apache-2.0. Every commit needs a DCO sign-off (`git commit -s`); see [CONTRIBUTING.md](CONTRIBUTING.md).
