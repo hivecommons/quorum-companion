@@ -234,7 +234,18 @@ bumped. Open a pull request in `hivecommons/homebrew-hive` changing, together:
 
 - the `version` in `Casks/quorum-companion.rb`,
 - its `sha256`, which is the `QuorumCompanion-X.Y.Z-macos-arm64.zip` line of
-  the release's `SHA256SUMS`, and
+  the release's `SHA256SUMS`,
+- the `depends_on macos` floor, if the app's `minimumSystemVersion`
+  (`src-tauri/tauri.conf.json`) moved: the floor is that version, written as
+  an exact string (`"14.2"` today) — Homebrew's `:sonoma` symbol is macOS
+  14.0, so a floor below the app's own minimum hands a 14.0 or 14.1 machine an
+  app macOS refuses to open, and `brew audit` cannot see an app's
+  `LSMinimumSystemVersion` to catch the gap (decided on
+  [#298](https://github.com/hivecommons/quorum-companion/issues/298), its
+  option A; the cask the v0.2.0 release shipped drifted exactly this way, and
+  the fix on the tap side is
+  [hivecommons/homebrew-hive#498](https://github.com/hivecommons/homebrew-hive/issues/498)),
+  and
 - the caveats, if the signing state changed: they say "ad-hoc signed" while
   that is true, and must say signed with the project's stable self-signed
   certificate (still not notarized; Open Anyway once per install) when it is
