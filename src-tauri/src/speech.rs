@@ -639,7 +639,10 @@ mod tests {
         assert!(barge.speaking());
         assert!(barge.interrupt(), "the playing clip is stopped");
         assert!(abort.load(Ordering::SeqCst));
-        assert!(barge.take_interrupted(1), "the speaker owes a failed report");
+        assert!(
+            barge.take_interrupted(1),
+            "the speaker owes a failed report"
+        );
         assert!(!barge.take_interrupted(1), "the mark is taken once");
         assert!(barge.finish(1));
         assert!(!barge.speaking());
@@ -650,7 +653,10 @@ mod tests {
         let barge = Barge::new(true);
         assert!(!barge.interrupt());
         barge.queued(1);
-        assert!(!barge.interrupt(), "a queued clip is not stopped by the trigger");
+        assert!(
+            !barge.interrupt(),
+            "a queued clip is not stopped by the trigger"
+        );
         let off = Barge::new(false);
         off.queued(2);
         let abort = off.begin(2).unwrap();
