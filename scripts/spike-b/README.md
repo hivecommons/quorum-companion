@@ -40,6 +40,10 @@ recording and the default it decides are now tracked on #148; see `docs/design.m
 scripts/spike-b/score.sh /path/to/fixture-dir
 ```
 
+A synthetic multi-speaker fixture in the same layout, and the scripts that read `score.sh`'s
+output against the shared Whisper model, are in `scripts/synthetic-fixture/`. Its first run is
+recorded in `docs/design.md`, "Local transcription", as synthetic and provisional (#148, #238).
+
 The fixture is the one quorum's `tools/smart-turn/fixture/prepare.sh` produces from the
 operator's consented recording: `phrase-NN.raw` (mono 16 kHz s16le, one file per utterance)
 plus `transcript.jsonl` (the hand-corrected reference). The harness transcribes every phrase
