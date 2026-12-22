@@ -14,8 +14,26 @@ move a published tag) apply from the moment the tag is pushed.
    per release cycle is the gate for cutting the release that ships the
    off-by-default features (decided on
    [#177](https://github.com/hivecommons/quorum-companion/issues/177); see
-   [docs/design.md](../docs/design.md), "Real-usage signal (dogfood loop)").
-   Every cycle's session has its own tracked item, opened with an owner and a
+   [docs/design.md](../docs/design.md), "Real-usage signal (dogfood loop)")
+   — and, decided on
+   [#311](https://github.com/hivecommons/quorum-companion/issues/311) (its
+   option A), for cutting every release, not only that one: one train, so
+   the default-on fixes under "Unreleased" — the mid-call outage hold, the
+   echo suppression, **Test connection**, the startup update check that
+   would deliver them — wait on the cycle's dogfood report with the
+   toggles rather than riding ahead of it. The posture is deliberate, not a default the
+   runbook drifted into: the installed base is unmeasured and plausibly
+   empty ([#177](https://github.com/hivecommons/quorum-companion/issues/177)'s
+   own finding — zero outside reports, no telemetry), so nothing is being
+   stranded that is known to exist, while the gate's session is scheduled
+   and owned; and shipping the fixes ahead of the gate would mean keeping
+   the security patch's branch-and-cherry-pick machinery true for a user
+   set that may not exist. The event that reopens it is the same one the
+   security-patch section names for its cost calculus: the first outside
+   report ([#247](https://github.com/hivecommons/quorum-companion/issues/247))
+   — an installed base large enough that holding fixes strands someone
+   measurable — whose revisit edits this gate's posture, not the gate's
+   existence. Every cycle's session has its own tracked item, opened with an owner and a
    target date as the first act of the cycle — the pattern
    [#193](https://github.com/hivecommons/quorum-companion/issues/193) set for
    cycle 1 on
@@ -170,11 +188,15 @@ this, as its option A, and this runbook adopts it — cut like this:
    for that decision.
 
 This is the exception's whole extent: every other release, security fixes
-included when no report is waiting on them, rides the full gate. If the first
-outside report
+included when no report is waiting on them, rides the full gate — the
+one-train posture decided on
+[#311](https://github.com/hivecommons/quorum-companion/issues/311) (its
+option A) and recorded, with its reasoning and reopen trigger, in gate 1
+above. If the first outside report
 ([#247](https://github.com/hivecommons/quorum-companion/issues/247)) changes
 the calculus — an installed base large enough to shift what an expedite costs
-— that issue's revisit edits this section, not the gate.
+— that issue's revisit edits this section and gate 1's posture with it, not
+the gate's existence.
 
 ## Bump the version
 
