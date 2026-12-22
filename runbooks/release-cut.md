@@ -241,7 +241,7 @@ git tag vX.Y.Z <merge-commit> && git push origin vX.Y.Z
 ## Check the release
 
 - The signing identity, its designated requirement and what the run printed:
-  [macos-signing.md](macos-signing.md), "Verify on the next release".
+  [macos-signing.md](macos-signing.md), "Verify".
 - `gh release view vX.Y.Z --repo hivecommons/quorum-companion`: the notes, the
   assets, and `SHA256SUMS` covering every attached file. For a security
   patch, this also checks the waiver sentence made it into the notes (step 2
