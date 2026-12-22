@@ -2851,6 +2851,7 @@ name = "quorum-companion"
 version = "0.2.0"
 dependencies = [
  "keyring",
+ "libc",
  "ndarray",
  "nnnoiseless",
  "ort",
@@ -2863,6 +2864,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "url",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

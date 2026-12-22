@@ -28,6 +28,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 |---|---|---|
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
 | `capture helper: <error>` | The reader could not read a frame from the helper's stdout — an I/O error, an unknown channel byte or an oversized frame — so the stream is malformed or truncated mid-capture. The session is ended by design rather than left hole-punching: the reader treats the stream as ended, `the capture stopped` follows in the status and the window returns to idle. Not the helper exiting on its own (the row above) and not a missing helper (`cannot start the capture helper`, an incomplete install). The diagnostics log names the operation `read frame` (component `capture`, kind `capture`). | Capture helper, below |
+| `call detection stopped (the detect helper exited with code <n>): calls are no longer offered; quit and reopen the companion` (or `... was stopped` when the OS killed it) | Not a capture: the detect-mode helper — the only thing that notices a meeting app start using the microphone — ended while the app was running (it crashed, the OS killed it, or its output closed). From then on no call is offered and no `unrecognized` lines are written until the companion is restarted; a capture already running is unaffected, and **Ask now** still starts one by hand. The diagnostics log has one line, operation `detector stopped` (component `detect`, kind `internal`); a failure to start it at launch is operation `start detector` instead ([#361](https://github.com/hivecommons/quorum-companion/issues/361)). | Capture helper, below, step 6 |
 | `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full; the dropped span is queued as digital silence ahead of newer audio once there is room, so the record shows a gap, not a hole. | Hive reachability, below |
 | `hive answered <status>: <message>` | The hive refused a request. Only when the diagnostics log names the operation `audio send` or `text segment` was a chunk or segment lost (the sender moves on); `poll replies`, `report speech` and `report turn` lose no audio. | Hive reachability, below |
 | `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
@@ -71,6 +72,13 @@ sending it**, save, and start a new capture.
 5. If the helper is missing (`cannot start the capture helper`), the install is
    incomplete: reinstall the last good release. If a release shipped without it,
    follow `runbooks/release-rollback.md`.
+6. If the window says `call detection stopped`, quit and reopen the companion:
+   that restarts the detect helper. If it recurs, note the exit code in the
+   message and the time of the `detector stopped` diagnostics line, and report
+   it through the platform-verification form with what the computer was doing
+   then (sleep, an OS update, the meeting app updating). A missing helper shows
+   at launch as `cannot start the capture helper` with a `start detector` line
+   instead (step 5).
 6. If the window showed `capture helper: <error>`, the helper's stdout broke
    mid-capture: the reader could not parse its frames (an I/O error, an unknown
    channel byte or an oversized frame), which is a defect in the helper or a
