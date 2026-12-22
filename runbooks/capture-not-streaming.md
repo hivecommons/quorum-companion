@@ -28,6 +28,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 |---|---|---|
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
 | `capture helper: <error>` | The reader could not read a frame from the helper's stdout — an I/O error, an unknown channel byte or an oversized frame — so the stream is malformed or truncated mid-capture. The session is ended by design rather than left hole-punching: the reader treats the stream as ended, `the capture stopped` follows in the status and the window returns to idle. Not the helper exiting on its own (the row above) and not a missing helper (`cannot start the capture helper`, an incomplete install). The diagnostics log names the operation `read frame` (component `capture`, kind `capture`). | Capture helper, below |
+| `microphone access denied: capturing the call audio only` (macOS only) | The macOS **Microphone** grant was refused — at the prompt on a first capture, or revoked in System Settings after it was granted — so the helper never opens the microphone and the `mic` channel is absent for the whole capture. The capture does not stop: the indicator stays on and the call side keeps transcribing, but the person's own voice never reaches the hive, so their lines are missing from the transcript and Betty never hears them. Not a capture fault in the helper, and not the Screen & System Audio Recording grant (whose refusal stops the capture instead, as `the capture stopped`). The diagnostics log names the operation `helper log` (component `capture`, kind `capture`). | Capture helper, below, step 3 |
 | `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full; the dropped span is queued as digital silence ahead of newer audio once there is room, so the record shows a gap, not a hole. | Hive reachability, below |
 | `hive answered <status>: <message>` | The hive refused a request. Only when the diagnostics log names the operation `audio send` or `text segment` was a chunk or segment lost (the sender moves on); `poll replies`, `report speech` and `report turn` lose no audio. | Hive reachability, below |
 | `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
@@ -63,19 +64,29 @@ sending it**, save, and start a new capture.
    System Audio Recording**. If it looks allowed but capture fails, run
    `tccutil reset ScreenCapture dev.hivecommons.quorum-companion` and allow it
    again (see the README, "After an update").
-3. Windows: the meeting app quit, or Windows refused process loopback. Process
+3. macOS, microphone denied: if the window showed `microphone access denied:
+   capturing the call audio only`, the Microphone grant was refused and the
+   capture is running without the person's own voice (the table's row for that
+   message). Allow the app in **System Settings, Privacy & Security,
+   Microphone** — or run
+   `tccutil reset Microphone dev.hivecommons.quorum-companion` and allow it
+   again, the same remedy as step 2's for the other grant — then start a new
+   capture; the mic channel returns with it. There is nothing to resume: the
+   call audio captured while the microphone was denied is already on the hive,
+   without the person's own lines.
+4. Windows: the meeting app quit, or Windows refused process loopback. Process
    loopback needs Windows 10 version 2004 (build 19041) or later, and
    `quorum-capture.exe` must sit next to `Quorum Companion.exe` in the portable
    `.zip`.
-4. Linux: follow `docs/verify-linux.md`.
-5. If the helper is missing (`cannot start the capture helper`), the install is
+5. Linux: follow `docs/verify-linux.md`.
+6. If the helper is missing (`cannot start the capture helper`), the install is
    incomplete: reinstall the last good release. If a release shipped without it,
    follow `runbooks/release-rollback.md`.
-6. If the window showed `capture helper: <error>`, the helper's stdout broke
+7. If the window showed `capture helper: <error>`, the helper's stdout broke
    mid-capture: the reader could not parse its frames (an I/O error, an unknown
    channel byte or an oversized frame), which is a defect in the helper or a
    broken pipe — not the helper exiting on its own, and not the missing binary
-   of step 5. One `read frame` line (component `capture`, kind `capture`) names
+   of step 6. One `read frame` line (component `capture`, kind `capture`) names
    it in the diagnostics log. A repeatable occurrence is a defect in the helper:
    fix it on a branch with a test and a `CHANGELOG.md` line, as the "After"
    section asks.
