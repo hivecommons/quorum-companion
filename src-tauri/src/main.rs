@@ -75,6 +75,9 @@ struct SettingsView {
     transcribe_locally: bool,
     check_for_updates: bool,
     has_token: bool,
+    /// Why the credential store could not be read, when it could not: a locked or unavailable
+    /// keyring is its own answer, not "no token saved" (#338).
+    token_error: Option<String>,
 }
 
 /// The listening chime for the window to play (tone.rs): mono signed 16-bit samples.
@@ -127,12 +130,22 @@ fn spawn_helper(args: &[&str], stderr: Stdio) -> Result<Child, String> {
         .map_err(|e| format!("cannot start the capture helper: {e}"))
 }
 
+/// A credential-store read failure as the window shows it: names the store, so a locked or
+/// unavailable keyring cannot be mistaken for a missing or wrong token (#338) — the read path's
+/// counterpart to the save path's clear error.
+fn token_read_error(e: String) -> String {
+    format!("cannot read the companion token from the OS credential store: {e}")
+}
+
 fn client(app: &AppHandle) -> Result<Hive, String> {
     let s = settings::load(&config_dir(app)?);
     if s.hive_url.is_empty() {
         return Err("set your hive URL first".into());
     }
-    let token = settings::token(&s.hive_url).unwrap_or_default();
+    // A store that cannot be read is its own error, never an empty token sent to the hive.
+    let token = settings::token(&s.hive_url)
+        .map_err(token_read_error)?
+        .unwrap_or_default();
     Hive::new(&s.hive_url, &token).map_err(|e| e.to_string())
 }
 
@@ -202,7 +215,16 @@ fn recent_diagnostics(app: AppHandle) -> Result<Vec<diagnostics::Record>, String
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
     let s = settings::load(&config_dir(&app)?);
-    let has_token = !s.hive_url.is_empty() && settings::token(&s.hive_url).is_some();
+    // A read failure is its own answer, not "no token saved": the status line names the store
+    // (#338), so a locked keyring does not send the person to re-paste a token that is fine.
+    let (has_token, token_error) = if s.hive_url.is_empty() {
+        (false, None)
+    } else {
+        match settings::token(&s.hive_url) {
+            Ok(t) => (t.is_some(), None),
+            Err(e) => (false, Some(token_read_error(e))),
+        }
+    };
     Ok(SettingsView {
         hive_url: s.hive_url,
         host_name: s.host_name,
@@ -215,6 +237,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         transcribe_locally: s.transcribe_locally,
         check_for_updates: s.check_for_updates,
         has_token,
+        token_error,
     })
 }
 
@@ -374,9 +397,14 @@ fn typed_token(token: Option<String>) -> Option<String> {
 async fn test_connection(hive_url: String, token: Option<String>) -> Result<hive::Info, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
-        let token = typed_token(token)
-            .or_else(|| settings::token(&url))
-            .unwrap_or_default();
+        // An empty token field falls back to the saved one; a store that cannot be read is its
+        // own error here too, not a test run with no token (#338).
+        let token = match typed_token(token) {
+            Some(t) => t,
+            None => settings::token(&url)
+                .map_err(token_read_error)?
+                .unwrap_or_default(),
+        };
         Hive::new(&url, &token)
             .map_err(|e| e.to_string())?
             .info()

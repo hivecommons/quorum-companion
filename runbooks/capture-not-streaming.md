@@ -120,7 +120,19 @@ reason names the cause:
 1. Confirm the hive URL in Settings uses https and the token is the companion
    token for that hive.
 2. A `403` or `401` answer means the token is wrong or revoked: set a new one in
-   Settings. It is kept in the system keyring.
+   Settings. It is kept in the system keyring — but rule the credential store
+   out before re-pasting anything, because a store that cannot be read sends an
+   empty token, which the hive answers exactly like a wrong or revoked one. A
+   build with [#338](https://github.com/hivecommons/quorum-companion/issues/338)
+   says so itself: the call answers `cannot read the companion token from the
+   OS credential store` instead of reaching the hive, and the Settings status
+   line names the store instead of reporting "No token saved yet.". On earlier
+   builds, and anywhere a `401` or `403` arrives for a token you know is good,
+   check the store: on Linux a Secret Service provider must be installed and
+   unlocked (GNOME Keyring, KWallet or KeePassXC — a keyring not unlocked at
+   login, or D-Bus not ready when the app launched, leaves it locked), on macOS
+   the keychain must be unlocked. Unlock or install it, restart the app, and
+   only then re-paste the token.
 3. A `409` with a message such as `ended` means the meeting already ended on the
    hive; start a new one.
 4. Network errors on `audio send` and `text segment` hold the audio: it is
