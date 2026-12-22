@@ -128,11 +128,28 @@ reason names the cause:
 3. `<file>: huggingface.co answered <status>` — Hugging Face refused or
    failed the request. Retry later or check huggingface.co's reachability;
    if many people report the same status at the same time, treat it as a
-   Hugging Face incident, not a hive one.
+   Hugging Face incident, not a hive one. A `404` on every artifact of a
+   fresh download is not this shape and not an incident: it is the dead pin
+   of item 5.
 4. `<file> failed its SHA-256 check (got <digest>); deleted it so a retry
    re-fetches it` — a completed file's digest did not match the pinned one,
    so the file was deleted rather than trusted. Retry: the next attempt
    fetches that file again.
+5. `<file>: huggingface.co answered 404` — on every artifact of a fresh
+   download, from the Settings button and from a capture start alike: the
+   revision of the model repository the companion pins its download to
+   (`src-tauri/src/parakeet/engine.rs`) no longer resolves upstream — the
+   repository's history was rewritten — so every fetch of every file
+   answers 404 while the repository itself stays alive. Nothing on this
+   computer is at fault, Hugging Face is reachable, and retrying cannot
+   help. The repair is a pin move in `src-tauri/src/parakeet/engine.rs` to
+   a live revision of the same repository, re-verified against the four
+   SHA-256 pins
+   ([#386](https://github.com/hivecommons/quorum-companion/issues/386));
+   until it lands, a fresh download cannot succeed, so untick the setting
+   (the default path, uploading audio, is unaffected) or wait for the fix.
+   A model already on disk — downloaded before the revision died — still
+   loads and transcribes; only the fetch is affected.
 
 ## Hive reachability
 
