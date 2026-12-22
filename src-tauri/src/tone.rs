@@ -1,5 +1,5 @@
-//! Betty's listening chime: a short, soft, rising two-note chime played when she heard her name
-//! and is about to answer (quorum's `say.tone`). The hive's replies say `tone: true` once; the
+//! Betty's listening chime: a short, soft, rising two-note chime played when she is about to
+//! answer (quorum's `say.tone`). The hive's replies say `tone: true` once; the
 //! companion then plays it on this computer's default output, never into the call (the capture is
 //! the meeting app's own audio, not this app's).
 //!

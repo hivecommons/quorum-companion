@@ -40,8 +40,8 @@ one cannot be diagnosed without the hive's version.
    pause phrases do nothing — see the README table's "Direct answers and
    pause/resume (1:1 mode)" row), with no `capability` line either, because
    the mode needs no route. Check the hive's own settings against the README
-   table before concluding anything about versions. This ambiguity is the accepted limit of
-   companion-only probing ([#168](https://github.com/hivecommons/quorum-companion/issues/168));
+   table before concluding anything about versions. This ambiguity is the
+   accepted limit of companion-only probing ([#168](https://github.com/hivecommons/quorum-companion/issues/168));
    a support report that cannot be resolved at this step is one of the two
    things that reopen the handshake extension tracked on
    [#292](https://github.com/hivecommons/quorum-companion/issues/292).
