@@ -67,15 +67,54 @@ Silero decides per 32 ms window whether it is speech; a window it rejects, and a
 
 Neither part cancels echo: on laptop speakers the microphone still hears the call, and Silero keeps it because it is speech. The same switch also runs cross-channel duplicate suppression (`echo.rs`) ahead of the filter, which sends `mic` windows that only repeat the call as digital silence. See "Echo".
 
-#### Cost to transcription (unmeasured)
+#### Cost to transcription
 
-The filter's evidence (`SPIKE-A.md`) is synthetic and stops at segmentation: it recovers the five utterances that the energy segmenter merges into one in the noisy and soft-speaker cases, but it trims speech frames to do it (frame recall inside the truth intervals falls from 100.0% to 66.6% for the soft speaker, 100.0% to 77.7% in the noisy room, 85.5% to 81.1% in the quiet one). What that costs in what Betty transcribes has never been measured, and the default is already on in every capture. "betty leave" is detected from the transcript, so a trimmed hotword is a missed stop, not only a worse line. The measurement is tracked on [#160](https://github.com/hivecommons/quorum-companion/issues/160) and uses the recording #148 asks for (see "Enablement decision" under "Early end-of-turn"):
+The filter's segmentation evidence (`SPIKE-A.md`) is synthetic: it recovers the five utterances
+that the energy segmenter merges into one in the noisy and soft-speaker cases, but it trims
+speech frames to do it (frame recall inside the truth intervals falls from 100.0% to 66.6% for
+the soft speaker, 100.0% to 77.7% in the noisy room, 85.5% to 81.1% in the quiet one).
+"betty leave" is detected from the transcript, so a trimmed hotword is a missed stop, not only
+a worse line, and the default is already on in every capture. The cost is now measured — on
+synthetic audio and provisionally, per the direction recorded on
+[#160](https://github.com/hivecommons/quorum-companion/issues/160) (measure it now on synthetic
+audio, do not wait for the real recording), which supersedes, for this row only, the rule below
+that synthetic audio never stands in for the recording. Judged against the recorded bar (#249,
+#239: no "betty leave" the filter-off path transcribes is lost, and "Betty" recall and WER stay
+within a few points of filter off on every case), **the synthetic row misses the bar on "Betty"
+recall in the noisy and soft cases** (2/4 → 1/4 wake words in both; Silero's edge trimming
+clips the word's onset, "Betty" returning as "Fetty" or "Eddie") and holds it elsewhere: no
+"betty leave" is lost (the noise costs it before the filter runs, and the filter keeps every
+one the unfiltered path transcribes), WER moves by at most a few points on every case (4.9% →
+8.2% quiet, identical counts in noisy and soft, +1 word in music), and the no-speech case
+inserts nothing on either path. A lower `vad_threshold` (0.35) does not buy the recall back:
+every case's WER and every hotword count is unchanged from 0.5, so the row proposes an onset
+guard or a longer Silero hangover for a maintainer's ruling instead of a threshold change. The
+full method, table and reproduction commands are in `SPIKE-A.md`,
+"Cost to transcription". The measurement is provisional under the #238 evidence-basis ruling —
+one synthetic fixture, one TTS voice, one STT engine, each case hit once — so the consented
+real call below confirms or revises it, and the default it leaves standing carries its revisit.
 
-1. `scripts/spike-b/score.sh --filter-ab <fixture-dir>` transcribes every phrase of the shared fixture twice with the bundled Parakeet engine: as recorded (filter off) and through `denoise::CaptureFilter` (filter on: the mic chain at `vad_threshold` 0.5). `QUORUM_SPIKE_B_VAD_THRESHOLD` reruns the filter-on path at a lower threshold, and `QUORUM_SPIKE_B_CHANNEL=call` runs the call chain (Silero only). Quorum's shared Whisper service can score the same two sets of phrases; either engine compares the paths, since only the difference between them is the filter's cost.
-2. The judged bar is written next to the result before the numbers are read. The proposed bar: the filter-on path loses no "betty leave" that the filter-off path transcribes, and its "Betty" recall and word error rate are within a few points of filter off on every case of the recording, the soft and quiet speakers included.
-3. A decision from the numbers, recorded on #160 and here: keep the default as it is; keep it on with a lower default `vad_threshold` (or a longer hangover for the soft-speaker case); or make the filter opt-in.
+The consented real call (#148; see "Enablement decision" under "Early end-of-turn") reruns the
+same command on the shared fixture and supersedes the synthetic row:
 
-Until then the default stays on: its segmentation gain is measured, its cost is not, and Settings switches it off or lowers the threshold per person.
+1. `scripts/spike-b/score.sh --filter-ab <fixture-dir>` transcribes every phrase of the shared
+   fixture twice with the bundled Parakeet engine: as recorded (filter off) and through
+   `denoise::CaptureFilter` (filter on: the mic chain at `vad_threshold` 0.5).
+   `QUORUM_SPIKE_B_VAD_THRESHOLD` reruns the filter-on path at a lower threshold, and
+   `QUORUM_SPIKE_B_CHANNEL=call` runs the call chain (Silero only). Quorum's shared Whisper
+   service can score the same two sets of phrases; either engine compares the paths, since only
+   the difference between them is the filter's cost.
+2. The judged bar, recorded on #249 and #239 before any numbers were read: the filter-on path
+   loses no "betty leave" that the filter-off path transcribes, and its "Betty" recall and word
+   error rate are within a few points of filter off on every case of the recording, the soft and
+   quiet speakers included.
+3. A decision from the numbers, recorded on #160 and here: keep the default as it is; keep it on
+   with a longer Silero hangover or an onset guard (what the synthetic row's miss proposes); or
+   make the filter opt-in.
+
+Until that ruling the default stays on: its segmentation gain is measured, its transcription
+cost is measured provisionally (missed on the wake word in noise, held elsewhere), and Settings
+switches it off or lowers the threshold per person.
 
 ### Early end-of-turn (smart-turn)
 
@@ -91,7 +130,7 @@ When the model scores the turn complete (at or above the sidecar's default thres
 
 hivecommons/hive#21472 named the consented real-fixture scorecard as the gate for this default, but it closed on 2026-12-08 once its tracked children did, without the scorecard being recorded. Its synthetic run (quorum's C1, hivecommons/quorum#111) gave 5 false early ends out of 15 at every sensible threshold. The decision is now tracked in this repository, on [#148](https://github.com/hivecommons/quorum-companion/issues/148). It needs:
 
-1. One consented real recording covering quiet speech, a noisy room, laptop speakers, overlapping speakers and requests addressed to Betty, prepared into the shared fixture (`phrase-NN.raw` plus `transcript.jsonl`) by quorum's `tools/smart-turn/fixture/prepare.sh`. Synthetic audio (`scripts/spike-a/make-fixture.sh`, `scripts/spike-b/make-test-audio.sh`) never stands in for it. The call's language is recorded in the session's dogfood report (the platform-verification form asks), and the bars below are written around the English phrase — the project has measured nothing in any other language (see "Language scope decision", [#256](https://github.com/hivecommons/quorum-companion/issues/256)).
+1. One consented real recording covering quiet speech, a noisy room, laptop speakers, overlapping speakers and requests addressed to Betty, prepared into the shared fixture (`phrase-NN.raw` plus `transcript.jsonl`) by quorum's `tools/smart-turn/fixture/prepare.sh`. Synthetic audio (`scripts/spike-a/make-fixture.sh`, `scripts/spike-b/make-test-audio.sh`) never stands in for it (the one exception, the speech filter's provisional WER row on #160, is recorded in "Cost to transcription" above). The call's language is recorded in the session's dogfood report (the platform-verification form asks), and the bars below are written around the English phrase — the project has measured nothing in any other language (see "Language scope decision", [#256](https://github.com/hivecommons/quorum-companion/issues/256)).
 2. The false-early-end scorecard on that fixture (quorum's `tools/smart-turn/score.py` plus live `persona_timings` for the addressed phrases), with the bar it is judged against written down next to the result. The proposed bar, recorded here and on #148 before the fixture exists, in the form the #160 and #185 rows already use, amendable by the owners before the session: zero false early ends at the operating threshold the scorecard settles on — no turn signal before the speaker finished, judged against the fixture's transcript on every case, quiet speech, the noisy room and overlapping speakers included (a false early end finalizes an incomplete line, which is why the synthetic run's 5-in-15 kept the default off) — while the early end still beats the 500 ms silence rule on most of the addressed phrases, so the toggle buys a real latency gain, not only a new failure mode. If no threshold the scorecard can reach gives zero false early ends on the real fixture, the default stays off.
 3. A decision from the numbers: turn `smart_turn` on by default, with the operating threshold the scorecard found (`COMPLETE_THRESHOLD` in `turn.rs`), or keep it off as an experimental toggle. Either way, the outcome is recorded on #148 and here.
 

@@ -11,3 +11,9 @@
 
 # Spike A harness build output
 /scripts/spike-a/target
+
+# Spike B standalone harness build output (score.sh --standalone)
+/scripts/spike-b/harness/target
+# The staged ONNX Runtime, symlinked from src-tauri/smart-turn so the harness crates
+# smart-turn parity tests find it (score.sh --standalone sets QUORUM_SPIKE_B_RUNTIME anyway)
+/scripts/spike-b/harness/smart-turn

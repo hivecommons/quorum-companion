@@ -24,8 +24,9 @@
 //! download), `QUORUM_SPIKE_B_AUDIO` (raw s16le 16 kHz mono test audio),
 //! `QUORUM_SPIKE_B_SOAK_SECS` (soak window, default 1800), `QUORUM_SPIKE_B_FILTER` (`on` or
 //! `off`, default `off`), `QUORUM_SPIKE_B_VAD_THRESHOLD` (the filter's Silero threshold,
-//! default the shipped 0.5) and `QUORUM_SPIKE_B_CHANNEL` (`mic`, the default, or `call`,
-//! which runs Silero only).
+//! default the shipped 0.5), `QUORUM_SPIKE_B_CHANNEL` (`mic`, the default, or `call`,
+//! which runs Silero only) and `QUORUM_SPIKE_B_RUNTIME` (the ONNX Runtime library to load,
+//! overriding the staged location; used by the standalone harness).
 
 #![cfg(test)]
 
@@ -43,7 +44,13 @@ fn model_dir() -> PathBuf {
 }
 
 /// The ONNX Runtime the bundle ships, as scripts/fetch-smart-turn.sh stages it.
+/// `QUORUM_SPIKE_B_RUNTIME` overrides the location (an absolute path to the library), for the
+/// standalone harness (scripts/spike-b/harness), whose manifest directory is not the one the
+/// runtime is staged beside.
 fn runtime() -> PathBuf {
+    if let Ok(path) = std::env::var("QUORUM_SPIKE_B_RUNTIME") {
+        return PathBuf::from(path);
+    }
     let staged = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("smart-turn");
     if staged.join(crate::smart_turn::RUNTIME_FILE).exists() {
         return staged.join(crate::smart_turn::RUNTIME_FILE);

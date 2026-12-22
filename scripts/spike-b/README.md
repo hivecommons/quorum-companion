@@ -52,9 +52,41 @@ rows in `SPIKE-B.md` say fixture-pending.
 scripts/spike-b/score.sh --filter-ab /path/to/fixture-dir
 ```
 
-scores the default-on speech filter's cost to transcription (#160, the row `SPIKE-A.md` leaves
-unclaimed): the same phrases transcribed as recorded (`hypotheses-filter-off.jsonl`) and after
-`denoise::CaptureFilter` (`hypotheses-filter-on.jsonl`, the mic chain at the shipped
-`vad_threshold` 0.5), each scored by `wer.py`. Set `QUORUM_SPIKE_B_VAD_THRESHOLD` to try a lower
-threshold and `QUORUM_SPIKE_B_CHANNEL=call` for the call chain (Silero only). Each hypothesis
-carries a `speech_filter` field naming its path.
+scores the default-on speech filter's cost to transcription (#160, the row `SPIKE-A.md` filled
+with the synthetic measurement below, superseded by this recording): the same phrases
+transcribed as recorded (`hypotheses-filter-off.jsonl`) and after `denoise::CaptureFilter`
+(`hypotheses-filter-on.jsonl`, the mic chain at the shipped `vad_threshold` 0.5), each scored
+per case by `wer.py --by-case`. Set `QUORUM_SPIKE_B_VAD_THRESHOLD` to try a lower threshold and
+`QUORUM_SPIKE_B_CHANNEL=call` for the call chain (Silero only). Each hypothesis carries a
+`speech_filter` field naming its path.
+
+## The synthetic fixture (#160)
+
+The direction recorded on #160 fills the filter-off/filter-on row on synthetic audio now,
+provisionally, instead of waiting for the consented recording; the real-call rerun stays on
+#194's checklist and supersedes whatever it finds.
+
+```bash
+scripts/spike-b/make-synthetic-fixture.sh <phrases-dir> build/spike-b/synthetic-fixture
+scripts/spike-b/score.sh --filter-ab [--standalone] build/spike-b/synthetic-fixture
+```
+
+`<phrases-dir>` holds `phrase-NN.raw` plus `reference.txt`, the `make-test-audio.sh` convention
+(on macOS its `say` lines; the committed numbers were synthesized with piper on Linux, which
+has no `say` — see SPIKE-A.md's method note). The mixer normalizes every phrase to a fixed
+speech RMS, so any voice gives the same levels, then places each phrase over the beds of
+SPIKE-A's segmentation cases (quiet, noisy at ~5 dB SNR, soft speaker at a quarter level over a
+~900 RMS bed), plus a no-speech case (the noisy bed alone, empty references, scored as inserted
+words) and a music-bed case (speech over a synthetic chord bed at about -10 dB), and writes the
+one fixture directory `score.sh --filter-ab` takes. The beds come from the same deterministic
+generator as SPIKE-A's harness, so the same phrases give byte-identical cases.
+
+## Running without the Tauri system libraries
+
+`--standalone` runs the same scorecard test through `scripts/spike-b/harness/` — the app's own
+`denoise.rs`, `parakeet/` and `smart_turn.rs` compiled by path, the `scripts/spike-a` pattern —
+for machines that cannot build `src-tauri` (Linux without webkit2gtk and the other Tauri system
+libraries). It needs the ONNX Runtime `scripts/fetch-smart-turn.sh` stages and a Parakeet model
+cache like the in-app run (`build/spike-b/model` by default; the model is the pinned
+SHA-verified export). The committed #160 numbers were produced this way and reproduced nothing
+else differently: same scorecard code, same filter, same model.
