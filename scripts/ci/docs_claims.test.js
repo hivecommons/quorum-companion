@@ -1,7 +1,7 @@
-// Guards the checkable written claims in docs/design.md against the files they describe, so a
-// claim that goes stale fails CI instead of waiting for a reader to notice (see CONTRIBUTING.md,
-// "Keeping the docs true"). The Parts module map is guarded separately by a test in
-// src-tauri/src/main.rs. Run with `node --test scripts/ci/docs_claims.test.js` from the
+// Guards the checkable written claims in docs/design.md and docs/front-door.md against the files
+// they describe, so a claim that goes stale fails CI instead of waiting for a reader to notice
+// (see CONTRIBUTING.md, "Keeping the docs true"). The Parts module map is guarded separately by a
+// test in src-tauri/src/main.rs. Run with `node --test scripts/ci/docs_claims.test.js` from the
 // repository root; it needs only Node, no build.
 "use strict";
 
@@ -444,4 +444,131 @@ test("the PR template's doc checklist covers every hand-written doc", () => {
         "what it describes would not be told to update it in the same PR"
     );
   }
+});
+
+test("front-door.md's listing claims rest on the README facts they name", () => {
+  // The org front door's listing for the companion (the hivecommons.dev project card and its
+  // llms.txt line) is carried by hivecommons/hivecommons.github.io, but this repository owns the
+  // claims (#317, its option A): docs/front-door.md holds the exact listing text and the site
+  // copies it, so a claim that goes stale must fail CI here, in the PR that made it stale,
+  // rather than on the front door after the fact. The checkable claims are the ones the README
+  // states: the meeting-app list and the consent phrase (the README intro), the platform status
+  // (the README Status paragraph) and the Homebrew install command (README "Install (macOS)").
+  const frontDoor = read("docs/front-door.md");
+  const section = (name) => {
+    const after = frontDoor.split(`### ${name}\n`)[1];
+    assert.ok(after !== undefined, `docs/front-door.md has no "### ${name}" section`);
+    return after.split(/\n#{2,3} /)[0];
+  };
+  const quote = (text, what) => {
+    const line = text.match(/^> (.+)$/m);
+    assert.ok(line !== undefined, `docs/front-door.md's ${what} has no blockquote claim line`);
+    return line[1];
+  };
+  const cardSection = section("Project card (homepage project family)");
+  const llmsSection = section("llms.txt line (Projects list)");
+  const card = quote(cardSection, "project card description");
+  const llmsLine = quote(llmsSection, "llms.txt line");
+
+  const readme = read("README.md");
+  const paragraphs = readme.split("\n\n");
+
+  // Betty and the consent confirmation are the two things the front door omitted entirely
+  // (#317); the intro is also where "Nothing joins the meeting" is stated. The listing may
+  // not drop them, and the README may not drop them out from under the listing.
+  const intro = paragraphs[1];
+  assert.ok(intro !== undefined, "README.md has no intro paragraph");
+  for (const phrase of ["Betty", "confirm the participants were told", "Nothing joins the meeting"]) {
+    assert.ok(
+      intro.includes(phrase),
+      `README.md's intro no longer says "${phrase}" — change docs/front-door.md in the same PR`
+    );
+  }
+
+  // The meeting-app list is the README intro's own ("... and it works the same for Teams,
+  // Google Meet in a browser, Webex and Slack huddles."), so the listing and the README
+  // cannot name different apps. The llms.txt line also carries the Zoom constraint that
+  // connects the companion to quorum's meeting coverage.
+  const zoomStory = paragraphs[2];
+  assert.ok(
+    zoomStory !== undefined && zoomStory.startsWith("It is how Betty works on Zoom"),
+    'README.md no longer opens its Zoom story with "It is how Betty works on Zoom" — update ' +
+      "docs/front-door.md in the same PR"
+  );
+  const same = zoomStory.match(/it works the same for ([^.]+)\./);
+  assert.ok(
+    same !== undefined,
+    'README.md no longer says "it works the same for ..." — update docs/front-door.md in the ' +
+      "same PR"
+  );
+  const readmeApps = new Set(["Zoom", ...same[1].split(/, | and /)]);
+  assert.ok(
+    llmsLine.includes("automated web-client bots") && zoomStory.includes("automated web-client bots"),
+    'docs/front-door.md\'s llms.txt line no longer names the "automated web-client bots" ' +
+      "constraint that is the companion's reason to exist on Zoom — keep the README's claim"
+  );
+  for (const [what, text] of [
+    ["project card description", card],
+    ["llms.txt line", llmsLine],
+  ]) {
+    const list = text.match(/— (Zoom[^—]+) —/);
+    assert.ok(
+      list !== undefined,
+      `docs/front-door.md's ${what} no longer names the meeting apps between dashes — keep the ` +
+        "README intro's list"
+    );
+    assert.deepEqual(
+      [...new Set(list[1].split(/, | and /))].sort(),
+      [...readmeApps].sort(),
+      `docs/front-door.md's ${what} and the README intro name different meeting apps — change ` +
+        "the listing in the same PR as the README"
+    );
+    assert.ok(
+      text.includes("Betty") && text.includes("confirm the participants were told"),
+      `docs/front-door.md's ${what} no longer names Betty or the consent confirmation — the ` +
+        "listing may not drop either (#317)"
+    );
+  }
+
+  // Platform status: the listing's words are the README Status paragraph's own.
+  const status = readme.split("Status: ")[1].split("\n\n")[0];
+  for (const phrase of ["macOS v1 prototype", "Windows and Linux are experimental"]) {
+    assert.ok(
+      status !== undefined && status.includes(phrase),
+      `README.md's Status paragraph no longer says "${phrase}" — change docs/front-door.md in ` +
+        "the same PR"
+    );
+    for (const [what, text] of [
+      ["project card description", card],
+      ["llms.txt line", llmsLine],
+    ]) {
+      assert.ok(
+        text.includes(phrase),
+        `docs/front-door.md's ${what} does not say "${phrase}" — the listing's platform status ` +
+          "is the README's own (#317)"
+      );
+    }
+  }
+
+  // The Homebrew command the llms.txt line offers must be the one the README offers.
+  const brew = llmsLine.match(/brew install --cask [a-z0-9/-]+/);
+  assert.ok(
+    brew !== undefined,
+    "docs/front-door.md's llms.txt line no longer offers a Homebrew install — keep the README's " +
+      "command"
+  );
+  assert.ok(
+    readme.includes(brew[0]),
+    `docs/front-door.md's llms.txt line offers "${brew[0]}", which the README no longer offers — ` +
+      "change the listing in the same PR as the README"
+  );
+
+  // The card's links and the llms.txt line must name one and the same docs URL.
+  const docsUrls = [
+    ...(cardSection + " " + llmsSection).matchAll(/https:\/\/docs\.hivecommons\.dev\/[^\s`)\]]+/g),
+  ].map((m) => m[0]);
+  assert.ok(
+    docsUrls.length >= 2 && new Set(docsUrls).size === 1,
+    "docs/front-door.md's project card and llms.txt line name different docs URLs — keep one"
+  );
 });
