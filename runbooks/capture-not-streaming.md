@@ -36,7 +36,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `cannot reach the hive; audio is held and sent in order when it is back` | A network outage began while sending audio or text segments. Shown once per outage: the companion holds the audio and retries for up to two minutes from the outage's start, then sends the backlog in order, so a shorter dropout loses nothing. The diagnostics log has one `network` line (operation `audio send` or `text segment`) at the outage's start. | Hive reachability, below, if it recurs |
 | `cannot reach the hive: <reason>` | A network error. For `audio send` or `text segment` (named in the diagnostics log) it appears only once an outage has outlasted the two-minute hold (or after Stop): from then on audio that cannot reach the hive is lost, shown once per outage with one diagnostics line per lost chunk or segment. Lost audio is not dropped from the record: its span is sent as digital silence once the hive answers again, so the transcript shows the gap instead of hiding it ([#285](https://github.com/hivecommons/quorum-companion/issues/285); see the gap notice row below). `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
 | `This call's record has a gap of <span>: audio lost while the hive could not be reached, sent as silence in its place.` (a notice under the listening line, kept for the rest of the call) | A network outage that outlasted the two-minute hold was recovered from, and the audio it lost was sent to the hive as digital silence for the lost span, so the record's timeline stays true ([#285](https://github.com/hivecommons/quorum-companion/issues/285)). The notice accumulates across outages. The diagnostics log has one `gap` summary line per channel and payment (`N s of audio lost to a network outage sent as digital silence`). Not a fault to fix: the gap is the outage's cost, made visible. | Hive reachability, below, if it recurs |
-| `cannot trust the hive's certificate: <reason>` | The hive was reached and its certificate did not validate: the companion validates the hive against the public root set bundled in the app, so the certificate comes from a private or internal CA, or is expired or mis-issued (#282). Not a network outage and not a wrong URL — the URL and token are fine — and retrying cannot fix it, so audio or text sent while it lasts is lost (one warning and one `network` diagnostics line per chunk or segment, message `cannot trust the hive's certificate`). **Test connection** in Settings answers the same message. | Hive reachability, below, step 7 |
+| `cannot trust the hive's certificate: <reason>` | The hive was reached and its certificate did not validate: the companion validates the hive against the public root set bundled in the app, so the certificate comes from a private or internal CA, is expired or mis-issued (#282), or is issued under a root newer than the set this installed copy bundled at its build — a hive-side certificate rotation, the fourth cause in step 7 below (#337). Not a network outage and not a wrong URL — the URL and token are fine — and retrying cannot fix it, so audio or text sent while it lasts is lost (one warning and one `network` diagnostics line per chunk or segment, message `cannot trust the hive's certificate`). **Test connection** in Settings answers the same message. | Hive reachability, below, step 7 |
 | `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting |
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Not a capture fault |
@@ -120,7 +120,18 @@ resume.
    An expired or mis-issued public certificate shows the same message; renewing
    or fixing it on the hive side is the fix. A person behind an intercepting
    proxy that re-signs TLS (some employers run one) sees it too: the proxy's
-   root is a private CA to the companion.
+   root is a private CA to the companion. And the root set itself can be the
+   stale party: it is frozen at the app's build, so a hive whose certificate
+   was re-issued under a root newer than the set an installed copy bundles —
+   a hive-side certificate rotation — shows the same message while the hive
+   is healthy and publicly certified. Discriminate before escalating to the
+   hive's owners: if the same hive answers **Connected** for a companion on
+   the newest release (or the hive's chain validates against a current
+   public root set), the older copy's bundled set predates the hive's CA,
+   and the fix is updating the companion to a release that carries a
+   current one
+   ([#337](https://github.com/hivecommons/quorum-companion/issues/337)) —
+   not touching the hive, the URL or the token.
 
 ## Consent
 
