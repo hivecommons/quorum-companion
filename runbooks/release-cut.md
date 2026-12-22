@@ -8,6 +8,21 @@ release back is [release-rollback.md](release-rollback.md) — the rules there
 (never delete an older release, never re-upload under an existing tag, never
 move a published tag) apply from the moment the tag is pushed.
 
+Between cuts, the packaging path rehearses itself: the release workflow
+dry-runs on a weekly schedule (Mondays, `.github/workflows/release.yml`'s
+`schedule` trigger, [#372](https://github.com/hivecommons/quorum-companion/issues/372)),
+building all three platforms from `main` on the runners and toolchains of the
+day and publishing nothing — only a tag push reaches the publish job, so a
+scheduled run is a dry run like a hand-dispatched one. `ci.yml` and
+`ci-linux.yml` carry the same weekly trigger for the per-PR build checks. The
+rehearsal is what the security-patch path below leans on: a patch is cut from
+an old release tag but built by this same workflow on today's runners, and
+runner retirement, toolchain drift or a dead pinned download
+([#370](https://github.com/hivecommons/quorum-companion/issues/370)) then
+surfaces as a red scheduled run on `main` — weeks before it could block an
+emergency patch — rather than as a blocked release. A red scheduled run is a
+signal, not a gate: fix it before the next cut, not during it.
+
 ## Before you cut
 
 1. **The dogfood report of the cycle exists.** At least one real-call report
@@ -71,28 +86,33 @@ move a published tag) apply from the moment the tag is pushed.
    each row names the first hive release (and quorum setting) its feature
    needs, or says no release serves it yet. A row in that second state is the
    half-landed case above spread across repositories: the companion ships its
-   side while no hive release serves the other — through every released hive,
-   local transcription's toggle degrades to each segment being refused with a
-   warning, the meeting getting nothing from that person, on the path chosen
-   for privacy, where no audio is uploaded as a fallback
-   ([hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410);
-   the quorum side,
-   [hivecommons/quorum#176](https://github.com/hivecommons/quorum/pull/176),
-   is released since Quorum v0.7.5, so the hive side is what is missing). Shipping such a feature is allowed
+   side while no hive release serves the other — through every released hive
+   the feature degrades, as local transcription's toggle did before hive
+   v6.363.0, each segment being refused with a warning, the meeting getting
+   nothing from that person, on the path chosen for privacy, where no audio
+   is uploaded as a fallback. Shipping such a feature is allowed
    only openly: the release notes must say it is not yet usable through
    released hives — the hive-coupled features sentence the workflow's notes
    template carries (`.github/workflows/release.yml`) must be true at the tag,
    not stale. A prerequisite no release serves yet is tracked dormant, the
-   [#247](https://github.com/hivecommons/quorum-companion/issues/247) pattern:
-   local transcription's on
-   [#281](https://github.com/hivecommons/quorum-companion/issues/281) — when a
-   hive release and a tagged quorum release serve the text-segment route, that
-   item unparks and the next release ships the feature usable (decided on
+   [#247](https://github.com/hivecommons/quorum-companion/issues/247) pattern,
+   until the event it waits for fires. No row is in that state today. Local
+   transcription's tracker,
+   [#281](https://github.com/hivecommons/quorum-companion/issues/281)
+   (decided on
    [#278](https://github.com/hivecommons/quorum-companion/issues/278), its
-   option A). Barge-in's quorum side, the `cancel_speech` path, was the second
-   such tracker, on
+   option A), closed when both halves were released: Quorum v0.7.5 (tagged
+   2026-12-21) carries the quorum side
+   ([hivecommons/quorum#176](https://github.com/hivecommons/quorum/pull/176)),
+   and hive v6.363.0 (2026-12-22) is the first hive release that serves the
+   text-segment route
+   ([hivecommons/hive#25922](https://github.com/hivecommons/hive/pull/25922))
+   and bundles that quorum. The feature passes this check as servable — hive
+   v6.363.0 or later with `QUORUM_COMPANION_TEXT_SEGMENTS=true` set on the
+   hive — with no caveat in the notes template. Barge-in's quorum side, the
+   `cancel_speech` path, was the second such tracker, on
    [#296](https://github.com/hivecommons/quorum-companion/issues/296), until
-   the event it waited for fired: Quorum v0.7.5 (tagged 2026-12-21) is the
+   the event it waited for fired: Quorum v0.7.5 is also the
    first tagged quorum release that carries the trigger
    ([hivecommons/quorum#162](https://github.com/hivecommons/quorum/pull/162),
    [#163](https://github.com/hivecommons/quorum/pull/163)), so that tracker
@@ -101,12 +121,12 @@ move a published tag) apply from the moment the tag is pushed.
    [#295](https://github.com/hivecommons/quorum-companion/issues/295), its
    option A). The path passes this check as servable — hive v6.103.1 or later
    relaying the cancel, `QUORUM_BARGE_IN` set on the hive's quorum, a quorum
-   v0.7.5 or later — with no caveat in the notes template, and the two
-   prerequisites kept separate trackers because the events are independent:
+   v0.7.5 or later — with no caveat in the notes template. The two
+   prerequisites kept separate trackers because the events were independent:
    quorum tagged the barge-in trigger and the text-segment side together in
-   v0.7.5, but could have tagged either without the other, so one item whose
-   unpark condition fired on the wrong signal would have skipped the check
-   above for the feature still missing.
+   v0.7.5, but the hive route came a day later, so one item whose unpark
+   condition fired on the quorum tag alone would have skipped this check for
+   the feature still missing.
 
 ## Cut a security patch
 

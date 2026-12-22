@@ -71,7 +71,15 @@ jobs:
               has = "cycle/overdue" in labels
               d = re.search(r"\d{4}-\d{2}-\d{2}", m.group(1))
               if not d:
-                  print(f"{issue['number']}\tnodate\t-\t{m.group(1).strip()[:60]}")
+                  # The detail is untrusted issue text, echoed into a `::warning`
+                  # workflow command below: a line break or a `::` sequence in it
+                  # would let whoever wrote the line forge further commands in
+                  # the run log (#384), so neither may reach the echo. Line
+                  # breaks go first — a `::` pair can be hiding across one
+                  # (`:\r:`) — and the `::` split happens before truncation so
+                  # the cut cannot reveal a new pair.
+                  detail = m.group(1).strip().replace("\r", "").replace("\n", "")
+                  print(f"{issue['number']}\tnodate\t-\t{detail.replace('::', ': ')[:60]}")
                   continue
               date = d.group(0)
               if date < today and not has:

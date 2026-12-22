@@ -204,6 +204,88 @@ test("the docs do not deny that a hand run of the release workflow builds the ma
   );
 });
 
+test("the weekly schedule that rehearses the build and packaging path stays in place", () => {
+  // Between pull requests and release cuts nothing re-verified that main still builds and
+  // packages on all three platforms: runner images retire on GitHub's own clock, toolchains
+  // and apt packages move, and a pinned download can die (#370) — so the first discovery of
+  // build rot was the next PR or the next tag push, the worst moment for both (the tag push
+  // IS the release), and the security-patch path (runbooks/release-cut.md, "Cut a security
+  // patch"), which builds from an old release tag on the runners of the day, had had no
+  // rehearsal since that tag was pushed (#372). The fix is a weekly schedule on both CI
+  // workflows and on a dry run of the release workflow, and the runbook's intro tells a
+  // reader that rehearsal exists — so the triggers that claim rests on are guarded here like
+  // every other checkable claim.
+  for (const file of [
+    ".github/workflows/ci.yml",
+    ".github/workflows/ci-linux.yml",
+    ".github/workflows/release.yml",
+  ]) {
+    const triggers = read(file).split("\njobs:")[0];
+    const schedule = triggers.match(/^  schedule:\n((?:    [^\n]*\n)*)/m);
+    assert.ok(
+      schedule !== null,
+      `${file} has no schedule trigger — runbooks/release-cut.md says the weekly run rehearses ` +
+        "the build and packaging path between cuts; change the workflow in the same PR as the " +
+        "runbook (#372)"
+    );
+    assert.match(
+      schedule[1],
+      /^ {4}- cron: "/m,
+      `${file}'s schedule trigger carries no cron — a schedule without one never fires; keep ` +
+        "the weekly trigger the runbook names"
+    );
+  }
+
+  // The scheduled release dry run must rehearse all three platforms: the macos job's gate has
+  // to admit the schedule event, or the weekly run quietly degrades to a Windows-and-Linux
+  // rehearsal while the runbook claims the full path (the gate is what a PR dry run uses to
+  // skip the job; schedule has to be named beside workflow_dispatch).
+  const release = read(".github/workflows/release.yml");
+  const macosJob = release.split("\n  macos:\n")[1];
+  assert.ok(macosJob !== undefined, "release.yml has no macos job");
+  const macosGate = macosJob.split("\n  windows:\n")[0].match(/^ {4}if: ([^\n]+)/m);
+  assert.ok(macosGate !== null, "release.yml's macos job has no if:");
+  assert.match(
+    macosGate[1],
+    /github\.event_name == 'schedule'/,
+    "runbooks/release-cut.md says the weekly dry run rehearses the full three-platform " +
+      "packaging path, but release.yml's macos job does not run on schedule — change the " +
+      "workflow in the same PR as the runbook"
+  );
+
+  // And it must publish nothing: the publish job stays tag-gated, so a scheduled run cannot
+  // ship a release.
+  const publishJob = release.split("\n  publish:\n")[1];
+  assert.ok(publishJob !== undefined, "release.yml has no publish job");
+  const publishGate = publishJob.match(/^ {4}if: ([^\n]+)/m);
+  assert.ok(publishGate !== null, "release.yml's publish job has no if:");
+  assert.ok(
+    publishGate[1].includes("startsWith(github.ref, 'refs/tags/v')"),
+    "release.yml's publish job no longer requires a tag ref — a scheduled or dispatched dry " +
+      "run would publish a release; keep the tag gate"
+  );
+
+  // The artifact a scheduled run uploads is the same one docs/verify-macos.md sends a
+  // verifier of unreleased features to ("the release-macos artifact of a dry run of the
+  // release workflow on current main"), and that doc says to check the download against
+  // SHA256SUMS — so the checksums step has to run on schedule too, not only on a hand
+  // dispatch, or the weekly artifact is the one dry-run artifact without a checksums file.
+  const checksums = macosJob
+    .split("\n  windows:\n")[0]
+    .match(/- name: Checksums \(dry run only\)\n(?:      [^\n]*\n)*? {8}if: ([^\n]+)/);
+  assert.ok(
+    checksums !== null,
+    'release.yml\'s macos job has no "Checksums (dry run only)" step'
+  );
+  assert.match(
+    checksums[1],
+    /github\.event_name == 'schedule'/,
+    'release.yml\'s "Checksums (dry run only)" step does not run on schedule, but the weekly ' +
+      "scheduled dry run's release-macos artifact is one docs/verify-macos.md tells a verifier " +
+      "to check against SHA256SUMS — change the workflow in the same PR as the docs"
+  );
+});
+
 test("a Settings control the changelog calls unreleased is flagged where the docs say to press it", () => {
   // The install walkthroughs sent a v0.2.0 user to press Test connection, a button only `main`
   // had, and the README's unreleased-features note did not list it (#290). A changelog bullet
