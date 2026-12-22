@@ -12,10 +12,18 @@ issues, pull requests, discussions, or the Hive Commons Discord.** Public
 reports expose users to the very weakness being reported before a fix is
 available.
 
-Report it privately by email to **security@hivecommons.dev**, the contact
-published in the organization's
-[security.txt](https://hivecommons.dev/.well-known/security.txt). If that
-address is unreachable, contact a repository maintainer directly (see the
+Report it privately through either channel — both are fine, and either
+reaches the maintainers:
+
+- By email, to **security@hivecommons.dev**, the contact published in the
+  organization's
+  [security.txt](https://hivecommons.dev/.well-known/security.txt).
+- Through GitHub's private vulnerability reporting — the
+  **"Report a vulnerability"** button on this repository's
+  [Security tab](https://github.com/hivecommons/quorum-companion/security) —
+  which is enabled and watched.
+
+If neither works, contact a repository maintainer directly (see the
 maintainers listed on the
 [hivecommons organization](https://github.com/hivecommons)).
 
@@ -30,9 +38,10 @@ Do not include live meeting audio, transcripts or tokens; redact them.
 
 ## What to Expect
 
-We aim to acknowledge reports within 5 business days, investigate, and
-coordinate a fix and disclosure timeline with you. Please allow a
-reasonable time to remediate before public disclosure. With your
+We aim to acknowledge reports within 5 business days — whichever private
+channel they arrived through, email or GitHub's "Report a vulnerability" —
+investigate, and coordinate a fix and disclosure timeline with you. Please
+allow a reasonable time to remediate before public disclosure. With your
 permission, we are happy to credit you for the report.
 
 A fix for the current release ships as its own security-patch release
