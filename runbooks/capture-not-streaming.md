@@ -143,8 +143,17 @@ reason names the cause:
    that way is sent as digital silence for its span once the hive answers
    again, so the record keeps the gap visible instead of a hole that looks
    like speech ([#285](https://github.com/hivecommons/quorum-companion/issues/285));
-   after Stop there is nothing to pay into, because the meeting is ended on
-   the hive. Other
+   after Stop there is nothing to pay into, because the sender is done and the
+   meeting's end is asked for separately. The `end meeting` operation has the
+   same retry on the other side of Stop
+   ([#368](https://github.com/hivecommons/quorum-companion/issues/368)): the
+   request that ends the meeting on the hive is retried every 750 ms for up to
+   two minutes when it cannot reach the hive, so a Stop pressed during an
+   outage still ends the meeting once the hive is back. The window stays
+   quiet by design (Stop cannot wait on the request); the diagnostics log has
+   one `network` line with the operation `end meeting` at the retry's start
+   and one at its final failure. What that retry cannot cover is decoded in
+   "A meeting left live on the hive" below. Other
    operations (`poll replies`, `report speech`, `report turn`) are reported on
    the first failure, without retry. Repeated warnings point at the person's
    network or at the hive being down, not at the app.
@@ -165,6 +174,25 @@ reason names the cause:
    or fixing it on the hive side is the fix. A person behind an intercepting
    proxy that re-signs TLS (some employers run one) sees it too: the proxy's
    root is a private CA to the companion.
+
+## A meeting left live on the hive
+
+A hive-side report of a companion meeting that shows live forever, with no
+companion polling or streaming to it, means the end request never reached the
+hive: the person pressed Stop (or the capture helper stopped, or the app quit)
+during a network outage, and either the outage outlasted the end request's own
+two-minute retry ([#368](https://github.com/hivecommons/quorum-companion/issues/368))
+or the app was quit during the outage, which ends the retrying with the
+process. The window looked successful by design — Stop cannot wait on the
+request — and the person's next capture is unaffected (it opens a new
+meeting). The trail is the diagnostics log: one `network` line with the
+operation `end meeting` (component `send`) at the retry's start, and one at
+its final failure if the hold ran out; a quit during the outage leaves only
+the first line. Nothing on the companion side will settle the meeting later —
+the meeting id is not kept — so settle it from the hive side: the meeting's
+starter (the person, as their hive user) or a hive owner ends it on the hive,
+in its meeting panel or through the same end route. Until then the hive shows
+the meeting as live.
 
 ## Consent
 
