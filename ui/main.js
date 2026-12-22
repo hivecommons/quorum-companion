@@ -316,7 +316,12 @@ function goLive(session) {
   gapSeconds = 0;
   $("record-gap").hidden = true;
   $("record-gap").textContent = "";
-  status("");
+  // The listening state is the one signal a screen reader cannot see: the red indicator is
+  // visual-only and the #live section's appearance (toggled with hidden) is announced
+  // nowhere, while the chime is optional and plays only when Betty is about to answer. So
+  // the moment it becomes true is spoken through the #status live region the window already
+  // uses — the same region every stop path leaves its message in (#326).
+  status(`Betty is listening to ${session.app}.`);
   show("live");
 }
 

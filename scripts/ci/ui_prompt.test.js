@@ -112,6 +112,54 @@ test("the prompted app's call ending closes the consent prompt", async () => {
   assert.strictEqual($("idle").hidden, false);
 });
 
+// #326: the red listening indicator is visual-only and the #live section's appearance is
+// announced nowhere, so the moment capture becomes true is spoken through the #status live
+// region — and so is every way it ends, each of which already leaves its message there.
+test("going live announces the listening state through the status live region", async () => {
+  const { $, emit, click } = await loadWindow({
+    start_capture: { meeting_id: "m1", app: "zoom" },
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  assert.strictEqual($("live").hidden, false);
+  assert.match($("status").textContent, /^Betty is listening to zoom\.$/);
+});
+
+test("a capture restored at startup is announced too", async () => {
+  const { $ } = await loadWindow({
+    current_session: { meeting_id: "m1", app: "zoom" },
+  });
+  assert.strictEqual($("live").hidden, false);
+  assert.match($("status").textContent, /^Betty is listening to zoom\.$/);
+});
+
+test("every way capture ends speaks through the same live region", async () => {
+  const { $, emit, click } = await loadWindow({
+    start_capture: { meeting_id: "m1", app: "zoom" },
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  // The Stop button:
+  await click("stop");
+  assert.strictEqual($("live").hidden, true);
+  assert.match($("status").textContent, /^Stopped\. Nothing more is sent to your hive\.$/);
+  // The hive ending the meeting ("betty leave"):
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  await emit("meeting-ended", "ended");
+  assert.strictEqual($("live").hidden, true);
+  assert.match($("status").textContent, /The meeting ended on your hive\. Capture stopped\./);
+  // A capture error (here: the helper stopping on its own) names the stop itself:
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  await emit("capture-error", "the capture stopped: the meeting app quit");
+  assert.match($("status").textContent, /the capture stopped: the meeting app quit/);
+});
+
 test("the record's gap notice accumulates an outage's lost seconds and resets per call", async () => {
   const { $, emit, click } = await loadWindow({
     start_capture: { meeting_id: "m1", app: "zoom" },
