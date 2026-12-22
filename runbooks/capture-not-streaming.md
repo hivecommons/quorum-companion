@@ -147,7 +147,17 @@ reason names the cause:
    the hive. Other
    operations (`poll replies`, `report speech`, `report turn`) are reported on
    the first failure, without retry. Repeated warnings point at the person's
-   network or at the hive being down, not at the app.
+   network or at the hive being down, not at the app. Pressing Stop during the
+   outage ends the capture and returns the window to idle within a few
+   seconds, and quitting the app during one exits just as promptly: the
+   end-of-meeting request Stop and quit wait on carries its own short deadline
+   ([#376](https://github.com/hivecommons/quorum-companion/issues/376)), not
+   the request's full 30-second timeout, so a hive that cannot be reached the
+   slow way cannot hold the window for half a minute; the failed end is one
+   `network` line in the diagnostics log (operation `end meeting`). The
+   meeting is then left open on the hive until it is ended there, because the
+   end request is made once and never retried
+   ([#368](https://github.com/hivecommons/quorum-companion/issues/368)).
 5. With "Transcribe on this computer" on, a `404` on every `text segment`
    (plus one `capability` line in the diagnostics log) is not a refusal: the
    hive takes no text segments. Follow

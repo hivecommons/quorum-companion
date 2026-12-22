@@ -285,8 +285,16 @@ impl Hive {
         Ok(())
     }
 
-    pub fn end(&self, id: &str) -> Result<(), HiveError> {
-        Self::send(self.request(Method::POST, &format!("/api/companion/meetings/{id}/end")))?;
+    /// POST /api/companion/meetings/{id}/end. `deadline` bounds this one request, overriding the
+    /// client's overall [`REQUEST_TIMEOUT`]: the stop path waits on the answer (#376), so it calls
+    /// this with a deadline of a few seconds — enough for a reachable hive — and a hive that
+    /// accepts the connection but never answers costs seconds, not the full timeout. What the
+    /// request reports on failure is unchanged.
+    pub fn end(&self, id: &str, deadline: Duration) -> Result<(), HiveError> {
+        Self::send(
+            self.request(Method::POST, &format!("/api/companion/meetings/{id}/end"))
+                .timeout(deadline),
+        )?;
         Ok(())
     }
 
@@ -641,13 +649,13 @@ mod tests {
             "{denied:?}"
         );
         // A 409 without expected_seq is an ordinary status error, not a gap.
-        let ended = hive.end("m1").unwrap_err();
+        let ended = hive.end("m1", REQUEST_TIMEOUT).unwrap_err();
         assert!(
             matches!(&ended, HiveError::Status { status: 409, message } if message == "ended"),
             "{ended:?}"
         );
         // An unreadable error body still reports the status, with an empty message.
-        let boom = hive.end("m1").unwrap_err();
+        let boom = hive.end("m1", REQUEST_TIMEOUT).unwrap_err();
         assert!(
             matches!(&boom, HiveError::Status { status: 500, message } if message.is_empty()),
             "{boom:?}"
@@ -805,5 +813,48 @@ mod tests {
             .port();
         let hive = Hive::new(&format!("http://127.0.0.1:{port}"), "tok").unwrap();
         assert!(matches!(hive.info().unwrap_err(), HiveError::Network(_)));
+    }
+
+    #[test]
+    fn an_end_to_a_hive_that_never_answers_gives_up_at_the_deadline() {
+        // #376: a wedged hive accepts the connection and never answers. The end-of-meeting
+        // request Stop and app quit wait on carries its own short deadline, so it gives up in
+        // seconds instead of holding the window on "Betty is listening" — or the whole exit —
+        // for the client's full 30-second timeout.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = conn.read(&mut buf).unwrap();
+                assert!(n > 0, "client closed before finishing its request head");
+                raw.extend_from_slice(&buf[..n]);
+            }
+            let head = String::from_utf8_lossy(&raw).to_lowercase();
+            assert!(
+                head.starts_with("post /api/companion/meetings/m1/end "),
+                "{head}"
+            );
+            // Hold the connection open without answering — the wedged hive. Reading until the
+            // client gives up keeps the socket from refusing the request before the deadline.
+            while let Ok(n) = conn.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+            }
+            head
+        });
+        let hive = Hive::new(&base, "tok").unwrap();
+        let started = std::time::Instant::now();
+        let err = hive.end("m1", Duration::from_secs(1)).unwrap_err();
+        assert!(matches!(err, HiveError::Network(_)), "{err:?}");
+        assert!(
+            started.elapsed() < REQUEST_TIMEOUT,
+            "the end request waited the client's full timeout, not its deadline"
+        );
+        let head = server.join().unwrap();
+        assert!(head.contains("x-hive-companion-token: tok\r\n"), "{head}");
     }
 }

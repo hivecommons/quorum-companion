@@ -44,6 +44,13 @@ const RETRY_DELAY: Duration = Duration::from_millis(750);
 /// behind it meanwhile ([`SEND_QUEUE`]), and once the hive is back the backlog is sent in order,
 /// so a dropout shorter than this loses nothing.
 const OUTAGE_HOLD: Duration = Duration::from_secs(120);
+/// How long Stop and app quit wait for the hive's answer to the end-of-meeting request (#376):
+/// a reachable hive answers in well under a second, so this is enough for the common case, and a
+/// hive that cannot be reached the slow way — dropped packets, a wedged hive that accepts the
+/// connection and never answers — costs at most this, not the hive client's full 30-second
+/// request timeout. What the request does is unchanged: on failure its diagnostics line is
+/// recorded exactly as before.
+const END_DEADLINE: Duration = Duration::from_secs(3);
 /// Shown once per network outage, when the first send cannot reach the hive (#266).
 const NETWORK_HELD: &str = "cannot reach the hive; audio is held and sent in order when it is back";
 const REPLIES_POLL: Duration = Duration::from_secs(2);
@@ -161,7 +168,7 @@ pub(crate) fn start_blocking(
         Ok(h) => h,
         Err(e) => {
             fault(&app, Component::Capture, Kind::Capture, "start helper", &e);
-            let _ = hive.end(&meeting.id);
+            let _ = hive.end(&meeting.id, END_DEADLINE);
             return Err(e);
         }
     };
@@ -1253,11 +1260,12 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
     let _ = app.emit("session-stopped", session.meeting_id);
 }
 
-/// Ends the companion meeting on the hive; a failure is recorded but never shown, as Stop and
-/// quit cannot wait on it.
+/// Ends the companion meeting on the hive. The wait is bounded ([`END_DEADLINE`]), so Stop
+/// returns the window to idle and the app quits promptly even when the hive does not answer; a
+/// failure is recorded but never shown.
 fn end_meeting(app: &AppHandle, meeting_id: &str) {
     let Ok(hive) = client(app) else { return };
-    if let Err(e) = hive.end(meeting_id) {
+    if let Err(e) = hive.end(meeting_id, END_DEADLINE) {
         let (kind, status, error) = hive_fault(&e);
         record_fault(app, Component::Send, kind, "end meeting", &error, 0, status);
     }
@@ -1268,7 +1276,7 @@ mod tests {
     use super::{
         capture_stopped, defer_behind_debt, helper_log_line, poll_applies, queue_audio,
         reserve_start, route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own,
-        HiveError, LostAudio, Outage, Outbound, CAPTURE_STOPPED, OUTAGE_HOLD,
+        HiveError, LostAudio, Outage, Outbound, CAPTURE_STOPPED, END_DEADLINE, OUTAGE_HOLD,
         TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
@@ -1327,6 +1335,17 @@ mod tests {
     fn a_late_poll_answer_after_stop_is_ignored() {
         assert!(!poll_applies(true));
         assert!(poll_applies(false));
+    }
+
+    #[test]
+    fn the_end_of_meeting_wait_is_bounded_well_below_the_client_timeout() {
+        // #376: Stop and app quit wait END_DEADLINE on the hive's answer to the end-of-meeting
+        // request, not the hive client's full 30-second request timeout, so a hive that accepts
+        // the connection but never answers cannot hold the window on "Betty is listening" — or
+        // the exit itself — for half a minute. The deadline stays at least a second, so a
+        // reachable hive's answer still fits inside it.
+        assert!(END_DEADLINE >= Duration::from_secs(1));
+        assert!(END_DEADLINE < Duration::from_secs(30));
     }
 
     #[test]

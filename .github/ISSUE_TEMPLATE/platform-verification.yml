@@ -73,7 +73,7 @@ body:
     id: outage
     attributes:
       label: Network outage (verification results)
-      description: "Did you pull the network for at least two and a half minutes during a capture (the verify doc's outage step), and what did the hive's transcript show for that span? Audio an outage that outlasts the two-minute hold loses is sent as digital silence so the record's timeline stays true and the window shows a gap notice (design.md, \"Network outage decision\") — this is how the project learns whether that worked on a real call. If you did not pull the network, write n/a. If you are only requesting the platform or an app, leave this empty."
+      description: "Did you pull the network for at least two and a half minutes during a capture (the verify doc's outage step), and what did the hive's transcript show for that span? Audio an outage that outlasts the two-minute hold loses is sent as digital silence so the record's timeline stays true and the window shows a gap notice (design.md, \"Network outage decision\") — this is how the project learns whether that worked on a real call. If you also pressed Stop while the network was off, how many seconds until the window returned to idle (a few at most: the end-of-meeting request Stop waits on carries its own short deadline, #376)? If you did not pull the network, write n/a. If you are only requesting the platform or an app, leave this empty."
     validations:
       required: false
   - type: input
