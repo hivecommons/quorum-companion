@@ -8,6 +8,21 @@ release back is [release-rollback.md](release-rollback.md) — the rules there
 (never delete an older release, never re-upload under an existing tag, never
 move a published tag) apply from the moment the tag is pushed.
 
+Between cuts, the packaging path rehearses itself: the release workflow
+dry-runs on a weekly schedule (Mondays, `.github/workflows/release.yml`'s
+`schedule` trigger, [#372](https://github.com/hivecommons/quorum-companion/issues/372)),
+building all three platforms from `main` on the runners and toolchains of the
+day and publishing nothing — only a tag push reaches the publish job, so a
+scheduled run is a dry run like a hand-dispatched one. `ci.yml` and
+`ci-linux.yml` carry the same weekly trigger for the per-PR build checks. The
+rehearsal is what the security-patch path below leans on: a patch is cut from
+an old release tag but built by this same workflow on today's runners, and
+runner retirement, toolchain drift or a dead pinned download
+([#370](https://github.com/hivecommons/quorum-companion/issues/370)) then
+surfaces as a red scheduled run on `main` — weeks before it could block an
+emergency patch — rather than as a blocked release. A red scheduled run is a
+signal, not a gate: fix it before the next cut, not during it.
+
 ## Before you cut
 
 1. **The dogfood report of the cycle exists.** At least one real-call report

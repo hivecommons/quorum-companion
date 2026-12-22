@@ -7,12 +7,20 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # Weekly, Mondays 06:43 UTC — off the hour and after ci.yml's macos/windows run, so the two
+    # workflows do not queue together. Same reason as ci.yml: between PRs nothing re-verifies
+    # that the Linux build and the PipeWire capture smoke tests still pass on current runners
+    # (#372).
+    - cron: "43 6 * * 1"
 
 permissions:
   contents: read
 
+# The event name keeps a scheduled run out of the push-on-main group (and vice versa), so the
+# weekly check can neither cancel an in-flight push run nor be cancelled by one.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

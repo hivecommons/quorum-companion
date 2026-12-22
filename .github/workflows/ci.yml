@@ -4,12 +4,20 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # Weekly, Mondays 06:31 UTC — off the hour to keep the runner queue light. Between PRs and
+    # release cuts nothing else re-verifies that main still builds on all three platforms:
+    # runner images retire on GitHub's clock, toolchains and apt packages move, and a pinned
+    # download can die (#370). A red scheduled run is the signal (#372).
+    - cron: "31 6 * * 1"
 
 permissions:
   contents: read
 
+# The event name keeps a scheduled run out of the push-on-main group (and vice versa), so the
+# weekly check can neither cancel an in-flight push run nor be cancelled by one.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

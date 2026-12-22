@@ -1,16 +1,24 @@
 name: release
 
 # Tags v* build every platform and publish one release. Dry run (no release, no tag):
-# run this workflow by hand (Actions, release, Run workflow) on a branch, or open a PR that
-# touches this file or a build script. A manual run builds every platform, macos included
+# run this workflow by hand (Actions, release, Run workflow) on a branch, open a PR that
+# touches this file or a build script, or wait for the weekly schedule: it dry-runs the workflow
+# from main every Monday so the full three-platform packaging path — the same path a security
+# patch cut from an old tag exercises on today's runners (runbooks/release-cut.md, "Cut a
+# security patch") — is rehearsed between releases instead of first failing at the next tag
+# push (#372). A manual or scheduled run builds every platform, macos included
 # (docs/verify-macos.md and the README send unreleased-feature builds to the release-macos
 # artifact); a PR dry run builds only the windows and linux jobs, including the collect
-# steps and a check of the files they produce. Both upload 7-day workflow artifacts.
-# The publish job runs only for a tag push.
+# steps and a check of the files they produce. All three upload 7-day workflow artifacts.
+# The publish job runs only for a tag push; a dry run of any kind publishes nothing.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  schedule:
+    # Weekly, Mondays 07:19 UTC — off the hour, and after ci.yml and ci-linux.yml have finished,
+    # so the three workflows do not queue together.
+    - cron: "19 7 * * 1"
   pull_request:
     paths:
       - ".github/workflows/release.yml"
@@ -21,10 +29,12 @@ permissions:
 
 jobs:
   macos:
-    # A tag push, or a manual dry run: docs/verify-macos.md, the README's unreleased-features
-    # note and the consented real-call session (#194's Build step) point at the release-macos
-    # artifact of a dry run, so one has to exist. A PR dry run still skips this job.
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    # A tag push, or a dry run by hand or schedule: docs/verify-macos.md, the README's
+    # unreleased-features note and the consented real-call session (#194's Build step) point at
+    # the release-macos artifact of a dry run, so one has to exist, and the weekly scheduled dry
+    # run is what keeps the macOS packaging rehearsed between releases (#372). A PR dry run
+    # still skips this job.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: macos-15
     outputs:
       signing: ${{ steps.verify-signature.outputs.signing }}
@@ -108,10 +118,11 @@ jobs:
           cp "$bundle"/dmg/*.dmg "dist/QuorumCompanion-${version}-macos-arm64.dmg"
       - name: Checksums (dry run only)
         # verify-macos.md tells the verifier to check the download against SHA256SUMS, and a
-        # dry-run artifact is the build source for unreleased features. Tag runs must not
-        # carry one: the publish job writes the release's SHA256SUMS with `sha256sum *` over
-        # dist/, which would pick up (and truncate) an artifact-side copy.
-        if: github.event_name == 'workflow_dispatch'
+        # dry-run artifact — hand-dispatched or the weekly scheduled one — is the build source
+        # for unreleased features. Tag runs must not carry one: the publish job writes the
+        # release's SHA256SUMS with `sha256sum *` over dist/, which would pick up (and
+        # truncate) an artifact-side copy.
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         run: |
           set -euo pipefail
           cd dist
@@ -231,7 +242,7 @@ jobs:
   publish:
     # macOS is the first-priority platform: publish whenever it succeeded, even if
     # the experimental Windows or Linux job failed (that job still shows as failed on the run).
-    # Only a tag push publishes; a dry run (manual or PR) never reaches this job.
+    # Only a tag push publishes; a dry run (manual, scheduled or PR) never reaches this job.
     needs: [macos, windows, linux]
     if: always() && startsWith(github.ref, 'refs/tags/v') && needs.macos.result == 'success'
     runs-on: ubuntu-24.04
