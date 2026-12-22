@@ -634,6 +634,19 @@ fn main() {
         std::process::exit(smart_turn::selftest(resource_dir));
     }
     tauri::Builder::default()
+        // Registered first, as the plugin asks: a second launch is bounced before the rest of the
+        // setup runs, so exactly one detector, one diagnostics-log writer and one
+        // "Betty is already listening" gate exist per computer (#367) — two processes would race
+        // the log's per-process lock and could capture the same call twice. The second process
+        // hands its arguments to this instance and exits; this callback brings the window
+        // forward, the same act a detected call performs.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_settings,
