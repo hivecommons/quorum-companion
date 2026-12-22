@@ -89,19 +89,24 @@ move a published tag) apply from the moment the tag is pushed.
    hive release and a tagged quorum release serve the text-segment route, that
    item unparks and the next release ships the feature usable (decided on
    [#278](https://github.com/hivecommons/quorum-companion/issues/278), its
-   option A) — and barge-in's quorum side, the `cancel_speech` path, on
-   [#296](https://github.com/hivecommons/quorum-companion/issues/296): when a
-   tagged quorum release carries the trigger
+   option A). Barge-in's quorum side, the `cancel_speech` path, was the second
+   such tracker, on
+   [#296](https://github.com/hivecommons/quorum-companion/issues/296), until
+   the event it waited for fired: Quorum v0.7.5 (tagged 2026-12-21) is the
+   first tagged quorum release that carries the trigger
    ([hivecommons/quorum#162](https://github.com/hivecommons/quorum/pull/162),
-   [#163](https://github.com/hivecommons/quorum/pull/163)), that item unparks
-   and names the release in the compatibility table's barge-in row and in the
-   notes template's barge-in clause (decided on
+   [#163](https://github.com/hivecommons/quorum/pull/163)), so that tracker
+   closed and the compatibility table's barge-in row and the notes template's
+   barge-in clause name it (decided on
    [#295](https://github.com/hivecommons/quorum-companion/issues/295), its
-   option A). The two events are independent — quorum can tag the barge-in
-   trigger with or without the text-segment side
-   ([hivecommons/quorum#176](https://github.com/hivecommons/quorum/pull/176))
-   — so each prerequisite has its own tracker rather than one item whose
-   unpark condition could fire on the wrong signal.
+   option A). The path passes this check as servable — hive v6.103.1 or later
+   relaying the cancel, `QUORUM_BARGE_IN` set on the hive's quorum, a quorum
+   v0.7.5 or later — with no caveat in the notes template, and the two
+   prerequisites kept separate trackers because the events are independent:
+   quorum tagged the barge-in trigger and the text-segment side together in
+   v0.7.5, but could have tagged either without the other, so one item whose
+   unpark condition fired on the wrong signal would have skipped the check
+   above for the feature still missing.
 
 ## Cut a security patch
 
