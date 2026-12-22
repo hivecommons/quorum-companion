@@ -1,12 +1,13 @@
 # Runbook: a hive-coupled feature is silently missing
 
 Use this when a person reports that a feature never happens on their hive —
-Betty's listening chime never plays, Betty only writes and never speaks, or
-with "Transcribe on this computer and send text, not audio" on the hive takes
-no text — while calls themselves work: audio streams, Betty replies in the
-window. The usual cause is the hive (or its quorum) predating the feature or
-being configured without it. The companion degrades silently by design, so the
-window shows nothing, and the handshake carries no version or capability list
+Betty's listening chime never plays, Betty only writes and never speaks,
+Betty answers only when her name is said, or with "Transcribe on this
+computer and send text, not audio" on the hive takes no text — while calls
+themselves work: audio streams, Betty replies in the window. The usual cause
+is the hive (or its quorum) predating the feature or being configured without
+it. The companion degrades silently by design, so the window shows nothing,
+and the handshake carries no version or capability list
 the companion could have asked — a decided limit ([#168](https://github.com/hivecommons/quorum-companion/issues/168),
 its option A); the handshake extension that would answer it is a dormant
 tracked item ([#292](https://github.com/hivecommons/quorum-companion/issues/292)),
@@ -33,8 +34,13 @@ one cannot be diagnosed without the hive's version.
    spoken replies arrive as optional fields in the replies poll, and their
    absence cannot be told apart from the feature being turned off on the hive
    (`meetings.listening_tone`, the meeting's voice settings, quorum's
-   `say.tone`). Check the hive's own settings against the README table before
-   concluding anything about versions. This ambiguity is the accepted limit of
+   `say.tone`). Direct answers and the pause/resume voice commands are the
+   same kind of ambiguity: a hive older than v6.80.1 keeps companion
+   meetings name-gated (Betty answers only when she hears her name, and the
+   pause phrases do nothing — see the README table's "Direct answers and
+   pause/resume (1:1 mode)" row), with no `capability` line either, because
+   the mode needs no route. Check the hive's own settings against the README
+   table before concluding anything about versions. This ambiguity is the accepted limit of
    companion-only probing ([#168](https://github.com/hivecommons/quorum-companion/issues/168));
    a support report that cannot be resolved at this step is one of the two
    things that reopen the handshake extension tracked on
