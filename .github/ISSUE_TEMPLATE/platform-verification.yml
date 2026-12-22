@@ -58,7 +58,7 @@ body:
     id: language
     attributes:
       label: Call language
-      description: "The language(s) the call was spoken in, for example: English; or German with some English. The companion is documented and judged in English (the README's \"Language scope\"): the voice stop \"betty leave\" is an English phrase, and local transcription covers 25 European languages — so this is how the project learns where that scope breaks. If you are only requesting the platform or an app, write the language you would use it in."
+      description: "The language(s) the call was spoken in, for example: English; or German with some English. The companion is documented and judged in English (the README's \"Language scope\"): the voice commands, \"betty leave\" and the pause and resume phrases, are English, and local transcription covers 25 European languages — so this is how the project learns where that scope breaks. If you are only requesting the platform or an app, write the language you would use it in."
     validations:
       required: true
   - type: input
