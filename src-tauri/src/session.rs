@@ -365,6 +365,11 @@ fn spawn_reader(
         // Audio a full send queue made the reader drop, owed to the record as digital silence
         // (#285) and paid ahead of newer audio on the channel once the queue has room.
         let mut dropped = LostAudio::default();
+        // The reader's queue-full drops are coalesced like the sender's losses (#345): under a
+        // slow-failing outage the sender drains the queue at one outbound per request timeout
+        // while capture produces about two chunks a second, so one line per drop would flood
+        // the bounded log and evict the outage's onset just as the sender's losses did.
+        let mut queue_losses = LossLog::default();
         loop {
             let (frames, ended) = match audio::read_frame(&mut reader) {
                 Ok(Some((channel, pcm))) => {
@@ -408,15 +413,12 @@ fn spawn_reader(
                             .map(|mut p| p.push(channel, &filtered))
                             .unwrap_or_default();
                         for segment in segments {
+                            let channel = segment.channel;
                             if tx.try_send(Outbound::Text(segment)).is_err() {
                                 let _ = app.emit("capture-warning", QUEUE_FULL);
-                                fault(
-                                    &app,
-                                    Component::Send,
-                                    Kind::Internal,
-                                    "queue text segment",
-                                    QUEUE_FULL,
-                                );
+                                queue_lost(&app, &mut queue_losses, channel, "queue text segment");
+                            } else {
+                                write_losses(&app, queue_losses.reached(channel));
                             }
                         }
                     }
@@ -424,13 +426,9 @@ fn spawn_reader(
                         for chunk in chunkers.entry(channel).or_default().push(&filtered) {
                             if !queue_audio(&tx, channel, chunk, &mut dropped) {
                                 let _ = app.emit("capture-warning", QUEUE_FULL);
-                                fault(
-                                    &app,
-                                    Component::Send,
-                                    Kind::Internal,
-                                    "queue audio",
-                                    QUEUE_FULL,
-                                );
+                                queue_lost(&app, &mut queue_losses, channel, "queue audio");
+                            } else {
+                                write_losses(&app, queue_losses.reached(channel));
                             }
                         }
                     }
@@ -440,6 +438,8 @@ fn spawn_reader(
                 break;
             }
         }
+        // Capture ended: a run of queue-full drops still counting is summarized now.
+        write_losses(&app, queue_losses.finish());
         // Filters buffer up to one 32 ms window; flush their tails before the chunks' last part.
         for (channel, mut f) in filters {
             let rest = f.flush();
@@ -841,8 +841,8 @@ fn summary(channel: Channel, operation: &'static str, run: &LossRun) -> Option<L
         return None;
     }
     let unit = match (operation, run.repeats) {
-        ("text segment", 1) => "segment",
-        ("text segment", _) => "segments",
+        (op, 1) if op.ends_with("text segment") => "segment",
+        (op, _) if op.ends_with("text segment") => "segments",
         (_, 1) => "chunk",
         _ => "chunks",
     };
@@ -860,6 +860,19 @@ fn summary(channel: Channel, operation: &'static str, run: &LossRun) -> Option<L
         attempt: 0,
         status: run.key.status,
     })
+}
+
+/// Notes one chunk or segment the reader dropped because the send queue was full, through
+/// `log` so a long run of drops writes its first line and a counted summary instead of one line
+/// per drop (#345).
+fn queue_lost(app: &AppHandle, log: &mut LossLog, channel: Channel, operation: &'static str) {
+    let key = LossKey {
+        kind: Kind::Internal,
+        status: None,
+        error: QUEUE_FULL.to_string(),
+    };
+    let now = diagnostics::now();
+    write_losses(app, log.lost(channel, operation, key, 0, &now));
 }
 
 /// Writes the lines a [`LossLog`] asked for.
@@ -1436,7 +1449,8 @@ mod tests {
         capture_stopped, defer_behind_debt, helper_log_line, poll_applies, queue_audio,
         reserve_start, route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own,
         HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED,
-        LOSS_SUMMARY_EVERY, OUTAGE_HOLD, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
+        LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
+        TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
     use crate::diagnostics::Kind;
@@ -1651,6 +1665,39 @@ mod tests {
             log.lost(Channel::Mic, "text segment", unreachable(), 0, "t9")
                 .len(),
             1
+        );
+    }
+
+    #[test]
+    fn queue_full_drops_log_their_first_line_and_one_counted_summary() {
+        // A slow-failing outage keeps the send queue full, so the reader drops about two
+        // chunks a second; those lines coalesce like the sender's losses (#345).
+        let full = || LossKey {
+            kind: Kind::Internal,
+            status: None,
+            error: QUEUE_FULL.to_string(),
+        };
+        let mut log = LossLog::default();
+        let first = log.lost(Channel::Mic, "queue audio", full(), 0, "t0");
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].error, QUEUE_FULL);
+        for i in 1..=5 {
+            assert!(log
+                .lost(Channel::Mic, "queue audio", full(), 0, &format!("t{i}"))
+                .is_empty());
+        }
+        let text = log.lost(Channel::Mic, "queue text segment", full(), 0, "t6");
+        assert_eq!(text.len(), 1, "text drops are their own run");
+        log.lost(Channel::Mic, "queue text segment", full(), 0, "t7");
+        let lines = log.reached(Channel::Mic);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            lines[0].error,
+            format!("mic: 5 more chunks lost from t1 to t5: {QUEUE_FULL}")
+        );
+        assert_eq!(
+            lines[1].error,
+            format!("mic: 1 more segment lost from t7 to t7: {QUEUE_FULL}")
         );
     }
 
