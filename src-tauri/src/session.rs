@@ -1267,8 +1267,8 @@ fn end_meeting(app: &AppHandle, meeting_id: &str) {
 mod tests {
     use super::{
         capture_stopped, defer_behind_debt, helper_log_line, poll_applies, queue_audio,
-        reserve_start, route_missing, segments_unsupported_note, span_seconds,
-        stopped_on_its_own, HiveError, LostAudio, Outage, Outbound, CAPTURE_STOPPED, OUTAGE_HOLD,
+        reserve_start, route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own,
+        HiveError, LostAudio, Outage, Outbound, CAPTURE_STOPPED, OUTAGE_HOLD,
         TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
