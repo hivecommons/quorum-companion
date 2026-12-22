@@ -443,7 +443,13 @@ async fn list_outputs(app: AppHandle) -> Result<Vec<speech::Output>, String> {
         let (outputs, fault_line) =
             outputs_listing(out.status.success(), &out.status.to_string(), &out.stdout);
         if let Some(error) = fault_line {
-            fault(&app, Component::Speech, Kind::Internal, "list outputs", &error);
+            fault(
+                &app,
+                Component::Speech,
+                Kind::Internal,
+                "list outputs",
+                &error,
+            );
         }
         Ok(outputs)
     })
@@ -756,7 +762,10 @@ mod tests {
         // helper's status, phrased like the play path's fault (speech.rs).
         let (outputs, fault) = outputs_listing(false, "exit code: 1", b"[{\"id\": \"b\"}]");
         assert!(outputs.is_empty());
-        assert_eq!(fault.as_deref(), Some("the capture helper exited with exit code: 1"));
+        assert_eq!(
+            fault.as_deref(),
+            Some("the capture helper exited with exit code: 1")
+        );
     }
 
     #[test]
