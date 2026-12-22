@@ -60,7 +60,7 @@ move a published tag) apply from the moment the tag is pushed.
    ([hivecommons/hive#21410](https://github.com/hivecommons/hive/issues/21410);
    the quorum side,
    [hivecommons/quorum#176](https://github.com/hivecommons/quorum/pull/176),
-   is in no tagged quorum release either). Shipping such a feature is allowed
+   is released since Quorum v0.7.5, so the hive side is what is missing). Shipping such a feature is allowed
    only openly: the release notes must say it is not yet usable through
    released hives — the hive-coupled features sentence the workflow's notes
    template carries (`.github/workflows/release.yml`) must be true at the tag,
