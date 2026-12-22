@@ -89,6 +89,7 @@ Companion version / source: (release X.Y.Z | dry-run artifact, run id)
 Distro / desktop / session (Wayland or X11):
 pipewire --version / wireplumber --version:
 CPU: (x86_64 or aarch64 — the companion ships for x86_64; Linux on aarch64 is a recorded non-shipping architecture, see the README's "Status")
+Hive URL host (no token):
 Call language: (the language(s) spoken on the call, e.g. English — see the README's "Language scope")
 .deb install: pass/fail   AppImage: pass/fail
 Test connection (step A3): answered Connected pass/fail/n.a. (n.a. on v0.2.0) | if not, the exact answer:
