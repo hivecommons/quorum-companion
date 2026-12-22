@@ -39,9 +39,13 @@ async function loadSettings() {
   speechDevice = s.speech_device || "";
   selectOutput(speechDevice);
   $("settings").hidden = Boolean(s.hive_url && s.has_token);
-  // A credential store that cannot be read is its own answer, not "no token saved" (#338): a
-  // locked keyring must not look like a missing token.
-  $("settings-status").textContent = s.token_error
+  // A settings file that could not be read is its own answer, not a fresh install (#360): the
+  // status line says the settings were lost and names the recovery — the token is still in the
+  // credential store under the hive URL it was paired with, so re-entering that URL re-pairs
+  // without a new token.
+  $("settings-status").textContent = s.settings_lost
+    ? "Your settings were lost: the settings file could not be read, so every setting is back at its default. Your companion token is still saved in your system's credential store under the hive URL it was paired with — re-enter that same URL to use it again. The damaged file is kept until you save."
+    : s.token_error
     ? "Cannot read your system's credential store; it may be locked. Unlock it (on Linux, a Secret Service provider such as GNOME Keyring) and restart the app."
     : s.has_token
       ? "Token saved in your system's credential store."

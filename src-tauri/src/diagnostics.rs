@@ -45,6 +45,10 @@ pub enum Component {
     Speech,
     Poll,
     Detect,
+    /// The companion's own configuration: a settings file that exists but cannot be read or
+    /// parsed (#360), so the defaults are in use — its lines are the log's only trace of a
+    /// settings loss, which the window otherwise shows as a fresh install.
+    Config,
 }
 
 impl Component {
@@ -55,6 +59,7 @@ impl Component {
             Component::Speech => "speech",
             Component::Poll => "poll",
             Component::Detect => "detect",
+            Component::Config => "config",
         }
     }
 }
@@ -330,6 +335,32 @@ mod tests {
         assert_eq!(
             back[0].error,
             "the hive predates the turn signal; it is not sent again this meeting"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_config_line_round_trips_with_its_component() {
+        // Support greps the log for the component (#360's runbook), so the wire format is part
+        // of the contract: one line, component "config", kind "config", naming the operation.
+        let dir = temp("config");
+        let _ = fs::remove_dir_all(&dir);
+        let note = Record::new(
+            Component::Config,
+            Kind::Config,
+            "load settings",
+            "settings could not be read; the defaults are in use: expected value",
+            "0.3.0",
+        );
+        record(&dir, &note).unwrap();
+        let back = recent(&dir, 10);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].component, "config");
+        assert_eq!(back[0].kind, "config");
+        assert_eq!(back[0].operation, "load settings");
+        assert_eq!(
+            back[0].error,
+            "settings could not be read; the defaults are in use: expected value"
         );
         let _ = fs::remove_dir_all(&dir);
     }

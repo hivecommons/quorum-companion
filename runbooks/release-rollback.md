@@ -79,7 +79,10 @@ the issue tracker and the hive.
 Settings (hive URL, companion token in the system keyring) are kept across a
 reinstall of the same app identifier, so a downgrade does not need a new token.
 If the bad release changed the settings format, check that the older version
-still reads it before telling people to downgrade.
+still reads it before telling people to downgrade. A crash or power loss while
+Settings was being saved can still lose the settings file itself — the app says
+so in Settings, and [settings-lost.md](settings-lost.md) covers the recovery
+(the token survives it, under the hive URL it was paired with).
 
 - **macOS (Homebrew):** after the cask revert lands, `brew update` then
   `brew reinstall --cask hivecommons/hive/quorum-companion` (`brew upgrade`

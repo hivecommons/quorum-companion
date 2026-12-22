@@ -132,7 +132,9 @@ reason names the cause:
    unlocked (GNOME Keyring, KWallet or KeePassXC — a keyring not unlocked at
    login, or D-Bus not ready when the app launched, leaves it locked), on macOS
    the keychain must be unlocked. Unlock or install it, restart the app, and
-   only then re-paste the token.
+   only then re-paste the token. If Settings' status line instead says your
+   settings were lost, the settings file — not the token — is the cause; follow
+   [settings-lost.md](settings-lost.md).
 3. A `409` with a message such as `ended` means the meeting already ended on the
    hive; start a new one.
 4. Network errors on `audio send` and `text segment` hold the audio: it is

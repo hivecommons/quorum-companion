@@ -78,6 +78,9 @@ struct SettingsView {
     /// Why the credential store could not be read, when it could not: a locked or unavailable
     /// keyring is its own answer, not "no token saved" (#338).
     token_error: Option<String>,
+    /// Why the settings file could not be read, when it could not: a crash mid-save left a
+    /// truncated file, so the defaults are in use — its own answer, not a fresh install (#360).
+    settings_lost: Option<String>,
 }
 
 /// The listening chime for the window to play (tone.rs): mono signed 16-bit samples.
@@ -212,9 +215,30 @@ fn recent_diagnostics(app: AppHandle) -> Result<Vec<diagnostics::Record>, String
     Ok(diagnostics::recent(&dir, diagnostics::RECENT_LIMIT))
 }
 
+/// The diagnostics line a settings file that exists but could not be read or parsed records
+/// (#360): one `config` line (component `config`, operation `load settings`), so the log the
+/// runbooks send support to tells "configuration lost" from "never configured". The reason is
+/// the file's own error text; [`diagnostics::sanitize`] caps it and strips URLs.
+fn settings_lost_fault(reason: &str) -> String {
+    format!("settings could not be read; the defaults are in use: {reason}")
+}
+
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
-    let s = settings::load(&config_dir(&app)?);
+    let report = settings::load_reported(&config_dir(&app)?);
+    // A settings file that exists but cannot be read or parsed is its own answer, not a fresh
+    // install (#360): the status line says the settings were lost, and one `config` diagnostics
+    // line records the same, so support can tell a loss from a never-configured computer.
+    if let Some(reason) = &report.lost {
+        fault(
+            &app,
+            Component::Config,
+            Kind::Config,
+            "load settings",
+            &settings_lost_fault(reason),
+        );
+    }
+    let s = report.settings;
     // A read failure is its own answer, not "no token saved": the status line names the store
     // (#338), so a locked keyring does not send the person to re-paste a token that is fine.
     let (has_token, token_error) = if s.hive_url.is_empty() {
@@ -238,6 +262,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         check_for_updates: s.check_for_updates,
         has_token,
         token_error,
+        settings_lost: report.lost,
     })
 }
 
@@ -687,8 +712,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        hive_fault, reserve_update_check, should_emit, typed_token, unrecognized_app_message,
-        HiveError,
+        hive_fault, reserve_update_check, settings_lost_fault, should_emit, typed_token,
+        unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -774,6 +799,17 @@ mod tests {
         assert_eq!(status, None);
         // Exactly the fixed message: no chain text, no URL, no certificate detail.
         assert_eq!(error, "cannot trust the hive's certificate");
+    }
+
+    #[test]
+    fn a_lost_settings_line_names_the_loss_and_the_defaults() {
+        // #360: the line is what tells support "configuration lost" from "never configured", so
+        // it states both halves — the loss and the defaults in use — around the file's own
+        // reason (which Record::new sanitizes like every recorded message).
+        assert_eq!(
+            settings_lost_fault("expected value at line 1 column 3"),
+            "settings could not be read; the defaults are in use: expected value at line 1 column 3"
+        );
     }
 
     #[test]

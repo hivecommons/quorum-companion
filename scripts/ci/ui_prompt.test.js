@@ -283,6 +283,24 @@ test("a failed update check shows no notice and disturbs nothing", async () => {
   assert.strictEqual($("update-notice").hidden, true);
 });
 
+test("a settings file that could not be read is not reported as a fresh install", async () => {
+  // #360: a crash mid-save leaves a truncated settings file; the Settings status line must say
+  // the settings were lost (and that the token survives under the hive URL it was paired with),
+  // not "No token saved yet.".
+  const { $ } = await loadWindow({
+    get_settings: {
+      hive_url: "",
+      has_token: false,
+      settings_lost: "expected value at line 1 column 3",
+    },
+  });
+  assert.match($("settings-status").textContent, /Your settings were lost/);
+  assert.match($("settings-status").textContent, /re-enter that same URL/);
+  assert.doesNotMatch($("settings-status").textContent, /No token saved yet/);
+  // Settings stays reachable, so the person re-enters the hive URL where the token finds it.
+  assert.strictEqual($("settings").hidden, false);
+});
+
 test("a credential store that cannot be read is not reported as no token saved", async () => {
   const { $ } = await loadWindow({
     get_settings: {
