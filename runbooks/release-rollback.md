@@ -122,6 +122,24 @@ between the tag and the cask.
 
 - `gh release view --repo hivecommons/quorum-companion` (no tag) shows the
   fixed release as Latest, and the bad release is still marked pre-release.
+- The update notice no longer offers the bad release — the containment step
+  above, confirmed where it matters, the notice being the only channel that
+  reaches installed copies ([#330](https://github.com/hivecommons/quorum-companion/issues/330)).
+  Check the API answer first, so a silent check failure is not misread as
+  containment:
+
+  ```sh
+  gh api repos/hivecommons/quorum-companion/releases/latest --jq .tag_name
+  ```
+
+  prints `vA.B.C`. Then launch an installed copy that has the check (any
+  release since it ships; a v0.2.0 copy predates it and shows no notice
+  whatever the API says): one running the bad version shows no notice (the
+  last good release is not newer than it), and one older than vA.B.C offers
+  vA.B.C. A notice still offering the bad version while the API answers
+  `vA.B.C` means the check itself is broken — file it: this runbook's
+  containment lever has failed, and the release notes, the issue tracker and
+  the hive are the channels that remain.
 - `brew info --cask hivecommons/hive/quorum-companion` shows the version you
   expect.
 - Record what happened and which steps you used in the issue or PR that

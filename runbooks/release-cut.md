@@ -247,6 +247,18 @@ git tag vX.Y.Z <merge-commit> && git push origin vX.Y.Z
   patch, this also checks the waiver sentence made it into the notes (step 2
   of [Cut a security patch](#cut-a-security-patch)); add it now if the edit
   was missed.
+- The update notice offers the new release: with an installed copy of the
+  previous release that has the check (until a release has shipped it, record
+  n/a), launch it and confirm the window shows "a new version is available"
+  linking `vX.Y.Z`. The startup update check
+  ([#165](https://github.com/hivecommons/quorum-companion/issues/165)) is how
+  installed copies learn the release exists, and publishing is the moment it
+  turns over — its failures are silent by design, so this check is the
+  signal ([#330](https://github.com/hivecommons/quorum-companion/issues/330);
+  the dogfood-cycle exercise is step A4 of
+  [docs/verify-macos.md](../docs/verify-macos.md), and the containment half —
+  a demoted release no longer offered — is [release-rollback.md](release-rollback.md)'s
+  After list).
 
 ## Update the Homebrew cask
 
