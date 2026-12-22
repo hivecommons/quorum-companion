@@ -678,7 +678,9 @@ fn spawn_sender(
 }
 
 /// A network outage as the sender sees it: from the first send that could not reach the hive to
-/// the next one the hive answered (#266).
+/// the next one the hive answered (#266). The replies poll borrows the same state for its
+/// streak of failed polls (#375), which counts a refused or untrusted answer as inside the
+/// streak too: what ends either one is the hive answering again.
 #[derive(Debug, Default)]
 struct Outage {
     since: Option<Instant>,
@@ -686,7 +688,7 @@ struct Outage {
 }
 
 impl Outage {
-    /// Notes a send that could not reach the hive at `now`; true when it starts the outage.
+    /// Notes a request that failed at `now`; true when it starts the outage.
     fn failed(&mut self, now: Instant) -> bool {
         if self.since.is_some() {
             return false;
@@ -1340,6 +1342,8 @@ fn spawn_speaker(
 /// Polls Betty's lines into the window until the session stops or the hive ends the meeting,
 /// asks the window to play the listening chime when a poll says `tone` (unless the person
 /// turned it off, or a chime is still playing), and queues each spoken reply for the speaker.
+/// A failed poll is announced once per streak of failures ([`announces_poll_failure`], #375),
+/// not once per 2-second poll.
 fn spawn_replies(
     app: AppHandle,
     api: Arc<Hive>,
@@ -1351,6 +1355,9 @@ fn spawn_replies(
     thread::spawn(move || {
         let mut after = 0;
         let mut chime = tone::ToneGate::default();
+        // The poll's view of an outage (#375): a streak of failed polls, ended by the next
+        // poll the hive answers.
+        let mut outage = Outage::default();
         while !stop.load(Ordering::SeqCst) {
             let answer = api.replies(&meeting_id, after);
             // A poll still in flight at Stop answers late: this session is already over, so
@@ -1365,6 +1372,7 @@ fn spawn_replies(
             }
             match answer {
                 Ok(r) => {
+                    outage.reached();
                     after = r.next_seq;
                     if r.tone {
                         let enabled = config_dir(&app)
@@ -1392,17 +1400,21 @@ fn spawn_replies(
                     }
                 }
                 Err(e) => {
-                    let (kind, status, error) = hive_fault(&e);
-                    let _ = app.emit("capture-warning", e.to_string());
-                    record_fault(
-                        &app,
-                        Component::Poll,
-                        kind,
-                        "poll replies",
-                        &error,
-                        0,
-                        status,
-                    );
+                    // One window warning and one diagnostics line per streak of failed polls
+                    // (#375), so the log keeps the lines the runbook sends an operator to read.
+                    if announces_poll_failure(&mut outage, Instant::now()) {
+                        let (kind, status, error) = hive_fault(&e);
+                        let _ = app.emit("capture-warning", e.to_string());
+                        record_fault(
+                            &app,
+                            Component::Poll,
+                            kind,
+                            "poll replies",
+                            &error,
+                            0,
+                            status,
+                        );
+                    }
                 }
             }
             thread::sleep(REPLIES_POLL);
@@ -1413,6 +1425,18 @@ fn spawn_replies(
 /// Whether a poll answer or error still concerns a running session.
 fn poll_applies(stop_requested: bool) -> bool {
     !stop_requested
+}
+
+/// Whether a failed replies poll is announced — one window warning, one diagnostics line — or
+/// belongs to a streak already announced (#375): the poll runs every 2 seconds for as long as
+/// the capture lasts, so a hive that stays unreachable (a network outage, a wedged hive, a
+/// certificate the companion cannot trust) is announced on the streak's first failure only —
+/// the once-per-outage shape the sender's hold already has (`NETWORK_HELD`) — instead of
+/// re-warning every 2 seconds through the two-minute hold (#266) and past it without end,
+/// filling the bounded diagnostics log with `poll replies` lines that name no new fact. A poll
+/// the hive answers ends the streak, so a later failure warns again.
+fn announces_poll_failure(outage: &mut Outage, now: Instant) -> bool {
+    outage.failed(now)
 }
 
 /// Ends the capture; with `tell_hive` the companion meeting is ended on the hive too.
@@ -1446,10 +1470,10 @@ fn end_meeting(app: &AppHandle, meeting_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_stopped, defer_behind_debt, helper_log_line, poll_applies, queue_audio,
-        reserve_start, route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own,
-        HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED,
-        LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
+        announces_poll_failure, capture_stopped, defer_behind_debt, helper_log_line, poll_applies,
+        queue_audio, reserve_start, route_missing, segments_unsupported_note, span_seconds,
+        stopped_on_its_own, HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound,
+        CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
         TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
@@ -1521,6 +1545,30 @@ mod tests {
     fn a_late_poll_answer_after_stop_is_ignored() {
         assert!(!poll_applies(true));
         assert!(poll_applies(false));
+    }
+
+    #[test]
+    fn a_streak_of_failed_polls_warns_once_until_the_hive_answers() {
+        let start = Instant::now();
+        let mut outage = Outage::default();
+        assert!(
+            announces_poll_failure(&mut outage, start),
+            "the streak's first failed poll warns"
+        );
+        // The hive stays unreachable through the two-minute hold (#266) and past it without
+        // end: one warning and one diagnostics line, not one per 2-second poll (#375).
+        for poll in 1..=90 {
+            assert!(!announces_poll_failure(
+                &mut outage,
+                start + Duration::from_secs(2 * poll)
+            ));
+        }
+        outage.reached();
+        let later = start + Duration::from_secs(300);
+        assert!(
+            announces_poll_failure(&mut outage, later),
+            "a failure after the hive answered is a new streak and warns again"
+        );
     }
 
     #[test]
