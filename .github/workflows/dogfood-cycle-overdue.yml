@@ -1,0 +1,108 @@
+name: Dogfood cycle overdue check
+
+# Gate 1 of runbooks/release-cut.md waits on the current dogfood cycle's
+# report, and each cycle's session is a tracked issue with an owner and a
+# target date (the runbook's "Open the next cycle's dogfood session"
+# section). A date in an issue body passes silently, so this weekly check
+# reads it and labels an item whose date has passed `cycle/overdue`
+# (hivecommons/quorum-companion#324). It is a signal, not a gate: nobody is
+# pinged, nothing is closed, and the label comes off by itself once the owner
+# moves the date past today. The gate, its exemptions and the security-patch
+# path are untouched.
+
+on:
+  schedule:
+    # Weekly, Mondays 06:17 UTC — off the hour to keep the runner queue light.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: dogfood-cycle-overdue
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Label overdue dogfood-cycle items
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read each open item's target date and label the passed ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          today=$(date -u +%F)
+
+          # The label is this check's whole output; create it if it does not
+          # exist yet, so the first overdue item does not fail on a missing
+          # label. Both commands are idempotent in effect.
+          if ! gh label view cycle/overdue --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh label create cycle/overdue --repo "$GITHUB_REPOSITORY" \
+              --description "The dogfood cycle's target date has passed; the release gate waits on its report" \
+              --color d93f0b
+          fi
+
+          # Every open issue, not a search: the runbook prescribes the item's
+          # shape (a **Target date.** line carrying a YYYY-MM-DD date, #194's
+          # pattern), and the check matches that shape locally — so it stays
+          # correct even if GitHub search's punctuation handling changes.
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
+            --json number,title,body,labels > "$RUNNER_TEMP/issues.json"
+
+          # Plan the label edits before making any: one line per item that
+          # needs an action, `number<TAB>action<TAB>date<TAB>detail`, with
+          # action `add` (date passed, not yet labelled), `remove` (date
+          # moved past today, label stale) or `nodate` (a Target date line
+          # with no readable date — flagged, never guessed).
+          python3 -I - "$RUNNER_TEMP/issues.json" "$today" > "$RUNNER_TEMP/plan.tsv" <<'PY'
+          import json, re, sys
+          issues = json.load(open(sys.argv[1]))
+          today = sys.argv[2]
+          marker = re.compile(r"^\s*(?:[-*]\s*)?\*\*Target date\.\*\*\s*(.*)$", re.M)
+          for issue in issues:
+              body = (issue.get("body") or "").replace("\r\n", "\n")
+              m = marker.search(body)
+              if not m:
+                  continue  # not a dogfood-cycle item
+              labels = [l["name"] if isinstance(l, dict) else l for l in issue.get("labels") or []]
+              has = "cycle/overdue" in labels
+              d = re.search(r"\d{4}-\d{2}-\d{2}", m.group(1))
+              if not d:
+                  print(f"{issue['number']}\tnodate\t-\t{m.group(1).strip()[:60]}")
+                  continue
+              date = d.group(0)
+              if date < today and not has:
+                  print(f"{issue['number']}\tadd\t{date}\t{issue['title']}")
+              elif date >= today and has:
+                  print(f"{issue['number']}\tremove\t{date}\t{issue['title']}")
+          PY
+
+          touched=0
+          while IFS=$'\t' read -r n action date detail; do
+            [ -n "$n" ] || continue
+            case "$action" in
+              add)
+                gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --add-label cycle/overdue
+                echo "- #$n: target date $date has passed — labelled \`cycle/overdue\`" \
+                  >> "$GITHUB_STEP_SUMMARY"
+                touched=$((touched + 1))
+                ;;
+              remove)
+                gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --remove-label cycle/overdue
+                echo "- #$n: target date moved to $date — label removed" \
+                  >> "$GITHUB_STEP_SUMMARY"
+                touched=$((touched + 1))
+                ;;
+              nodate)
+                echo "::warning title=#$n::Target date line carries no YYYY-MM-DD date: '${detail}'"
+                ;;
+            esac
+          done < "$RUNNER_TEMP/plan.tsv"
+
+          {
+            echo "Checked the open dogfood-cycle items against $today (UTC); $touched label edit(s)."
+            echo "Items already labelled or not yet overdue need no action and are not listed."
+          } >> "$GITHUB_STEP_SUMMARY"

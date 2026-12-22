@@ -312,7 +312,22 @@ or claim it, if a maintainer or community member already opened one — with:
 - **An owner**, the person running the calls, who can hand the item over by
   re-assigning it;
 - **A target date** inside the cycle, proposed when the item is opened and
-  moved by editing it.
+  moved by editing it — a `YYYY-MM-DD` date on the item's **Target date.**
+  line, the form
+  [#194](https://github.com/hivecommons/quorum-companion/issues/194)'s item
+  set and the one the weekly check below reads.
+
+A date inside an issue body passes silently, and gate 1 above waits on this
+item's report for exactly as long as nobody looks at it — so the repository's
+weekly check
+([.github/workflows/dogfood-cycle-overdue.yml](../.github/workflows/dogfood-cycle-overdue.yml),
+[#324](https://github.com/hivecommons/quorum-companion/issues/324)) reads
+each open item's **Target date.** line and labels a passed one
+`cycle/overdue`; nobody is pinged. What an owner does with the label is what
+this section already describes: move the date by editing the item — the next
+run takes the label off — or hand the item over by re-assigning it. The label
+is a signal, not a new gate: gate 1 keeps waiting on the report either way,
+and the security-patch path is unaffected.
 
 Cycle 1's item ([#194](https://github.com/hivecommons/quorum-companion/issues/194))
 also records the shared fixture, the resource-envelope stretches and the
