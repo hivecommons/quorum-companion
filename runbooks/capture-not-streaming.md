@@ -24,6 +24,14 @@ transcripts, audio, URLs or tokens. Each line names the component
 (`capture`, `send`, `poll`, ...), the operation, the kind (`network`, `gap`,
 `status`, ...), the retry attempt and the HTTP status when there was one.
 
+If the window ever showed `faults could not be written to the diagnostics
+log; they are not kept after the window closes` (a build with
+[#366](https://github.com/hivecommons/quorum-companion/issues/366); shown
+once per app run), the log stopped being kept at that point: a file that is
+missing, empty or frozen at an old date means the write failed, not that no
+faults occurred. Fix the cause (see the table's row for that message) and
+restart the app before reading the log again.
+
 | Window message | Meaning | Where to look |
 |---|---|---|
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
@@ -40,6 +48,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting. A model that failed to download names its own causes — see The transcription model's download, below |
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Not a capture fault |
+| `faults could not be written to the diagnostics log; they are not kept after the window closes` | The durable local log itself could not be written: the volume holding the app's data folder is full, read-only, or its permissions changed (for example after an OS migration or restore) — the paths are listed above. Not a capture fault: the window keeps showing faults as before, but the after-the-fact trail is not being kept, and a missing, empty or frozen log is this message's cause, never "no faults recorded". Shown once per app run (the first failed write; a build without [#366](https://github.com/hivecommons/quorum-companion/issues/366) shows nothing and the log silently stops). | Free space on, or fix the permissions of, the volume holding the app's data folder, restart the app, and only then read the log; what the window showed while the write was failing is gone |
 
 A hive gap answer (409 with an expected sequence) is handled silently: the
 channel jumps to the sequence the hive wants and the audio in between is lost,

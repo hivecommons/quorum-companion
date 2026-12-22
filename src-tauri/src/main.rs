@@ -149,7 +149,25 @@ fn client(app: &AppHandle) -> Result<Hive, String> {
     Hive::new(&s.hive_url, &token).map_err(|e| e.to_string())
 }
 
-/// Appends one fault to the durable local log (diagnostics.rs); a diagnostics failure is ignored.
+/// Shown once per app run when the durable local log cannot be written (#366): the log is the
+/// only after-the-fact support trail, and a log that stopped being kept must not read as "no
+/// faults recorded" — the opposite of the truth — once support opens it.
+const DIAGNOSTICS_UNWRITABLE: &str =
+    "faults could not be written to the diagnostics log; they are not kept after the window closes";
+
+/// The first failed diagnostics write claims the warning (#366): a volume that is full or
+/// read-only fails every append, and one window message per run says all there is to say.
+static DIAGNOSTICS_WRITE_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// Claims the once-per-run diagnostics-log warning: true when this call is the first in the
+/// process.
+fn reserve_diagnostics_warning(warned: &AtomicBool) -> bool {
+    !warned.swap(true, Ordering::SeqCst)
+}
+
+/// Appends one fault to the durable local log (diagnostics.rs). A write failure never fails the
+/// capture over it, but it is shown once per app run in the window (#366), so the person and
+/// support know the log is not being kept before they rely on it.
 fn record_fault(
     app: &AppHandle,
     component: Component,
@@ -171,7 +189,11 @@ fn record_fault(
     );
     entry.attempt = attempt;
     entry.status = status;
-    let _ = diagnostics::record(&dir, &entry);
+    if diagnostics::record(&dir, &entry).is_err()
+        && reserve_diagnostics_warning(&DIAGNOSTICS_WRITE_WARNED)
+    {
+        let _ = app.emit("capture-warning", DIAGNOSTICS_UNWRITABLE);
+    }
 }
 
 /// [`record_fault`] for a fault that is neither a retry nor an HTTP answer.
@@ -674,8 +696,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        hive_fault, reserve_update_check, should_emit, typed_token, unrecognized_app_message,
-        HiveError,
+        hive_fault, reserve_diagnostics_warning, reserve_update_check, should_emit, typed_token,
+        unrecognized_app_message, HiveError, DIAGNOSTICS_UNWRITABLE,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -717,6 +739,22 @@ mod tests {
         assert!(reserve_update_check(&checked));
         assert!(!reserve_update_check(&checked));
         assert!(!reserve_update_check(&checked));
+    }
+
+    #[test]
+    fn the_diagnostics_log_warning_is_shown_at_most_once_per_run() {
+        // #366: a volume that is full or read-only fails every append, and each failed fault
+        // reaches record_fault; only the first may claim the warning, or a busy capture would
+        // repeat it in the window on every fault it records.
+        let warned = AtomicBool::new(false);
+        assert!(reserve_diagnostics_warning(&warned));
+        assert!(!reserve_diagnostics_warning(&warned));
+        assert!(!reserve_diagnostics_warning(&warned));
+        // The message is fixed, so the runbook's window-message table can map it exactly.
+        assert_eq!(
+            DIAGNOSTICS_UNWRITABLE,
+            "faults could not be written to the diagnostics log; they are not kept after the window closes"
+        );
     }
 
     #[test]

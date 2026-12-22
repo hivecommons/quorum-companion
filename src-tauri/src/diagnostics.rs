@@ -294,6 +294,19 @@ mod tests {
     }
 
     #[test]
+    fn a_write_failure_is_returned_not_swallowed() {
+        // #366: the caller must be able to know the log is not being kept, so a failure to
+        // create the directory or open the file (here: a regular file where the directory
+        // should be — the shape a full, read-only or permission-changed volume gives) is an
+        // Err, never a silent Ok.
+        let dir = temp("unwritable");
+        let _ = fs::remove_dir_all(&dir);
+        fs::write(&dir, "not a directory").unwrap();
+        assert!(record(&dir, &sample(0)).is_err());
+        let _ = fs::remove_file(&dir);
+    }
+
+    #[test]
     fn a_fault_is_readable_after_the_window_is_gone() {
         let dir = temp("survive");
         let _ = fs::remove_dir_all(&dir);
