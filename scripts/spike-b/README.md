@@ -1,8 +1,10 @@
 # Spike B measurement harness (on-device Parakeet transcription)
 
-The measurements behind `SPIKE-B.md` (hivecommons/hive#21410). Everything here is opt-in and
-run by hand; the ignored tests in `src-tauri/src/parakeet/scorecard.rs` do the work and CI
-never runs them.
+The measurements behind `SPIKE-B.md` (hivecommons/hive#21410). `SPIKE-B.md` is not in this
+tree: it lives on this repository's `spike/b-parakeet` branch, and `docs/design.md`'s "Local
+transcription (spike B, off by default)" section holds the scorecard's procedure and bar.
+Everything here is opt-in and run by hand; the ignored tests in `src-tauri/src/parakeet/scorecard.rs`
+do the work and CI never runs them.
 
 ## What runs without the shared fixture
 
@@ -50,7 +52,7 @@ plus `transcript.jsonl` (the hand-corrected reference). The harness transcribes 
 with the local pipeline and `wer.py` scores word error rate and hotword recall ("Betty",
 "betty leave", "hive queue", repo names) against the references, plus the per-utterance
 `stt_ms` that feeds the end-of-speech-to-final-segment number. Until the fixture lands those
-rows in `SPIKE-B.md` say fixture-pending.
+rows in `SPIKE-B.md` (on the `spike/b-parakeet` branch) say fixture-pending.
 
 ```bash
 scripts/spike-b/score.sh --filter-ab /path/to/fixture-dir

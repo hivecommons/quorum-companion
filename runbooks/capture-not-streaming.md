@@ -89,6 +89,15 @@ sending it**, save, and start a new capture.
    it in the diagnostics log. A repeatable occurrence is a defect in the helper:
    fix it on a branch with a test and a `CHANGELOG.md` line, as the "After"
    section asks.
+7. A last line of the shape `panic in thread '<name>' at <file>:<line>:
+   <column>: <reason>` is the helper crashing: its panic hook
+   ([#346](https://github.com/hivecommons/quorum-companion/issues/346)) logs
+   the crash as one prefixed line, so it reaches the window and the
+   diagnostics log like any other helper reason. This is the step-6 case with
+   the evidence in hand — a repeatable occurrence is a defect in the helper:
+   fix it on a branch with a test and a `CHANGELOG.md` line. On builds before
+   that hook, a crash left no line at all and the window showed only
+   `the capture stopped`.
 
 Starting a new call after fixing the cause is enough; there is nothing to
 resume.
