@@ -2,8 +2,9 @@
 //! opens the companion meeting on the hive and runs the helper's `capture` mode; the reader,
 //! sender, smart-turn, speaker and replies threads share state only through [`Session`] and the
 //! session's stop flag. Stopping (or the hive ending the meeting, or the helper stopping on its
-//! own) ends the helper and, when asked, the meeting on the hive. The Tauri commands that drive
-//! it live in main.rs.
+//! own) ends the helper and, when asked, the meeting on the hive — an end request that cannot
+//! reach the hive is retried in the background for the outage hold (#368). The Tauri commands
+//! that drive it live in main.rs.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -699,7 +700,8 @@ impl Outage {
 
     /// Whether a send that could not reach the hive is held and retried rather than lost: while
     /// the outage is younger than [`OUTAGE_HOLD`] and the person has not stopped (after Stop the
-    /// meeting is ended on the hive, so a held backlog has nowhere to go).
+    /// capture is over — the meeting's end is asked for on its own retried request, #368 — and
+    /// the sender sends no held audio, so a backlog has nowhere to go).
     fn holds(&self, now: Instant, stopped: bool) -> bool {
         if stopped {
             return false;
@@ -949,8 +951,9 @@ fn send_owed_silence(
     stop: &AtomicBool,
 ) -> bool {
     if stop.load(Ordering::SeqCst) {
-        // After Stop (or the hive ending the meeting) the meeting is ended on the hive, so a
-        // held backlog — silence included — has nowhere to go.
+        // After Stop (or the hive ending the meeting) the sender is done — the capture is over,
+        // and the meeting's end is asked for on its own retried request (#368) — so a held
+        // backlog, silence included, has nowhere to go.
         return true;
     }
     let mut paid_bytes = 0usize;
@@ -1457,24 +1460,84 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
     let _ = app.emit("session-stopped", session.meeting_id);
 }
 
-/// Ends the companion meeting on the hive; a failure is recorded but never shown, as Stop and
-/// quit cannot wait on it.
+/// Ends the companion meeting on the hive. The first attempt is made here, as before — Stop and
+/// quit cannot wait on more than the request itself — and a failure is recorded but never shown.
+/// A network failure is retried in the background for up to [`OUTAGE_HOLD`] from that first
+/// attempt (#368), the same bounded-retry shape the sender gives audio: the window has already
+/// returned to idle, and the meeting still ends on the hive once it is reachable again. The
+/// diagnostics log gets one line at the retry's start and one at its final failure, not one per
+/// attempt. Quitting the app during the retry ends it with the process, and an outage that
+/// outlasts the hold still strands the meeting — both are decoded in the capture runbook's "A
+/// meeting left live on the hive" section.
 fn end_meeting(app: &AppHandle, meeting_id: &str) {
     let Ok(hive) = client(app) else { return };
     if let Err(e) = hive.end(meeting_id) {
         let (kind, status, error) = hive_fault(&e);
         record_fault(app, Component::Send, kind, "end meeting", &error, 0, status);
+        if !end_retries(&e) {
+            return;
+        }
+        let app = app.clone();
+        let id = meeting_id.to_string();
+        thread::spawn(move || {
+            let retry = retry_end(Instant::now(), OUTAGE_HOLD, RETRY_DELAY, || hive.end(&id));
+            if let Some((e, attempt)) = retry {
+                let (kind, status, error) = hive_fault(&e);
+                record_fault(
+                    &app,
+                    Component::Send,
+                    kind,
+                    "end meeting",
+                    &error,
+                    attempt,
+                    status,
+                );
+            }
+        });
+    }
+}
+
+/// Whether a failed end request is retried: only a network error can be recovered from by trying
+/// again — the hive answering anything (a refusal, `ended`, a meeting it no longer knows)
+/// settles the meeting's fate, and a trust failure is the certificate, which no retry changes
+/// (#282).
+fn end_retries(e: &HiveError) -> bool {
+    matches!(e, HiveError::Network(_))
+}
+
+/// Retries a failed end request every `delay` until `hold` runs out from `started` (#368).
+/// Returns `None` when a retry reached the hive, or the error that ended the retrying — the
+/// hive's answer, or the last network error once the hold ran out — with the number of the
+/// attempt that failed, for one final diagnostics line.
+fn retry_end(
+    started: Instant,
+    hold: Duration,
+    delay: Duration,
+    mut end: impl FnMut() -> Result<(), HiveError>,
+) -> Option<(HiveError, u32)> {
+    let mut attempt = 0;
+    loop {
+        thread::sleep(delay);
+        attempt += 1;
+        match end() {
+            Ok(()) => return None,
+            Err(e) => {
+                if !end_retries(&e) || started.elapsed() >= hold {
+                    return Some((e, attempt));
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        announces_poll_failure, capture_stopped, defer_behind_debt, helper_log_line, poll_applies,
-        queue_audio, reserve_start, route_missing, segments_unsupported_note, span_seconds,
-        stopped_on_its_own, HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound,
-        CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
-        TURN_SIGNAL_UNSUPPORTED,
+        announces_poll_failure, capture_stopped, defer_behind_debt, end_retries, helper_log_line,
+        poll_applies, queue_audio, reserve_start, retry_end, route_missing,
+        segments_unsupported_note, span_seconds, stopped_on_its_own, HiveError, LossKey, LossLine,
+        LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD,
+        QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
     use crate::diagnostics::Kind;
@@ -1838,6 +1901,80 @@ mod tests {
         assert!(!outage.holds(start, true));
         outage.failed(start);
         assert!(!outage.holds(start + Duration::from_secs(1), true));
+    }
+
+    #[test]
+    fn only_a_network_failure_retries_the_end() {
+        // The hive answering anything settles the meeting's fate, and a trust failure is the
+        // certificate (#282): neither is retried, only an unreachable hive is.
+        assert!(end_retries(&HiveError::Network("timed out".into())));
+        let ended = HiveError::Status {
+            status: 409,
+            message: "ended".into(),
+        };
+        assert!(!end_retries(&ended));
+        assert!(!end_retries(&HiveError::Trust("unknown issuer".into())));
+        assert!(!end_retries(&HiveError::Gap { expected: 3 }));
+        assert!(!end_retries(&HiveError::Config("no token".into())));
+    }
+
+    #[test]
+    fn the_end_is_retried_until_a_retry_reaches_the_hive() {
+        let mut calls = 0;
+        let end = || {
+            calls += 1;
+            if calls < 3 {
+                Err(HiveError::Network("timed out".into()))
+            } else {
+                Ok(())
+            }
+        };
+        let outcome = retry_end(
+            Instant::now(),
+            Duration::from_secs(10),
+            Duration::from_millis(1),
+            end,
+        );
+        assert!(outcome.is_none(), "the third retry ends the meeting");
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn a_hive_answer_ends_the_end_retrying() {
+        let mut calls = 0;
+        let end = || {
+            calls += 1;
+            Err(HiveError::Status {
+                status: 409,
+                message: "ended".into(),
+            })
+        };
+        let outcome = retry_end(
+            Instant::now(),
+            Duration::from_secs(10),
+            Duration::from_millis(1),
+            end,
+        );
+        assert!(
+            matches!(outcome, Some((HiveError::Status { status: 409, .. }, 1))),
+            "the hive's answer ends the retrying, got {outcome:?}"
+        );
+        assert_eq!(calls, 1, "a settled meeting is not asked again");
+    }
+
+    #[test]
+    fn the_end_retrying_stops_at_the_hold() {
+        let end = || Err(HiveError::Network("timed out".into()));
+        let outcome = retry_end(
+            Instant::now(),
+            Duration::from_millis(25),
+            Duration::from_millis(1),
+            end,
+        );
+        match outcome {
+            Some((HiveError::Network(_), attempt)) => assert!(attempt >= 1),
+            other => panic!("the hold ends the retrying with the last failure, got {other:?}"),
+        }
     }
 
     #[test]
