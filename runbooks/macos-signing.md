@@ -62,8 +62,9 @@ local copy.
 
 ## Verify
 
-The macOS job runs on a tag push and on a manual dry run of the release
-workflow (Actions, release, Run workflow), so the identity can be checked with
+The macOS job runs on a tag push, on a manual dry run of the release
+workflow (Actions, release, Run workflow) and on its weekly scheduled dry run
+from `main`, so the identity can be checked with
 a dry run as soon as the secrets are added; the first tag after that is the
 first time it ships in a release.
 

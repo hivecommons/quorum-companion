@@ -618,7 +618,52 @@ fn start_detector(app: &AppHandle) {
             }
             let _ = app.emit(&kind.replace('_', "-"), event);
         }
+        // #361: the helper's stdout closed. On app exit the run loop has already taken the
+        // detector out of the state (and killed it), so nothing is left to report. Otherwise the
+        // helper died mid-run — crashed, killed by the OS, or its stdout closed — and from here
+        // no call is ever offered again: record it and tell the window, as a failed start does,
+        // instead of leaving an app that looks ready but is blind.
+        let Some((mut child, stdin)) = app
+            .state::<AppState>()
+            .detector
+            .lock()
+            .ok()
+            .and_then(|mut d| d.take())
+        else {
+            return;
+        };
+        drop(stdin);
+        let code = match child.try_wait() {
+            Ok(Some(status)) => status.code(),
+            // Still running with its stdout closed: it can no longer report a call, so end it.
+            _ => {
+                let _ = child.kill();
+                child.wait().ok().and_then(|s| s.code())
+            }
+        };
+        let message = detector_stopped_message(code);
+        fault(
+            &app,
+            Component::Detect,
+            Kind::Internal,
+            "detector stopped",
+            &message,
+        );
+        let _ = app.emit("capture-error", message);
     });
+}
+
+/// The window message and diagnostics line for a detect helper that stopped while the app was
+/// running (#361): calls are no longer noticed until the companion is restarted. The exit code,
+/// when the helper exited with one, is the only detail kept (a signal-killed helper has none).
+fn detector_stopped_message(code: Option<i32>) -> String {
+    let how = match code {
+        Some(c) => format!("the detect helper exited with code {c}"),
+        None => "the detect helper was stopped".to_string(),
+    };
+    format!(
+        "call detection stopped ({how}): calls are no longer offered; quit and reopen the companion"
+    )
 }
 
 fn main() {
@@ -687,8 +732,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        hive_fault, reserve_update_check, should_emit, typed_token, unrecognized_app_message,
-        HiveError,
+        detector_stopped_message, hive_fault, reserve_update_check, should_emit, typed_token,
+        unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -697,6 +742,22 @@ mod tests {
         assert_eq!(typed_token(Some(" tok ".into())), Some("tok".into()));
         assert_eq!(typed_token(Some("   ".into())), None);
         assert_eq!(typed_token(None), None);
+    }
+
+    #[test]
+    fn a_stopped_detector_says_calls_are_no_longer_offered() {
+        // #361: a detect helper that dies mid-run leaves the app blind to calls, so the message
+        // says so and how to recover, with the exit code when there is one.
+        assert_eq!(
+            detector_stopped_message(Some(1)),
+            "call detection stopped (the detect helper exited with code 1): calls are no longer \
+             offered; quit and reopen the companion"
+        );
+        assert_eq!(
+            detector_stopped_message(None),
+            "call detection stopped (the detect helper was stopped): calls are no longer \
+             offered; quit and reopen the companion"
+        );
     }
 
     #[test]

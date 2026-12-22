@@ -14,6 +14,13 @@ tracked item ([#292](https://github.com/hivecommons/quorum-companion/issues/292)
 reopened when the probed set proves hard to keep in step or a report like this
 one cannot be diagnosed without the hive's version.
 
+One neighbouring case this runbook does not own: a Betty who was set up to
+speak and whose clips fail mid-call, with the window showing
+`Betty could not speak: <reason>`, is a playback failure after the device
+was chosen — [capture-not-streaming.md](capture-not-streaming.md), "Spoken
+replies", decodes each reason. This runbook is for the silent shape, where
+no spoken reply is attempted at all and the window shows nothing.
+
 1. Read the README's "Hive compatibility" table: it names the minimum hive
    (and quorum setting) each feature needs.
 2. Read the diagnostics log (paths in the README, "Diagnostics") and look for
