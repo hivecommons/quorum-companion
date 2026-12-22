@@ -12,6 +12,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# Single-instance guard (#367): a second launch (a double-click on a slow start, the Start-menu
+# shortcut and the portable exe together) would otherwise run a second detector and race the
+# diagnostics log's per-process lock. The plugin forwards a second launch to the running
+# instance, which focuses its window, and exits the new process.
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
