@@ -21,6 +21,7 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 1. Open Seahorse (or your keyring tool): an entry for service `dev.hivecommons.quorum-companion` exists. Do not paste the secret anywhere.
 2. Reboot the machine, log in, start the app: the token is still there and no re-entry is asked.
 3. Optional negative check: with no Secret Service running, saving the token shows a clear error rather than failing silently.
+4. Optional negative check, read side: with no Secret Service running (or the keyring locked), restart the app and open Settings: the status line says the credential store cannot be read rather than "No token saved yet.", and a call start (or **Test connection** with an empty token field) answers `cannot read the companion token from the OS credential store` rather than sending no token and collecting a hive `401`/`403` (not in v0.2.0: on that build record n/a — the read failure arrives as that `401`/`403` there, which is why the runbook's reachability row says to rule the store out first; [#338](https://github.com/hivecommons/quorum-companion/issues/338)). Unlock the keyring and restart: the token is still there, no re-entry asked.
 
 ## C. Call capture (Zoom, Teams for Linux, or a browser Meet; at least two apps)
 
@@ -68,7 +69,7 @@ This exercises the helper's `outputs` and `play` modes (`pw-play` into one sink,
 - Record the session state next to the versions from Setup: `systemctl --user status pipewire wireplumber pipewire-pulse`. The helper never links nodes in the audio graph itself (WirePlumber does), so a stopped WirePlumber leaves a recorder running with no audio, and stopped PipeWire leaves the helper nothing to record: environment faults, not app faults.
 - On the AppImage, check the host tools first: `command -v pw-dump pw-record parec pactl` — a missing one is an environment fault (section A step 2).
 - The diagnostics log (`~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`) may hold the failure as its last line; copy it into Notes rather than summarising it.
-- Known, not a fail: with no Secret Service provider running, saving the token shows section B step 3's clear error — that is the expected path, not a fault. The `parec` fallback engaging where `pw-record` cannot take the per-node target (PipeWire 0.3.48, or a session manager that refuses the link) is backend selection, not a failure: record which backend ran (C step 6); capture must still work on both. And the helper exiting when the meeting app goes away is by design — only an exit while the app is still in the call is a failure.
+- Known, not a fail: with no Secret Service provider running, saving the token shows section B step 3's clear error — that is the expected path, not a fault. Reading it is the same: section B step 4's `cannot read the companion token from the OS credential store` (or, on a v0.2.0 build, a hive `401`/`403` for a token that is fine) is the expected path, not a fault. The `parec` fallback engaging where `pw-record` cannot take the per-node target (PipeWire 0.3.48, or a session manager that refuses the link) is backend selection, not a failure: record which backend ran (C step 6); capture must still work on both. And the helper exiting when the meeting app goes away is by design — only an exit while the app is still in the call is a failure.
 
 ## G. Diagnostics
 

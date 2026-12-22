@@ -1,0 +1,40 @@
+utterances 54
+wer 0.077 (33 errors over 428 reference words)
+hotword 'betty' recall 18/21 = 0.86
+hotword 'betty leave' recall 3/3 = 1.00
+hotword 'hive queue' recall 0/6 = 0.00
+hotword 'quorum' recall 2/3 = 0.67
+hotword 'hive' recall 9/9 = 1.00
+hotword 'pull request' recall 4/4 = 1.00
+hotword 'homebrew-hive' recall 0/3 = 0.00
+hotword 'vllm-d' recall 0/1 = 0.00
+hotword 'rfc' recall 0/1 = 0.00
+hotword 'issue' recall 3/3 = 1.00
+stt_ms median 2583 p95 4095 max 4109
+
+case                         local wer shared wer local hot shared hot
+case-1-quiet.wav                 0.028      0.028     0.750      0.875
+case-2-soft.wav                  0.083      0.014     0.625      1.000
+case-3-noisy.wav                 0.069      0.028     0.625      1.000
+case-4-laptop-speakers.wav       0.000      0.000     1.000      1.000
+case-5-overlap.wav               0.136      0.198     0.667      1.000
+case-6-addressed.wav             0.082      0.036     0.773      0.773
+all                              0.077      0.058     0.722      0.889
+
+'betty leave' per utterance (words, punctuation dropped):
+  u042  local yes  shared yes  | 'Betty Leave, we are done for now.' | 'Betty, leave, we are done for now.'
+  u049  local yes  shared yes  | 'Betty leave a meeting.' | 'Betty, leave a meeting.'
+  u054  local yes  shared yes  | 'Thanks Betty. Betty leave.' | 'Thanks Betty, Betty, leave.'
+missed by the local engine where the shared one heard it: 0
+
+per-hotword recall, all cases (local | shared):
+  betty          18/21  |  21/21
+  betty leave    3/3  |  0/3
+  hive queue     0/6  |  6/6
+  quorum         2/3  |  3/3
+  hive           9/9  |  9/9
+  pull request   4/4  |  4/4
+  homebrew-hive  0/3  |  2/3
+  vllm-d         0/1  |  0/1
+  rfc            0/1  |  0/1
+  issue          3/3  |  3/3

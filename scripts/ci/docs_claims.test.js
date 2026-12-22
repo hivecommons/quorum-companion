@@ -221,7 +221,13 @@ test("a Settings control the changelog calls unreleased is flagged where the doc
   const readme = read("README.md");
   const note = readme.split("\n\n").find((p) => p.startsWith("Unreleased features:"));
   assert.ok(note !== undefined, 'README.md has no "Unreleased features:" paragraph');
-  const installs = readme.split("\n## ").filter((s) => s.startsWith("Install ("));
+  // The Linux install walkthrough is the "Linux (prototype)" section, not an
+  // "Install (Linux)" one, so it is named alongside them: its steps say to press
+  // unreleased Settings controls too and get the same "not in vX.Y.Z" enforcement
+  // (#355).
+  const installs = readme
+    .split("\n## ")
+    .filter((s) => s.startsWith("Install (") || s.startsWith("Linux (prototype)"));
   assert.ok(installs.length > 0, 'README.md has no "## Install (<platform>)" section');
   const walkthroughs = [["README.md", installs.join("\n")]];
   for (const platform of ["macos", "windows", "linux"]) {
