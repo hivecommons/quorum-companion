@@ -7,10 +7,13 @@
 
 use std::time::Duration;
 
+use quorum_capture_common::TARGET_RATE;
 use reqwest::blocking::{Client, RequestBuilder, Response};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+use crate::audio::CHUNK_BYTES;
 
 pub const TOKEN_HEADER: &str = "X-Hive-Companion-Token";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -57,6 +60,40 @@ pub struct Info {
     pub consent_text: String,
     pub sample_rate: u32,
     pub max_chunk_bytes: usize,
+}
+
+impl Info {
+    /// Whether the handshake describes audio this companion cannot send (#365). The companion's
+    /// stream is fixed — 16 kHz mono s16le PCM (capture/common's `TARGET_RATE`) cut into
+    /// one-second, 32,000-byte chunks ([`CHUNK_BYTES`]) — so a hive reporting a different
+    /// `sample_rate` transcribes the stream at the wrong rate, and one whose `max_chunk_bytes`
+    /// is below `CHUNK_BYTES` refuses every chunk (a refused chunk is lost; the sender moves
+    /// on). `Some(message)` names both sides' numbers, worded for the window; `None` when the
+    /// hive takes the stream as the companion sends it. Checked wherever the reply is already
+    /// in hand: **Test connection** and the consent prompt's fetch.
+    pub fn audio_format_mismatch(&self) -> Option<String> {
+        let mut mismatches = Vec::new();
+        if self.sample_rate != TARGET_RATE {
+            mismatches.push(format!(
+                "its sample rate is {} Hz, not the {} Hz this companion records",
+                self.sample_rate, TARGET_RATE
+            ));
+        }
+        if self.max_chunk_bytes < CHUNK_BYTES {
+            mismatches.push(format!(
+                "its chunk limit is {} bytes, below the {}-byte chunks this companion sends",
+                self.max_chunk_bytes, CHUNK_BYTES
+            ));
+        }
+        if mismatches.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "this hive cannot take this companion's audio ({}); a call now would be lost or \
+             garbled, and nothing on this computer changes that",
+            mismatches.join("; ")
+        ))
+    }
 }
 
 /// POST /api/companion/meetings.
@@ -348,6 +385,50 @@ fn certificate_detail(e: &(dyn std::error::Error + 'static)) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn info(sample_rate: u32, max_chunk_bytes: usize) -> Info {
+        Info {
+            consent_version: "v1".into(),
+            consent_text: String::new(),
+            sample_rate,
+            max_chunk_bytes,
+        }
+    }
+
+    #[test]
+    fn a_hive_that_takes_the_companions_stream_passes_the_format_check() {
+        // Exactly the companion's format, and a chunk limit with room above it: both take the
+        // stream as it is sent, so neither is a mismatch (#365).
+        assert_eq!(info(16_000, 32_000).audio_format_mismatch(), None);
+        assert_eq!(info(16_000, 1_048_576).audio_format_mismatch(), None);
+    }
+
+    #[test]
+    fn a_different_sample_rate_is_refused_with_both_numbers_named() {
+        let message = info(8_000, 32_000).audio_format_mismatch().unwrap();
+        assert!(message.contains("8000 Hz"), "{message}");
+        assert!(message.contains("16000 Hz"), "{message}");
+        // The chunk limit matches, so only the rate is named.
+        assert!(!message.contains("chunk limit"), "{message}");
+    }
+
+    #[test]
+    fn a_chunk_limit_below_the_companions_chunks_is_refused_with_both_numbers_named() {
+        let message = info(16_000, 10_000).audio_format_mismatch().unwrap();
+        assert!(message.contains("10000 bytes"), "{message}");
+        assert!(message.contains("32000-byte"), "{message}");
+        // The rate matches, so only the chunk limit is named.
+        assert!(!message.contains("sample rate"), "{message}");
+    }
+
+    #[test]
+    fn both_mismatches_are_named_in_one_message() {
+        let message = info(22_050, 8_192).audio_format_mismatch().unwrap();
+        assert!(message.contains("22050 Hz"), "{message}");
+        assert!(message.contains("16000 Hz"), "{message}");
+        assert!(message.contains("8192 bytes"), "{message}");
+        assert!(message.contains("32000-byte"), "{message}");
+    }
 
     #[test]
     fn hive_urls_need_tls_unless_local() {

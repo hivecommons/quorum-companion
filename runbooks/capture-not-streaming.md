@@ -40,6 +40,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `cannot reach the hive: <reason>` | A network error. For `audio send` or `text segment` (named in the diagnostics log) it appears only once an outage has outlasted the two-minute hold (or after Stop): from then on audio that cannot reach the hive is lost, shown once per outage. The diagnostics log gets one line for the first chunk or segment lost per channel, then one counted summary per channel naming the rest and their span (`call: <n> more chunks lost from <time> to <time>: cannot reach the hive`), written when the hive answers that channel again, when the failure reason changes (the next loss then gets its own first-loss line naming the new reason), when the person stops, and every 300 repeats while the loss lasts ([#345](https://github.com/hivecommons/quorum-companion/issues/345)), so a long outage cannot evict its own onset or earlier faults from the bounded log. Lost audio is not dropped from the record: its span is sent as digital silence once the hive answers again, so the transcript shows the gap instead of hiding it ([#285](https://github.com/hivecommons/quorum-companion/issues/285); see the gap notice row below). `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
 | `This call's record has a gap of <span>: audio lost while the hive could not be reached, sent as silence in its place.` (a notice under the listening line, kept for the rest of the call) | A network outage that outlasted the two-minute hold was recovered from, and the audio it lost was sent to the hive as digital silence for the lost span, so the record's timeline stays true ([#285](https://github.com/hivecommons/quorum-companion/issues/285)). The notice accumulates across outages. The diagnostics log has one `gap` summary line per channel and payment (`N s of audio lost to a network outage sent as digital silence`). Not a fault to fix: the gap is the outage's cost, made visible. | Hive reachability, below, if it recurs |
 | `cannot trust the hive's certificate: <reason>` | The hive was reached and its certificate did not validate: the companion validates the hive against the public root set bundled in the app, so the certificate comes from a private or internal CA, is expired or mis-issued (#282), or is issued under a root newer than the set this installed copy bundled at its build — a hive-side certificate rotation, the fourth cause in step 7 below (#337). Not a network outage and not a wrong URL — the URL and token are fine — and retrying cannot fix it, so audio or text sent while it lasts is lost (one warning per chunk or segment; in the diagnostics log one `network` line, message `cannot trust the hive's certificate`, for the first loss per channel, then a counted summary per channel as for an outage, [#345](https://github.com/hivecommons/quorum-companion/issues/345)). **Test connection** in Settings answers the same message. | Hive reachability, below, step 7 |
+| `this hive cannot take this companion's audio (<the mismatch, both sides' numbers>)` | The hive was reached and its handshake (`GET /api/companion/info`) reports audio this companion cannot send: a `sample_rate` other than the 16000 Hz it records, or a `max_chunk_bytes` below the 32,000-byte chunks it sends (#365). The consent prompt never opens and no call starts, so no audio is lost to it; **Test connection** in Settings answers the same message. The URL and token are fine. | Hive reachability, below, step 8 |
 | `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting. A model that failed to download names its own causes — see The transcription model's download, below |
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Spoken replies, below |
@@ -196,6 +197,21 @@ reason names the cause:
    current one
    ([#337](https://github.com/hivecommons/quorum-companion/issues/337)) —
    not touching the hive, the URL or the token.
+8. A `this hive cannot take this companion's audio` message is a format
+   mismatch, not a reachability fault: the hive's handshake reports a
+   `sample_rate` other than the 16000 Hz the companion records, or a
+   `max_chunk_bytes` below the 32,000-byte chunks it sends
+   ([#365](https://github.com/hivecommons/quorum-companion/issues/365)), so
+   every audio POST the companion made would be refused (a refused chunk is
+   lost; the sender moves on) or transcribed at the wrong rate. A build with
+   #365 refuses the consent prompt and **Test connection** with the message;
+   on earlier builds the mismatch passes both silently — a call's transcript
+   comes out empty or garbled, with only generic
+   `hive answered <status>` warnings — so check the handshake's two numbers
+   against 16000 and 32000 before anything else. The URL and the token are
+   fine, and nothing on this computer changes it: the hive side must take the
+   companion's fixed stream (16 kHz mono s16le PCM in one-second, 32,000-byte
+   chunks).
 
 ## Spoken replies
 

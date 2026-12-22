@@ -243,7 +243,9 @@ async function ask(app) {
   try {
     info = info || (await invoke("companion_info"));
   } catch (e) {
-    status(`Cannot reach your hive: ${e}`);
+    // The hive was not reached, or it was reached and cannot take this companion's audio
+    // (#365); the command's error already says which, so it is shown as it is.
+    status(String(e));
     $("settings").hidden = false;
     return;
   }

@@ -54,7 +54,9 @@ async function loadWindow(overrides = {}) {
     test_connection: {
       consent_version: "v1",
       consent_text: "notice",
-      sample_rate: 24000,
+      // The values a hive the companion's format check (#365) passes reports: the 16 kHz rate
+      // it records at, and a chunk limit at or above its 32,000-byte chunks.
+      sample_rate: 16000,
       max_chunk_bytes: 1048576,
     },
     check_update: null,
@@ -109,6 +111,21 @@ test("the prompted app's call ending closes the consent prompt", async () => {
   assert.strictEqual($("prompt").hidden, false);
   await emit("call-ended", { bundle_id: "zoom", app: "zoom" });
   assert.strictEqual($("prompt").hidden, true);
+  assert.strictEqual($("idle").hidden, false);
+});
+
+// #365: a hive whose handshake reports audio this companion cannot send is refused before the
+// consent prompt opens, with the command's message naming both sides' numbers.
+test("a hive that cannot take the companion's audio never opens the consent prompt", async () => {
+  const { $, emit } = await loadWindow({
+    companion_info: new Error(
+      "this hive cannot take this companion's audio (its sample rate is 8000 Hz, not the 16000 Hz this companion records); a call now would be lost or garbled, and nothing on this computer changes that",
+    ),
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  assert.strictEqual($("prompt").hidden, true, "the consent prompt never opens");
+  assert.match($("status").textContent, /cannot take this companion's audio/);
+  assert.match($("status").textContent, /8000 Hz/);
   assert.strictEqual($("idle").hidden, false);
 });
 
@@ -227,7 +244,7 @@ test("Test connection asks the hive with the URL and token as entered, saved or 
   assert.strictEqual(asked.args.token, "fresh-token");
   assert.match($("test-connection-status").textContent, /^Connected/);
   assert.match($("test-connection-status").textContent, /consent notice v1/);
-  assert.match($("test-connection-status").textContent, /24000 Hz/);
+  assert.match($("test-connection-status").textContent, /16000 Hz/);
   assert.strictEqual($("test-connection").disabled, false);
 });
 

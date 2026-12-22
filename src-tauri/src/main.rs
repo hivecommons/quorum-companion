@@ -373,11 +373,22 @@ fn listening_tone() -> ToneView {
     }
 }
 
+/// GET /api/companion/info for the consent prompt: the notice text and version it shows, plus
+/// the audio-format check (#365) — a hive whose `sample_rate` or `max_chunk_bytes` cannot take
+/// the companion's fixed 16 kHz, 32,000-byte chunks is refused here, where the handshake reply
+/// is already in hand, so the prompt never opens and no call is started against audio that
+/// would be lost or garbled.
 #[tauri::command]
 async fn companion_info(app: AppHandle) -> Result<hive::Info, String> {
-    tauri::async_runtime::spawn_blocking(move || client(&app)?.info().map_err(|e| e.to_string()))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = client(&app)?.info().map_err(|e| e.to_string())?;
+        match info.audio_format_mismatch() {
+            Some(message) => Err(message),
+            None => Ok(info),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The token a "Test connection" press uses: the one just typed in Settings, or none when the
@@ -391,7 +402,10 @@ fn typed_token(token: Option<String>) -> Option<String> {
 /// "Test connection" (#220, decided as its option A): checks the hive pairing in Settings with
 /// the same `GET /api/companion/info` handshake a capture starts with, using the hive URL and
 /// token as entered there (saved or not; an empty token field falls back to the token saved for
-/// that URL), so a wrong URL or a refused token surfaces in Settings instead of mid-call. It
+/// that URL), so a wrong URL or a refused token surfaces in Settings instead of mid-call. The
+/// reply's `sample_rate` and `max_chunk_bytes` are checked against the companion's fixed stream
+/// (#365): a hive that cannot take 16 kHz, 32,000-byte chunks fails the check with both sides'
+/// numbers named, instead of passing and losing or garbling a call's transcript later. It
 /// starts no meeting and writes nothing to the diagnostics log.
 #[tauri::command]
 async fn test_connection(hive_url: String, token: Option<String>) -> Result<hive::Info, String> {
@@ -405,10 +419,14 @@ async fn test_connection(hive_url: String, token: Option<String>) -> Result<hive
                 .map_err(token_read_error)?
                 .unwrap_or_default(),
         };
-        Hive::new(&url, &token)
+        let info = Hive::new(&url, &token)
             .map_err(|e| e.to_string())?
             .info()
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        match info.audio_format_mismatch() {
+            Some(message) => Err(message),
+            None => Ok(info),
+        }
     })
     .await
     .map_err(|e| e.to_string())?

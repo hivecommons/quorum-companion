@@ -14,7 +14,7 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 
 1. `.deb`: `sudo apt install ./QuorumCompanion-X.Y.Z-linux-x64.deb`. Confirm it pulled in `pipewire-bin` and `pulseaudio-utils` and that the app starts from the launcher.
 2. AppImage: `chmod +x` it and run it. It needs `pw-dump`, `pw-record`, `parec` and `pactl` on the host (`command -v` each).
-3. Settings: enter the hive URL, display name and token, press **Test connection** (not in v0.2.0: on that build record n/a and just save; otherwise it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))), and save.
+3. Settings: enter the hive URL, display name and token, press **Test connection** (not in v0.2.0: on that build record n/a and just save; otherwise it should answer **Connected** with the consent-notice version; record the answer if it fails — a `cannot trust the hive's certificate` answer is its own finding, not a wrong URL: the hive was reached and its certificate is not from a public authority the companion trusts ([#282](https://github.com/hivecommons/quorum-companion/issues/282))); so is a `this hive cannot take this companion's audio` answer, a hive reporting a sample rate or chunk limit that does not match what the companion sends ([#365](https://github.com/hivecommons/quorum-companion/issues/365))), and save.
 
 ## B. Token in the keyring
 
