@@ -110,13 +110,20 @@ mod tests {
         assert_eq!(panic_message(&"recorder died"), "recorder died");
         assert_eq!(panic_message(&"recorder died".to_string()), "recorder died");
         let payload: &(dyn Any + Send) = &7;
-        assert_eq!(panic_message(payload), "a panic payload that is not a string");
+        assert_eq!(
+            panic_message(payload),
+            "a panic payload that is not a string"
+        );
     }
 
     #[test]
     fn a_panic_line_names_the_thread_location_and_message_on_one_line() {
         let location = Location::caller();
-        let line = panic_line("call", Some(location), "recorder died: cannot read the node");
+        let line = panic_line(
+            "call",
+            Some(location),
+            "recorder died: cannot read the node",
+        );
         assert_eq!(
             line,
             format!("panic in thread 'call' at {location}: recorder died: cannot read the node")
@@ -151,7 +158,11 @@ mod tests {
     #[test]
     fn a_panicking_helper_leaves_a_prefixed_trace() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "stdio::tests::panics_in_the_child_process", "--nocapture"])
+            .args([
+                "--exact",
+                "stdio::tests::panics_in_the_child_process",
+                "--nocapture",
+            ])
             .env("QUORUM_CAPTURE_CHILD_PANIC", "1")
             .output()
             .expect("the child test binary runs");
