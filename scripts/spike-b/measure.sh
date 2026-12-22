@@ -7,7 +7,8 @@
 #   - one transcription of the test audio (correctness smoke + real-time factor),
 #   - CPU and memory over a soak window (default 30 minutes), sampled from ps.
 # Battery: run this on battery power and read `pmset -g batt` before and after; on AC the
-# scorecard records the CPU duty cycle instead (SPIKE-B.md says which was measured).
+# scorecard records the CPU duty cycle instead (SPIKE-B.md, on this repository's
+# spike/b-parakeet branch, says which was measured).
 # Usage: measure.sh [MODEL_DIR] ; env SOAK_SECS=1800 AUDIO=.../test.raw
 set -euo pipefail
 
