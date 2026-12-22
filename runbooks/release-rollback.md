@@ -34,6 +34,11 @@ the issue tracker and the hive.
 
 ## Detect
 
+- The issue the release workflow's completeness check opens when a published
+  release is missing an asset: after `gh release create`, the publish job
+  asserts the release carries every expected asset and a `SHA256SUMS` line
+  for each attached file, and names any gap in an issue
+  ([#329](https://github.com/hivecommons/quorum-companion/issues/329)).
 - A report on this repository, on the hive, or on homebrew-hive naming the
   new version.
 - Check what shipped and which assets are attached:
