@@ -35,3 +35,4 @@ select { padding: 5px; border-radius: 6px; border: 1px solid var(--line); backgr
 #replies { padding-left: 18px; margin: 0; }
 #replies li { margin: 6px 0; }
 .status { color: var(--muted); font-size: 12px; min-height: 1em; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

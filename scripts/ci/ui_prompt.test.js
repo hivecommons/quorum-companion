@@ -139,6 +139,78 @@ test("the record's gap notice accumulates an outage's lost seconds and resets pe
   assert.match(gap.textContent, /gap of 30 s/);
 });
 
+// The capture-state announcement (#326): the red indicator is visual-only, so its appearance is
+// spoken through the #announce live region and its disappearance is cleared there, while how the
+// capture ended keeps speaking through #status (role="status") as every stop path already did.
+test("starting a capture announces Betty is listening to the screen-reader region", async () => {
+  const { $, emit, click } = await loadWindow({
+    start_capture: { meeting_id: "m1", app: "zoom" },
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  assert.match($("announce").textContent, /^Betty is listening to zoom\.$/);
+});
+
+test("a capture restored at launch is announced too", async () => {
+  const { $ } = await loadWindow({
+    current_session: { meeting_id: "m1", app: "teams" },
+  });
+  assert.strictEqual($("live").hidden, false);
+  assert.match($("announce").textContent, /^Betty is listening to teams\.$/);
+});
+
+test("stopping clears the announcement and speaks the stop through the status live region", async () => {
+  const { $, emit, click } = await loadWindow({
+    start_capture: { meeting_id: "m1", app: "zoom" },
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  await click("stop");
+  // What stop_capture's Rust side emits once the session is down.
+  await emit("session-stopped", "m1");
+  assert.strictEqual($("announce").textContent, "");
+  assert.match($("status").textContent, /Stopped\. Nothing more is sent to your hive\./);
+});
+
+test("the hive ending the meeting clears the announcement and speaks the stop", async () => {
+  const { $, emit, click } = await loadWindow({
+    start_capture: { meeting_id: "m1", app: "zoom" },
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  await emit("meeting-ended", "ended");
+  await emit("session-stopped", "m1");
+  assert.strictEqual($("announce").textContent, "");
+  assert.match($("status").textContent, /The meeting ended on your hive\. Capture stopped\./);
+});
+
+test("the announcement region is an always-present live region outside the hidden live section", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../../ui/index.html"), "utf8");
+  const region = html.match(/<p id="announce"[^>]*>/);
+  assert.ok(region, "ui/index.html has no #announce region");
+  assert.match(region[0], /role="status"/, "#announce must be a live region to be spoken at all");
+  // A live region inside #live never announces: the section is hidden until a capture starts,
+  // and text set on a hidden region is not spoken when it appears.
+  const live = html.split('<section id="live"');
+  assert.ok(live.length === 2, 'ui/index.html has no #live section');
+  assert.ok(
+    !live[1].split("</section>")[0].includes('id="announce"'),
+    "#announce sits inside #live, where a screen reader never hears it",
+  );
+  // Visually hidden, but not with display: none — that removes the region from the
+  // accessibility tree, so nothing would ever be announced.
+  const css = fs.readFileSync(path.join(__dirname, "../../ui/style.css"), "utf8");
+  const rule = css.split(".sr-only")[1];
+  assert.ok(rule !== undefined, "ui/style.css has no .sr-only rule");
+  assert.ok(
+    !/display\s*:\s*none/.test(rule.split("\n}")[0]),
+    ".sr-only hides #announce with display: none, which removes it from the accessibility tree",
+  );
+});
+
 test("Test Betty's voice plays into the device picked in Speak through", async () => {
   const { $, click, calls } = await loadWindow();
   $("speech-device").value = "BlackHole2ch_UID";

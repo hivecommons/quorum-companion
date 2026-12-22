@@ -25,6 +25,17 @@ function status(text) {
   $("status").textContent = text || "";
 }
 
+// The capture state for a runner who cannot see the red indicator (#326): #announce is the
+// indicator's non-visual twin, an always-present live region outside the toggled sections — a
+// region inside #live would never be spoken, because that section is hidden until a capture
+// starts. Set at the moment "Betty is listening" becomes true, held for the whole capture so a
+// screen reader can re-read it like the indicator, and cleared when the capture ends. How a
+// capture ended is spoken by the messages every stop path already writes to #status (itself a
+// role="status" live region): Stop, the meeting ending on the hive, a helper stopping on its own.
+function announce(text) {
+  $("announce").textContent = text || "";
+}
+
 async function loadSettings() {
   const s = await invoke("get_settings");
   $("hive-url").value = s.hive_url;
@@ -318,6 +329,7 @@ function goLive(session) {
   $("record-gap").textContent = "";
   status("");
   show("live");
+  announce(`Betty is listening to ${session.app}.`);
 }
 
 async function copyNotice() {
@@ -393,7 +405,10 @@ listen("meeting-ended", () => {
   show("idle");
   status("The meeting ended on your hive. Capture stopped.");
 });
-listen("session-stopped", () => show("idle"));
+listen("session-stopped", () => {
+  show("idle");
+  announce("");
+});
 listen("capture-error", (e) => status(String(e.payload)));
 listen("capture-warning", (e) => status(String(e.payload)));
 // Audio a network outage lost past the two-minute hold is sent to the hive as digital silence,
