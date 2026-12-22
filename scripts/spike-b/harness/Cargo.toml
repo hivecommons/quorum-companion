@@ -1,0 +1,33 @@
+[package]
+# The standalone spike B scorecard harness: the same scorecard tests
+# (src-tauri/src/parakeet/scorecard.rs) compiled without the app crate, for machines that
+# cannot build `src-tauri` (Linux without the Tauri system libraries). Not built by CI;
+# scripts/spike-b/score.sh --standalone runs it. The modules are included by path, the
+# scripts/spike-a pattern, so the harness measures the shipped code, not a copy.
+name = "spike-b-harness"
+version = "0.1.0"
+edition = "2021"
+publish = false
+rust-version = "1.92"
+
+[dependencies]
+# The same dependency versions src-tauri pins for the modules this harness includes by path;
+# keep them in sync with src-tauri/Cargo.toml when those change.
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+# Smart-turn inference (smart_turn.rs) and the Parakeet engine (parakeet/) share the same
+# bundled ONNX Runtime (scripts/fetch-smart-turn.sh), loaded dynamically.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24", "ndarray"] }
+# SHA-256 pins for the Parakeet model download (parakeet/engine.rs).
+sha2 = "0.11"
+# Parakeet inference tensors (parakeet/model.rs).
+ndarray = "0.17"
+# The capture-path speech filter (denoise.rs): Silero VAD with its embedded weights, RNNoise.
+silero-vad-crs = "0.4.0"
+nnnoiseless = { version = "0.5.2", default-features = false }
+# The helper frame protocol (audio.rs), shared with the capture helpers.
+quorum-capture-common = { path = "../../../capture/common" }
+
+# The free-space half of the model download's disk check (parakeet/engine.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

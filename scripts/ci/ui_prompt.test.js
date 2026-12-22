@@ -283,6 +283,20 @@ test("a failed update check shows no notice and disturbs nothing", async () => {
   assert.strictEqual($("update-notice").hidden, true);
 });
 
+test("a credential store that cannot be read is not reported as no token saved", async () => {
+  const { $ } = await loadWindow({
+    get_settings: {
+      hive_url: "https://h.example",
+      has_token: false,
+      token_error: "cannot read the companion token from the OS credential store: locked",
+    },
+  });
+  assert.match($("settings-status").textContent, /Cannot read your system's credential store/);
+  assert.doesNotMatch($("settings-status").textContent, /No token saved yet/);
+  // Settings stays reachable, so the person sees the cause where the token would be re-pasted.
+  assert.strictEqual($("settings").hidden, false);
+});
+
 test("Save sends the update-check toggle under the key Tauri derives from check_for_updates", async () => {
   const { $, click, calls } = await loadWindow();
   $("check-updates").checked = false;

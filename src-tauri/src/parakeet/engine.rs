@@ -74,6 +74,17 @@ const ARTIFACTS: &[Artifact] = &[
 /// The pinned HuggingFace revision the artifacts come from.
 const SOURCE_BASE_URL: &str = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce";
 
+/// The host the artifacts download from — `SOURCE_BASE_URL`'s own host, read off the URL so the
+/// two cannot drift apart — for the download's HTTP-error message. `hive answered <status>` is
+/// the hive client's wording for an actual hive refusal (`src-tauri/src/hive.rs`) and the
+/// runbook's row routing it to hive reachability; a Hugging Face status must not wear it (#322).
+fn source_host() -> &'static str {
+    let after_scheme = SOURCE_BASE_URL
+        .strip_prefix("https://")
+        .unwrap_or(SOURCE_BASE_URL);
+    after_scheme.split('/').next().unwrap_or(after_scheme)
+}
+
 /// The whole export's byte count.
 pub const TOTAL_BYTES: u64 = 652_183_999 + 18_202_004 + 139_764 + 93_939;
 
@@ -289,7 +300,15 @@ pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<
                 resume_from = 0;
                 false
             }
-            status => return Err(format!("{}: hive answered {status}", artifact.filename)),
+            status => {
+                // Named for the model server, not the hive: this request went to Hugging Face,
+                // and the runbook routes a `hive answered` status to hive reachability (#322).
+                return Err(format!(
+                    "{}: {} answered {status}",
+                    artifact.filename,
+                    source_host()
+                ));
+            }
         };
         let mut file = if append {
             fs::OpenOptions::new()
@@ -433,6 +452,25 @@ mod tests {
             let hex = a.sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
             assert!(hex, "{}", a.filename);
         }
+    }
+
+    #[test]
+    fn an_http_error_names_the_model_server_not_the_hive() {
+        // The wording is load-bearing (#322): `hive answered <status>` is the runbook's row for a
+        // hive refusal, routed to hive reachability, and a download's HTTP error comes from the
+        // model server. The host named in that error is read off SOURCE_BASE_URL, so this pins
+        // both that it is Hugging Face's and that it cannot drift from the URL the requests go
+        // to.
+        assert_eq!(source_host(), "huggingface.co");
+        let err = format!(
+            "{}: {} answered 503 Service Unavailable",
+            ARTIFACTS[0].filename,
+            source_host()
+        );
+        assert_eq!(
+            err,
+            "encoder-model.int8.onnx: huggingface.co answered 503 Service Unavailable"
+        );
     }
 
     #[test]

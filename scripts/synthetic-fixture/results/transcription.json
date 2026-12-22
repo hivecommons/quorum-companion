@@ -1,0 +1,488 @@
+{
+  "synthetic": true,
+  "cases": {
+    "case-1-quiet.wav": {
+      "local": {
+        "wer": 0.027777777777777776,
+        "errors": 2,
+        "words": 72,
+        "hotword_recall": 0.75,
+        "hotwords": {
+          "betty": [
+            2,
+            2
+          ],
+          "hive queue": [
+            1,
+            0
+          ],
+          "quorum": [
+            1,
+            1
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "pull request": [
+            1,
+            1
+          ],
+          "homebrew-hive": [
+            1,
+            0
+          ]
+        }
+      },
+      "shared": {
+        "wer": 0.027777777777777776,
+        "errors": 2,
+        "words": 72,
+        "hotword_recall": 0.875,
+        "hotwords": {
+          "betty": [
+            2,
+            2
+          ],
+          "hive queue": [
+            1,
+            1
+          ],
+          "quorum": [
+            1,
+            1
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "pull request": [
+            1,
+            1
+          ],
+          "homebrew-hive": [
+            1,
+            0
+          ]
+        }
+      }
+    },
+    "case-2-soft.wav": {
+      "local": {
+        "wer": 0.08333333333333333,
+        "errors": 6,
+        "words": 72,
+        "hotword_recall": 0.625,
+        "hotwords": {
+          "betty": [
+            2,
+            2
+          ],
+          "hive queue": [
+            1,
+            0
+          ],
+          "quorum": [
+            1,
+            0
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "pull request": [
+            1,
+            1
+          ],
+          "homebrew-hive": [
+            1,
+            0
+          ]
+        }
+      },
+      "shared": {
+        "wer": 0.013888888888888888,
+        "errors": 1,
+        "words": 72,
+        "hotword_recall": 1.0,
+        "hotwords": {
+          "betty": [
+            2,
+            2
+          ],
+          "hive queue": [
+            1,
+            1
+          ],
+          "quorum": [
+            1,
+            1
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "pull request": [
+            1,
+            1
+          ],
+          "homebrew-hive": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    "case-3-noisy.wav": {
+      "local": {
+        "wer": 0.06944444444444445,
+        "errors": 5,
+        "words": 72,
+        "hotword_recall": 0.625,
+        "hotwords": {
+          "betty": [
+            2,
+            1
+          ],
+          "hive queue": [
+            1,
+            0
+          ],
+          "quorum": [
+            1,
+            1
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "pull request": [
+            1,
+            1
+          ],
+          "homebrew-hive": [
+            1,
+            0
+          ]
+        }
+      },
+      "shared": {
+        "wer": 0.027777777777777776,
+        "errors": 2,
+        "words": 72,
+        "hotword_recall": 1.0,
+        "hotwords": {
+          "betty": [
+            2,
+            2
+          ],
+          "hive queue": [
+            1,
+            1
+          ],
+          "quorum": [
+            1,
+            1
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "pull request": [
+            1,
+            1
+          ],
+          "homebrew-hive": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    "case-4-laptop-speakers.wav": {
+      "local": {
+        "wer": 0.0,
+        "errors": 0,
+        "words": 21,
+        "hotword_recall": 1.0,
+        "hotwords": {
+          "betty": [
+            1,
+            1
+          ],
+          "pull request": [
+            1,
+            1
+          ]
+        }
+      },
+      "shared": {
+        "wer": 0.0,
+        "errors": 0,
+        "words": 21,
+        "hotword_recall": 1.0,
+        "hotwords": {
+          "betty": [
+            1,
+            1
+          ],
+          "pull request": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    "case-5-overlap.wav": {
+      "local": {
+        "wer": 0.13580246913580246,
+        "errors": 11,
+        "words": 81,
+        "hotword_recall": 0.6666666666666666,
+        "hotwords": {
+          "betty": [
+            3,
+            2
+          ],
+          "hive queue": [
+            1,
+            0
+          ],
+          "hive": [
+            1,
+            1
+          ],
+          "issue": [
+            1,
+            1
+          ]
+        }
+      },
+      "shared": {
+        "wer": 0.19753086419753085,
+        "errors": 16,
+        "words": 81,
+        "hotword_recall": 1.0,
+        "hotwords": {
+          "betty": [
+            3,
+            3
+          ],
+          "hive queue": [
+            1,
+            1
+          ],
+          "hive": [
+            1,
+            1
+          ],
+          "issue": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    "case-6-addressed.wav": {
+      "local": {
+        "wer": 0.08181818181818182,
+        "errors": 9,
+        "words": 110,
+        "hotword_recall": 0.7727272727272727,
+        "hotwords": {
+          "betty": [
+            11,
+            10
+          ],
+          "betty leave": [
+            3,
+            3
+          ],
+          "hive queue": [
+            2,
+            0
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "vllm-d": [
+            1,
+            0
+          ],
+          "rfc": [
+            1,
+            0
+          ],
+          "issue": [
+            2,
+            2
+          ]
+        }
+      },
+      "shared": {
+        "wer": 0.03636363636363636,
+        "errors": 4,
+        "words": 110,
+        "hotword_recall": 0.7727272727272727,
+        "hotwords": {
+          "betty": [
+            11,
+            11
+          ],
+          "betty leave": [
+            3,
+            0
+          ],
+          "hive queue": [
+            2,
+            2
+          ],
+          "hive": [
+            2,
+            2
+          ],
+          "vllm-d": [
+            1,
+            0
+          ],
+          "rfc": [
+            1,
+            0
+          ],
+          "issue": [
+            2,
+            2
+          ]
+        }
+      }
+    },
+    "all": {
+      "local": {
+        "wer": 0.07710280373831775,
+        "errors": 33,
+        "words": 428,
+        "hotword_recall": 0.7222222222222222,
+        "hotwords": {
+          "betty": [
+            21,
+            18
+          ],
+          "betty leave": [
+            3,
+            3
+          ],
+          "hive queue": [
+            6,
+            0
+          ],
+          "quorum": [
+            3,
+            2
+          ],
+          "hive": [
+            9,
+            9
+          ],
+          "pull request": [
+            4,
+            4
+          ],
+          "homebrew-hive": [
+            3,
+            0
+          ],
+          "vllm-d": [
+            1,
+            0
+          ],
+          "rfc": [
+            1,
+            0
+          ],
+          "issue": [
+            3,
+            3
+          ]
+        }
+      },
+      "shared": {
+        "wer": 0.05841121495327103,
+        "errors": 25,
+        "words": 428,
+        "hotword_recall": 0.8888888888888888,
+        "hotwords": {
+          "betty": [
+            21,
+            21
+          ],
+          "betty leave": [
+            3,
+            0
+          ],
+          "hive queue": [
+            6,
+            6
+          ],
+          "quorum": [
+            3,
+            3
+          ],
+          "hive": [
+            9,
+            9
+          ],
+          "pull request": [
+            4,
+            4
+          ],
+          "homebrew-hive": [
+            3,
+            2
+          ],
+          "vllm-d": [
+            1,
+            0
+          ],
+          "rfc": [
+            1,
+            0
+          ],
+          "issue": [
+            3,
+            3
+          ]
+        }
+      }
+    }
+  },
+  "betty_leave": {
+    "utterances": [
+      {
+        "utterance": "u042",
+        "reference": "Betty leave, we are done for now.",
+        "local": "Betty Leave, we are done for now.",
+        "shared": "Betty, leave, we are done for now.",
+        "local_has": true,
+        "shared_has": true
+      },
+      {
+        "utterance": "u049",
+        "reference": "Betty leave the meeting.",
+        "local": "Betty leave a meeting.",
+        "shared": "Betty, leave a meeting.",
+        "local_has": true,
+        "shared_has": true
+      },
+      {
+        "utterance": "u054",
+        "reference": "Thanks Betty. Betty leave.",
+        "local": "Thanks Betty. Betty leave.",
+        "shared": "Thanks Betty, Betty, leave.",
+        "local_has": true,
+        "shared_has": true
+      }
+    ],
+    "missed_by_local_only": 0
+  }
+}

@@ -1,0 +1,160 @@
+{
+  "synthetic": true,
+  "cases": [
+    {
+      "case": "quiet",
+      "file": "case-1-quiet.wav",
+      "device": "synthetic, clean",
+      "noise": "none",
+      "speakers": [
+        "A"
+      ],
+      "addressed": [
+        {
+          "start": 0.8,
+          "end": 2.878
+        },
+        {
+          "start": 4.378,
+          "end": 6.493
+        }
+      ],
+      "duration_s": 36.791
+    },
+    {
+      "case": "soft",
+      "file": "case-2-soft.wav",
+      "device": "synthetic, clean",
+      "noise": "pink -60 dBFS",
+      "speakers": [
+        "S"
+      ],
+      "addressed": [
+        {
+          "start": 0.8,
+          "end": 2.996
+        },
+        {
+          "start": 4.496,
+          "end": 7.161
+        }
+      ],
+      "duration_s": 41.072
+    },
+    {
+      "case": "noisy",
+      "file": "case-3-noisy.wav",
+      "device": "synthetic, clean",
+      "noise": "pink -36 dBFS plus far babble",
+      "speakers": [
+        "A"
+      ],
+      "addressed": [
+        {
+          "start": 0.8,
+          "end": 2.806
+        },
+        {
+          "start": 4.306,
+          "end": 6.592
+        }
+      ],
+      "duration_s": 36.464
+    },
+    {
+      "case": "laptop-speakers",
+      "file": "case-4-laptop-speakers.wav",
+      "device": "synthetic laptop speaker into the microphone",
+      "noise": "none",
+      "speakers": [
+        "A"
+      ],
+      "echo": "Betty answer clips",
+      "addressed": [
+        {
+          "start": 9.737,
+          "end": 11.622
+        }
+      ],
+      "duration_s": 19.344
+    },
+    {
+      "case": "overlap",
+      "file": "case-5-overlap.wav",
+      "device": "synthetic, clean",
+      "noise": "none",
+      "speakers": [
+        "A",
+        "B"
+      ],
+      "addressed": [
+        {
+          "start": 7.412,
+          "end": 9.413
+        },
+        {
+          "start": 19.858,
+          "end": 22.398
+        },
+        {
+          "start": 24.053,
+          "end": 26.235
+        }
+      ],
+      "duration_s": 29.025
+    },
+    {
+      "case": "addressed",
+      "file": "case-6-addressed.wav",
+      "device": "synthetic, clean",
+      "noise": "none",
+      "speakers": [
+        "A",
+        "B"
+      ],
+      "addressed": [
+        {
+          "start": 0.8,
+          "end": 2.941
+        },
+        {
+          "start": 4.441,
+          "end": 6.89
+        },
+        {
+          "start": 8.39,
+          "end": 10.226
+        },
+        {
+          "start": 14.794,
+          "end": 17.823
+        },
+        {
+          "start": 23.55,
+          "end": 25.782
+        },
+        {
+          "start": 27.282,
+          "end": 29.395
+        },
+        {
+          "start": 34.541,
+          "end": 35.54
+        },
+        {
+          "start": 37.04,
+          "end": 39.052
+        },
+        {
+          "start": 43.759,
+          "end": 46.694
+        },
+        {
+          "start": 50.681,
+          "end": 52.207
+        }
+      ],
+      "duration_s": 54.507
+    }
+  ]
+}

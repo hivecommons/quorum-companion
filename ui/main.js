@@ -39,7 +39,13 @@ async function loadSettings() {
   speechDevice = s.speech_device || "";
   selectOutput(speechDevice);
   $("settings").hidden = Boolean(s.hive_url && s.has_token);
-  $("settings-status").textContent = s.has_token ? "Token saved in your system's credential store." : "No token saved yet.";
+  // A credential store that cannot be read is its own answer, not "no token saved" (#338): a
+  // locked keyring must not look like a missing token.
+  $("settings-status").textContent = s.token_error
+    ? "Cannot read your system's credential store; it may be locked. Unlock it (on Linux, a Secret Service provider such as GNOME Keyring) and restart the app."
+    : s.has_token
+      ? "Token saved in your system's credential store."
+      : "No token saved yet.";
   return s;
 }
 

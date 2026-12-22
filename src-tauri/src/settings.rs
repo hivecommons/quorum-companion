@@ -92,12 +92,29 @@ fn account(hive_url: &str) -> String {
     hive_url.trim().trim_end_matches('/').to_string()
 }
 
-pub fn token(hive_url: &str) -> Option<String> {
-    keyring::Entry::new(KEYCHAIN_SERVICE, &account(hive_url))
-        .ok()?
-        .get_password()
-        .ok()
-        .filter(|t| !t.trim().is_empty())
+/// The companion token for a hive URL, as the credential store answered: `Ok(None)` is "no token
+/// saved", `Ok(Some)` the token, and `Err` that the store could not be read — a locked or
+/// unavailable keyring (a Secret Service not unlocked at login on Linux, a locked keychain on
+/// macOS), which must not read as "no token saved" ([#338]). The save path ([`set_token`]) has
+/// always failed clearly; this makes the read path symmetric.
+///
+/// [#338]: https://github.com/hivecommons/quorum-companion/issues/338
+pub fn token(hive_url: &str) -> Result<Option<String>, String> {
+    let entry =
+        keyring::Entry::new(KEYCHAIN_SERVICE, &account(hive_url)).map_err(|e| e.to_string())?;
+    classified(entry.get_password())
+}
+
+/// One `get_password` answer as [`token`] reports it: a blank token counts as none saved, a
+/// missing entry is "no token saved", and every other failure — a store that is locked, absent
+/// or unavailable — is an error rather than `None`, so it cannot arrive as an empty token and a
+/// hive `401`/`403`.
+fn classified(result: Result<String, keyring::Error>) -> Result<Option<String>, String> {
+    match result {
+        Ok(t) => Ok(Some(t).filter(|t| !t.trim().is_empty())),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 pub fn set_token(hive_url: &str, token: &str) -> Result<(), String> {
@@ -172,5 +189,21 @@ mod tests {
     #[test]
     fn token_accounts_ignore_a_trailing_slash() {
         assert_eq!(account(" https://h.example/ "), "https://h.example");
+    }
+
+    #[test]
+    fn a_locked_or_unavailable_store_is_an_error_not_no_token() {
+        assert_eq!(classified(Ok("t".into())), Ok(Some("t".into())));
+        // A blank secret counts as none saved, as before.
+        assert_eq!(classified(Ok("  ".into())), Ok(None));
+        // A missing entry is "no token saved".
+        assert_eq!(classified(Err(keyring::Error::NoEntry)), Ok(None));
+        // The locked-store shape (keyring 3's NoStorageAccess) and any other store failure read
+        // as an error (#338), so the read path cannot flatten into "no token saved".
+        assert!(classified(Err(keyring::Error::NoStorageAccess(
+            "keyring is locked".into()
+        )))
+        .is_err());
+        assert!(classified(Err(keyring::Error::TooLong("password".into(), 1))).is_err());
     }
 }
