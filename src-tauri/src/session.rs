@@ -1467,7 +1467,7 @@ mod tests {
             100,
             "and is owed as silence in its turn"
         );
-        assert_eq!(lost.owed(Channel::Speaker), 0, "per channel");
+        assert_eq!(lost.owed(Channel::Call), 0, "per channel");
     }
 
     #[test]
