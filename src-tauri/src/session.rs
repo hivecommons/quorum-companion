@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::{self, Channel, Chunker};
 use crate::barge::Gate;
-use crate::diagnostics::{Component, Kind};
+use crate::diagnostics::{self, Component, Kind};
 use crate::hive::{Hive, HiveError, Speech, StartRequest};
 use crate::parakeet::{self, TextSegment};
 use crate::{
@@ -365,6 +365,11 @@ fn spawn_reader(
         // Audio a full send queue made the reader drop, owed to the record as digital silence
         // (#285) and paid ahead of newer audio on the channel once the queue has room.
         let mut dropped = LostAudio::default();
+        // The reader's queue-full drops are coalesced like the sender's losses (#345): under a
+        // slow-failing outage the sender drains the queue at one outbound per request timeout
+        // while capture produces about two chunks a second, so one line per drop would flood
+        // the bounded log and evict the outage's onset just as the sender's losses did.
+        let mut queue_losses = LossLog::default();
         loop {
             let (frames, ended) = match audio::read_frame(&mut reader) {
                 Ok(Some((channel, pcm))) => {
@@ -408,15 +413,12 @@ fn spawn_reader(
                             .map(|mut p| p.push(channel, &filtered))
                             .unwrap_or_default();
                         for segment in segments {
+                            let channel = segment.channel;
                             if tx.try_send(Outbound::Text(segment)).is_err() {
                                 let _ = app.emit("capture-warning", QUEUE_FULL);
-                                fault(
-                                    &app,
-                                    Component::Send,
-                                    Kind::Internal,
-                                    "queue text segment",
-                                    QUEUE_FULL,
-                                );
+                                queue_lost(&app, &mut queue_losses, channel, "queue text segment");
+                            } else {
+                                write_losses(&app, queue_losses.reached(channel));
                             }
                         }
                     }
@@ -424,13 +426,9 @@ fn spawn_reader(
                         for chunk in chunkers.entry(channel).or_default().push(&filtered) {
                             if !queue_audio(&tx, channel, chunk, &mut dropped) {
                                 let _ = app.emit("capture-warning", QUEUE_FULL);
-                                fault(
-                                    &app,
-                                    Component::Send,
-                                    Kind::Internal,
-                                    "queue audio",
-                                    QUEUE_FULL,
-                                );
+                                queue_lost(&app, &mut queue_losses, channel, "queue audio");
+                            } else {
+                                write_losses(&app, queue_losses.reached(channel));
                             }
                         }
                     }
@@ -440,6 +438,8 @@ fn spawn_reader(
                 break;
             }
         }
+        // Capture ended: a run of queue-full drops still counting is summarized now.
+        write_losses(&app, queue_losses.finish());
         // Filters buffer up to one 32 ms window; flush their tails before the chunks' last part.
         for (channel, mut f) in filters {
             let rest = f.flush();
@@ -519,10 +519,11 @@ fn stopped_on_its_own(
 /// and retries it, while the capture queues behind it, for up to [`OUTAGE_HOLD`] from the start
 /// of the outage (#266): the window is told once, the diagnostics log gets one `network` line, and
 /// the backlog is sent in order when the hive is back. Past the hold, or once the person stopped,
-/// a chunk that cannot reach the hive is lost (one window warning per outage, one log line per
-/// chunk) — and its span is owed to the record as digital silence, paid at the hive's next gap
-/// answer ahead of anything newer on the channel, so the timeline the hive rebuilds stays true
-/// and the segmenter sees the lost span as silence instead of a contiguous-looking hole (#285).
+/// a chunk that cannot reach the hive is lost (one window warning per outage; in the log, one
+/// line for the first loss and a counted summary per channel for the rest, #345) — and its span
+/// is owed to the record as digital silence, paid at the hive's next gap answer ahead of anything
+/// newer on the channel, so the timeline the hive rebuilds stays true and the segmenter sees the
+/// lost span as silence instead of a contiguous-looking hole (#285).
 /// With local transcription on, the first "no such route" answer on a text segment
 /// also writes one capability line to the diagnostics log (#168), naming a hive that takes no
 /// text segments so support can tell it from a refused segment.
@@ -538,6 +539,7 @@ fn spawn_sender(
         let mut segments_unsupported_noted = false;
         let mut outage = Outage::default();
         let mut lost = LostAudio::default();
+        let mut losses = LossLog::default();
         for outbound in rx {
             let (channel, operation) = match &outbound {
                 Outbound::Audio(channel, _) => (*channel, "audio send"),
@@ -553,6 +555,7 @@ fn spawn_sender(
                 &mut seqs,
                 &mut lost,
                 &mut outage,
+                &mut losses,
                 &stop,
             );
             // Silence that could not be paid still sits ahead of this audio on the channel: the
@@ -581,11 +584,13 @@ fn spawn_sender(
                 match result {
                     Ok(()) => {
                         outage.reached();
+                        write_losses(&app, losses.reached(channel));
                         *seq += 1;
                         break;
                     }
                     Err(HiveError::Gap { expected }) if expected != *seq => {
                         outage.reached();
+                        write_losses(&app, losses.reached(channel));
                         record_fault(
                             &app,
                             Component::Send,
@@ -651,21 +656,24 @@ fn spawn_sender(
                         if !lost_to_outage || outage.first_loss() {
                             let _ = app.emit("capture-warning", e.to_string());
                         }
-                        record_fault(
-                            &app,
-                            Component::Send,
+                        // One line for the first loss of a run, a counted summary for the rest
+                        // (#345), so a long outage cannot evict its own onset from the log.
+                        let key = LossKey {
                             kind,
-                            operation,
-                            &error,
-                            attempt,
                             status,
-                        );
+                            error,
+                        };
+                        let now = diagnostics::now();
+                        write_losses(&app, losses.lost(channel, operation, key, attempt, &now));
                         *seq += 1;
                         break;
                     }
                 }
             }
         }
+        // The sender stopped (Stop, quit or the end of the meeting): a run still counting is
+        // summarized now, so a person who gives up mid-outage still leaves its count in the log.
+        write_losses(&app, losses.finish());
     });
 }
 
@@ -708,6 +716,177 @@ impl Outage {
     /// The hive answered: the outage, if any, is over.
     fn reached(&mut self) {
         *self = Self::default();
+    }
+}
+
+/// How many repeats of one loss a run of losses counts before it writes a checkpoint summary:
+/// five minutes of one channel's audio, so a run cut short by a crash or a killed app still
+/// leaves its count in the log (#345).
+const LOSS_SUMMARY_EVERY: u64 = 300;
+
+/// One loss as the diagnostics log knows it: the fields that make two losses "the same fault".
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LossKey {
+    kind: Kind,
+    status: Option<u16>,
+    error: String,
+}
+
+/// A run of identical losses on one channel and operation: the first is logged as it happens,
+/// the rest are counted.
+#[derive(Debug)]
+struct LossRun {
+    key: LossKey,
+    /// Losses counted since the run's first line (or its last checkpoint).
+    repeats: u64,
+    /// When the first counted repeat was lost.
+    from: String,
+    /// When the last counted repeat was lost.
+    to: String,
+}
+
+/// A diagnostics line the loss log asks the sender to write.
+#[derive(Debug, PartialEq, Eq)]
+struct LossLine {
+    kind: Kind,
+    operation: &'static str,
+    error: String,
+    attempt: u32,
+    status: Option<u16>,
+}
+
+/// Coalesces the sender's per-chunk loss lines (#345). Past the outage hold, or under a
+/// certificate failure, every chunk or segment that cannot be sent is lost — about two a second
+/// with both channels — and one log line each let a long outage fill the bounded log and evict
+/// its own onset and every earlier fault. Now the first loss of a run (per channel and
+/// operation, with the same kind, status and message) is logged exactly as before, the repeats
+/// are counted, and one summary line per channel and operation names the count and the span
+/// when the run ends: when the hive takes that channel's audio again, when the fault changes,
+/// when the sender stops, and as a checkpoint every [`LOSS_SUMMARY_EVERY`] repeats.
+#[derive(Debug, Default)]
+struct LossLog(Vec<((Channel, &'static str), LossRun)>);
+
+impl LossLog {
+    /// Notes a lost chunk or segment at `at`; returns the lines to write now.
+    fn lost(
+        &mut self,
+        channel: Channel,
+        operation: &'static str,
+        key: LossKey,
+        attempt: u32,
+        at: &str,
+    ) -> Vec<LossLine> {
+        let mut lines = Vec::new();
+        if let Some(i) = self.0.iter().position(|(k, _)| *k == (channel, operation)) {
+            if self.0[i].1.key == key {
+                let run = &mut self.0[i].1;
+                if run.repeats == 0 {
+                    run.from = at.to_string();
+                }
+                run.repeats += 1;
+                run.to = at.to_string();
+                if run.repeats >= LOSS_SUMMARY_EVERY {
+                    lines.extend(summary(channel, operation, run));
+                    run.repeats = 0;
+                }
+                return lines;
+            }
+            let ((_, _), run) = self.0.remove(i);
+            lines.extend(summary(channel, operation, &run));
+        }
+        lines.push(LossLine {
+            kind: key.kind,
+            operation,
+            error: key.error.clone(),
+            attempt,
+            status: key.status,
+        });
+        self.0.push((
+            (channel, operation),
+            LossRun {
+                key,
+                repeats: 0,
+                from: String::new(),
+                to: String::new(),
+            },
+        ));
+        lines
+    }
+
+    /// Ends the runs on `channel` (the hive took its audio or segment again).
+    fn reached(&mut self, channel: Channel) -> Vec<LossLine> {
+        let mut lines = Vec::new();
+        self.0.retain(|((c, operation), run)| {
+            if *c != channel {
+                return true;
+            }
+            lines.extend(summary(*c, operation, run));
+            false
+        });
+        lines
+    }
+
+    /// Ends every run (the sender stopped).
+    fn finish(&mut self) -> Vec<LossLine> {
+        std::mem::take(&mut self.0)
+            .into_iter()
+            .filter_map(|((channel, operation), run)| summary(channel, operation, &run))
+            .collect()
+    }
+}
+
+/// The summary line of a run's counted repeats; `None` when the run lost only its first item.
+fn summary(channel: Channel, operation: &'static str, run: &LossRun) -> Option<LossLine> {
+    if run.repeats == 0 {
+        return None;
+    }
+    let unit = match (operation, run.repeats) {
+        (op, 1) if op.ends_with("text segment") => "segment",
+        (op, _) if op.ends_with("text segment") => "segments",
+        (_, 1) => "chunk",
+        _ => "chunks",
+    };
+    Some(LossLine {
+        kind: run.key.kind,
+        operation,
+        error: format!(
+            "{}: {} more {unit} lost from {} to {}: {}",
+            channel.as_str(),
+            run.repeats,
+            run.from,
+            run.to,
+            run.key.error
+        ),
+        attempt: 0,
+        status: run.key.status,
+    })
+}
+
+/// Notes one chunk or segment the reader dropped because the send queue was full, through
+/// `log` so a long run of drops writes its first line and a counted summary instead of one line
+/// per drop (#345).
+fn queue_lost(app: &AppHandle, log: &mut LossLog, channel: Channel, operation: &'static str) {
+    let key = LossKey {
+        kind: Kind::Internal,
+        status: None,
+        error: QUEUE_FULL.to_string(),
+    };
+    let now = diagnostics::now();
+    write_losses(app, log.lost(channel, operation, key, 0, &now));
+}
+
+/// Writes the lines a [`LossLog`] asked for.
+fn write_losses(app: &AppHandle, lines: Vec<LossLine>) {
+    for line in lines {
+        record_fault(
+            app,
+            Component::Send,
+            line.kind,
+            line.operation,
+            &line.error,
+            line.attempt,
+            line.status,
+        );
     }
 }
 
@@ -764,6 +943,7 @@ fn send_owed_silence(
     seqs: &mut HashMap<Channel, u64>,
     lost: &mut LostAudio,
     outage: &mut Outage,
+    losses: &mut LossLog,
     stop: &AtomicBool,
 ) -> bool {
     if stop.load(Ordering::SeqCst) {
@@ -781,12 +961,14 @@ fn send_owed_silence(
             match hive.audio(meeting_id, channel.as_str(), *seq, silence.clone()) {
                 Ok(()) => {
                     outage.reached();
+                    write_losses(app, losses.reached(channel));
                     *seq += 1;
                     paid_bytes += silence.len();
                     continue 'pay;
                 }
                 Err(HiveError::Gap { expected }) if expected != *seq => {
                     outage.reached();
+                    write_losses(app, losses.reached(channel));
                     record_fault(
                         app,
                         Component::Send,
@@ -830,15 +1012,13 @@ fn send_owed_silence(
                     if !lost_to_outage || outage.first_loss() {
                         let _ = app.emit("capture-warning", e.to_string());
                     }
-                    record_fault(
-                        app,
-                        Component::Send,
+                    let key = LossKey {
                         kind,
-                        "audio send",
-                        &error,
-                        attempt,
                         status,
-                    );
+                        error,
+                    };
+                    let now = diagnostics::now();
+                    write_losses(app, losses.lost(channel, "audio send", key, attempt, &now));
                     // The hive never took this silence, so its seq stays free: nothing newer
                     // is sent behind it (the caller defers audio), and a gap answer re-syncs
                     // the rest.
@@ -1268,10 +1448,12 @@ mod tests {
     use super::{
         capture_stopped, defer_behind_debt, helper_log_line, poll_applies, queue_audio,
         reserve_start, route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own,
-        HiveError, LostAudio, Outage, Outbound, CAPTURE_STOPPED, OUTAGE_HOLD,
-        TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
+        HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED,
+        LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
+        TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
+    use crate::diagnostics::Kind;
     use crate::parakeet::TextSegment;
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
@@ -1423,6 +1605,169 @@ mod tests {
         assert!(TURN_SIGNAL_UNSUPPORTED.contains("turn signal"));
         assert!(TEXT_SEGMENTS_UNSUPPORTED.contains("text segments"));
         assert_ne!(TURN_SIGNAL_UNSUPPORTED, TEXT_SEGMENTS_UNSUPPORTED);
+    }
+
+    fn unreachable() -> LossKey {
+        LossKey {
+            kind: Kind::Network,
+            status: None,
+            error: "cannot reach the hive".into(),
+        }
+    }
+
+    fn untrusted() -> LossKey {
+        LossKey {
+            kind: Kind::Network,
+            status: None,
+            error: "cannot trust the hive's certificate".into(),
+        }
+    }
+
+    #[test]
+    fn a_long_outage_logs_its_first_loss_and_one_counted_summary_per_channel() {
+        // #345: two lines a second for a sustained loss filled the bounded log and evicted the
+        // outage's onset; now the first loss is logged as before and the rest are counted.
+        let mut log = LossLog::default();
+        let mut lines = Vec::new();
+        for second in 0..100u32 {
+            let at = format!("t{second}");
+            for channel in [Channel::Call, Channel::Mic] {
+                lines.extend(log.lost(channel, "audio send", unreachable(), 0, &at));
+            }
+        }
+        assert_eq!(lines.len(), 2, "one first-loss line per channel: {lines:?}");
+        assert!(lines.iter().all(|l| l.error == "cannot reach the hive"));
+        assert!(lines.iter().all(|l| l.kind == Kind::Network));
+        // The hive answers the call channel: its run is summarized, the mic's goes on.
+        let call = log.reached(Channel::Call);
+        assert_eq!(
+            call,
+            vec![LossLine {
+                kind: Kind::Network,
+                operation: "audio send",
+                error: "call: 99 more chunks lost from t1 to t99: cannot reach the hive".into(),
+                attempt: 0,
+                status: None,
+            }]
+        );
+        assert!(log.reached(Channel::Call).is_empty(), "summarized once");
+        // The person gives up before the hive answers the mic: Stop still writes its count.
+        let mic = log.finish();
+        assert_eq!(mic.len(), 1);
+        assert_eq!(
+            mic[0].error,
+            "mic: 99 more chunks lost from t1 to t99: cannot reach the hive"
+        );
+        assert!(log.finish().is_empty());
+    }
+
+    #[test]
+    fn a_single_loss_writes_no_summary() {
+        let mut log = LossLog::default();
+        let first = log.lost(Channel::Mic, "text segment", unreachable(), 3, "t0");
+        assert_eq!(first.len(), 1);
+        assert_eq!(
+            first[0].attempt, 3,
+            "the first loss keeps its fields as before"
+        );
+        assert_eq!(first[0].operation, "text segment");
+        assert!(log.reached(Channel::Mic).is_empty());
+        // After the run ended, the next loss starts a new run with its own first line.
+        assert_eq!(
+            log.lost(Channel::Mic, "text segment", unreachable(), 0, "t9")
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn queue_full_drops_log_their_first_line_and_one_counted_summary() {
+        // A slow-failing outage keeps the send queue full, so the reader drops about two
+        // chunks a second; those lines coalesce like the sender's losses (#345).
+        let full = || LossKey {
+            kind: Kind::Internal,
+            status: None,
+            error: QUEUE_FULL.to_string(),
+        };
+        let mut log = LossLog::default();
+        let first = log.lost(Channel::Mic, "queue audio", full(), 0, "t0");
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].error, QUEUE_FULL);
+        for i in 1..=5 {
+            assert!(log
+                .lost(Channel::Mic, "queue audio", full(), 0, &format!("t{i}"))
+                .is_empty());
+        }
+        let text = log.lost(Channel::Mic, "queue text segment", full(), 0, "t6");
+        assert_eq!(text.len(), 1, "text drops are their own run");
+        log.lost(Channel::Mic, "queue text segment", full(), 0, "t7");
+        let lines = log.reached(Channel::Mic);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            lines[0].error,
+            format!("mic: 5 more chunks lost from t1 to t5: {QUEUE_FULL}")
+        );
+        assert_eq!(
+            lines[1].error,
+            format!("mic: 1 more segment lost from t7 to t7: {QUEUE_FULL}")
+        );
+    }
+
+    #[test]
+    fn a_changed_fault_ends_the_run_and_logs_its_own_first_line() {
+        let mut log = LossLog::default();
+        log.lost(Channel::Call, "audio send", unreachable(), 0, "t0");
+        log.lost(Channel::Call, "audio send", unreachable(), 0, "t1");
+        let lines = log.lost(Channel::Call, "audio send", untrusted(), 0, "t2");
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            lines[0].error,
+            "call: 1 more chunk lost from t1 to t1: cannot reach the hive"
+        );
+        assert_eq!(lines[1].error, "cannot trust the hive's certificate");
+        // Audio and text segments on one channel are separate runs, so interleaving them does
+        // not end either run.
+        assert_eq!(
+            log.lost(Channel::Call, "text segment", untrusted(), 0, "t3")
+                .len(),
+            1
+        );
+        assert!(log
+            .lost(Channel::Call, "audio send", untrusted(), 0, "t4")
+            .is_empty());
+        let rest = log.finish();
+        assert_eq!(rest.len(), 1, "the text run lost only its first: {rest:?}");
+        assert_eq!(
+            rest[0].error,
+            "call: 1 more chunk lost from t4 to t4: cannot trust the hive's certificate"
+        );
+    }
+
+    #[test]
+    fn a_run_writes_a_checkpoint_summary_so_a_crash_keeps_its_count() {
+        let mut log = LossLog::default();
+        let mut lines = Vec::new();
+        for i in 0..=(2 * LOSS_SUMMARY_EVERY) {
+            lines.extend(log.lost(
+                Channel::Mic,
+                "audio send",
+                unreachable(),
+                0,
+                &format!("t{i}"),
+            ));
+        }
+        assert_eq!(lines.len(), 3, "first line and two checkpoints: {lines:?}");
+        assert_eq!(
+            lines[1].error,
+            format!(
+                "mic: {LOSS_SUMMARY_EVERY} more chunks lost from t1 to t{LOSS_SUMMARY_EVERY}: \
+                 cannot reach the hive"
+            )
+        );
+        assert!(
+            log.finish().is_empty(),
+            "nothing counted since the checkpoint"
+        );
     }
 
     #[test]
