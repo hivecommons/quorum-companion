@@ -1304,6 +1304,18 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_panic_line_reaches_the_window() {
+        // The helpers' panic hook (#346, capture/common/src/stdio.rs) logs a crash as one
+        // prefixed line, so it passes this filter and becomes the reason appended to
+        // `the capture stopped` instead of being dropped like Rust's default panic output.
+        let line = "quorum-capture: panic in thread 'call' at pipewire.rs:212:9: recorder died";
+        assert_eq!(
+            helper_log_line(line),
+            Some("panic in thread 'call' at pipewire.rs:212:9: recorder died")
+        );
+    }
+
+    #[test]
     fn a_stopped_capture_names_the_helpers_last_reason() {
         assert_eq!(capture_stopped(None), CAPTURE_STOPPED);
         assert_eq!(

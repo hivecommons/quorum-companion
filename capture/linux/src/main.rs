@@ -52,6 +52,8 @@ const USAGE: &str = "usage: quorum-capture detect | list | capture <app> | outpu
 
 #[cfg(target_os = "linux")]
 fn main() {
+    // First, so a panic anywhere below reaches the app instead of being dropped (#346).
+    quorum_capture_common::stdio::log_panics();
     quorum_capture_common::stdio::set_exit_hook(|code| shutdown(code));
     let args: Vec<String> = std::env::args().collect();
     match (args.get(1).map(String::as_str), args.get(2)) {
