@@ -71,8 +71,12 @@ const ARTIFACTS: &[Artifact] = &[
     },
 ];
 
-/// The pinned HuggingFace revision the artifacts come from.
-const SOURCE_BASE_URL: &str = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce";
+/// The pinned HuggingFace revision the artifacts come from. Upstream rewrote the repository's
+/// history (a later "Update INT8 decoder quantization" commit replaced the int8 artifacts), so
+/// the revision this pin first named stopped resolving and every fresh download 404'd on its
+/// first artifact; it moved to this one, whose four artifacts are byte-identical to the SHA-256
+/// pins above (each re-verified against the pins at the move, #386).
+const SOURCE_BASE_URL: &str = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/676e7dfc730a954fba4463b3c03611ab513fa273";
 
 /// The host the artifacts download from — `SOURCE_BASE_URL`'s own host, read off the URL so the
 /// two cannot drift apart — for the download's HTTP-error message. `hive answered <status>` is
@@ -452,6 +456,22 @@ mod tests {
             let hex = a.sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
             assert!(hex, "{}", a.filename);
         }
+    }
+
+    #[test]
+    fn the_source_url_names_the_live_revision_the_pins_were_reverified_against() {
+        // The pin is load-bearing (#386): upstream rewrote the model repository's history, so the
+        // revision the URL first named stopped resolving and every fresh download failed with a
+        // 404 on its first artifact, while the four artifacts' bytes lived on at this revision.
+        // This pins the whole URL — host, repository, and the one revision whose four artifacts
+        // were re-verified byte-identical to the SHA-256 pins above — so a dead, truncated or
+        // wrong-repository pin cannot come back silently. Moving the pin deliberately means
+        // re-verifying every artifact's digest at the new revision first (the digests, not the
+        // sizes, are what the change must hold fixed) and changing this test with it.
+        assert_eq!(
+            SOURCE_BASE_URL,
+            "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/676e7dfc730a954fba4463b3c03611ab513fa273"
+        );
     }
 
     #[test]

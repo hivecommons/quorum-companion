@@ -71,7 +71,7 @@ Meetily (MIT)
 Parakeet TDT 0.6B v3 model (CC-BY-4.0)
   Copyright (c) NVIDIA Corporation. All rights reserved.
   https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx (int8 ONNX export, pinned
-  revision 8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce)
+  revision 676e7dfc730a954fba4463b3c03611ab513fa273)
   Downloaded on first use (about 671 MB), validated by exact artifact sizes and by a SHA-256
   pin per file (src-tauri/src/parakeet/engine.rs), checked after the download and again before
   the model is loaded; a file whose digest does not match is deleted and fetched again on the
