@@ -89,19 +89,24 @@ move a published tag) apply from the moment the tag is pushed.
    hive release and a tagged quorum release serve the text-segment route, that
    item unparks and the next release ships the feature usable (decided on
    [#278](https://github.com/hivecommons/quorum-companion/issues/278), its
-   option A) — and barge-in's quorum side, the `cancel_speech` path, on
-   [#296](https://github.com/hivecommons/quorum-companion/issues/296): when a
-   tagged quorum release carries the trigger
+   option A). Barge-in's quorum side, the `cancel_speech` path, was the second
+   such tracker, on
+   [#296](https://github.com/hivecommons/quorum-companion/issues/296), until
+   the event it waited for fired: Quorum v0.7.5 (tagged 2026-12-21) is the
+   first tagged quorum release that carries the trigger
    ([hivecommons/quorum#162](https://github.com/hivecommons/quorum/pull/162),
-   [#163](https://github.com/hivecommons/quorum/pull/163)), that item unparks
-   and names the release in the compatibility table's barge-in row and in the
-   notes template's barge-in clause (decided on
+   [#163](https://github.com/hivecommons/quorum/pull/163)), so that tracker
+   closed and the compatibility table's barge-in row and the notes template's
+   barge-in clause name it (decided on
    [#295](https://github.com/hivecommons/quorum-companion/issues/295), its
-   option A). The two events are independent — quorum can tag the barge-in
-   trigger with or without the text-segment side
-   ([hivecommons/quorum#176](https://github.com/hivecommons/quorum/pull/176))
-   — so each prerequisite has its own tracker rather than one item whose
-   unpark condition could fire on the wrong signal.
+   option A). The path passes this check as servable — hive v6.103.1 or later
+   relaying the cancel, `QUORUM_BARGE_IN` set on the hive's quorum, a quorum
+   v0.7.5 or later — with no caveat in the notes template, and the two
+   prerequisites kept separate trackers because the events are independent:
+   quorum tagged the barge-in trigger and the text-segment side together in
+   v0.7.5, but could have tagged either without the other, so one item whose
+   unpark condition fired on the wrong signal would have skipped the check
+   above for the feature still missing.
 
 ## Cut a security patch
 
@@ -241,12 +246,24 @@ git tag vX.Y.Z <merge-commit> && git push origin vX.Y.Z
 ## Check the release
 
 - The signing identity, its designated requirement and what the run printed:
-  [macos-signing.md](macos-signing.md), "Verify on the next release".
+  [macos-signing.md](macos-signing.md), "Verify".
 - `gh release view vX.Y.Z --repo hivecommons/quorum-companion`: the notes, the
   assets, and `SHA256SUMS` covering every attached file. For a security
   patch, this also checks the waiver sentence made it into the notes (step 2
   of [Cut a security patch](#cut-a-security-patch)); add it now if the edit
   was missed.
+- The update notice offers the new release: with an installed copy of the
+  previous release that has the check (until a release has shipped it, record
+  n/a), launch it and confirm the window shows "a new version is available"
+  linking `vX.Y.Z`. The startup update check
+  ([#165](https://github.com/hivecommons/quorum-companion/issues/165)) is how
+  installed copies learn the release exists, and publishing is the moment it
+  turns over — its failures are silent by design, so this check is the
+  signal ([#330](https://github.com/hivecommons/quorum-companion/issues/330);
+  the dogfood-cycle exercise is step A4 of
+  [docs/verify-macos.md](../docs/verify-macos.md), and the containment half —
+  a demoted release no longer offered — is [release-rollback.md](release-rollback.md)'s
+  After list).
 
 ## Update the Homebrew cask
 
@@ -312,7 +329,22 @@ or claim it, if a maintainer or community member already opened one — with:
 - **An owner**, the person running the calls, who can hand the item over by
   re-assigning it;
 - **A target date** inside the cycle, proposed when the item is opened and
-  moved by editing it.
+  moved by editing it — a `YYYY-MM-DD` date on the item's **Target date.**
+  line, the form
+  [#194](https://github.com/hivecommons/quorum-companion/issues/194)'s item
+  set and the one the weekly check below reads.
+
+A date inside an issue body passes silently, and gate 1 above waits on this
+item's report for exactly as long as nobody looks at it — so the repository's
+weekly check
+([.github/workflows/dogfood-cycle-overdue.yml](../.github/workflows/dogfood-cycle-overdue.yml),
+[#324](https://github.com/hivecommons/quorum-companion/issues/324)) reads
+each open item's **Target date.** line and labels a passed one
+`cycle/overdue`; nobody is pinged. What an owner does with the label is what
+this section already describes: move the date by editing the item — the next
+run takes the label off — or hand the item over by re-assigning it. The label
+is a signal, not a new gate: gate 1 keeps waiting on the report either way,
+and the security-patch path is unaffected.
 
 Cycle 1's item ([#194](https://github.com/hivecommons/quorum-companion/issues/194))
 also records the shared fixture, the resource-envelope stretches and the

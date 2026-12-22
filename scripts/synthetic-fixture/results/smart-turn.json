@@ -1,0 +1,2716 @@
+{
+  "synthetic": true,
+  "quorum_c1": {
+    "mid": {
+      "0.4": [
+        0.9403132200241089,
+        0.9199748635292053,
+        0.013476967811584473,
+        0.02316257357597351,
+        0.02228793501853943,
+        0.20124173164367676,
+        0.9380639791488647,
+        0.9333261251449585,
+        0.19498491287231445,
+        0.02144560217857361,
+        0.013476967811584473,
+        0.053389936685562134,
+        0.8857588768005371,
+        0.15529656410217285,
+        0.4606940746307373,
+        0.03664523363113403,
+        0.6614095568656921,
+        0.8228970766067505,
+        0.017679840326309204,
+        0.008779913187026978,
+        0.019853323698043823,
+        0.7722399234771729,
+        0.7857974767684937,
+        0.9719371795654297,
+        0.9823201894760132,
+        0.5196834206581116,
+        0.9424859285354614,
+        0.05541592836380005,
+        0.9007586240768433,
+        0.5684942007064819,
+        0.9823201894760132,
+        0.9647200703620911,
+        0.9403132200241089,
+        0.1142410933971405,
+        0.9466100931167603,
+        0.9589470624923706,
+        0.978554368019104,
+        0.7790932655334473,
+        0.9403132200241089,
+        0.9485659599304199,
+        0.9589470624923706,
+        0.8547587990760803,
+        0.9108326435089111,
+        0.041052937507629395,
+        0.9808988571166992,
+        0.8170837163925171,
+        0.03952997922897339,
+        0.029157280921936035,
+        0.9801466464996338,
+        0.4803165793418884,
+        0.5588073134422302,
+        0.9255857467651367,
+        0.9740077257156372,
+        0.9870367050170898
+      ],
+      "0.6": [
+        0.9445840716362,
+        0.4901544749736786,
+        0.4411926567554474,
+        0.9859892129898071,
+        0.9808988571166992,
+        0.9170267581939697,
+        0.01199302077293396,
+        0.020634442567825317,
+        0.041052937507629395,
+        0.011535167694091797,
+        0.019853323698043823,
+        0.9768373966217041,
+        0.28783851861953735,
+        0.6957479119300842,
+        0.3933483958244324,
+        0.006422132253646851,
+        0.7790932655334473,
+        0.05541592836380005,
+        0.7201674580574036,
+        0.9859892129898071,
+        0.03147178888320923,
+        0.9749865531921387,
+        0.7790932655334473,
+        0.024070680141448975,
+        0.8732463121414185,
+        0.7580885291099548,
+        0.9685282111167908,
+        0.8447034358978271,
+        0.9199748635292053,
+        0.2719642221927643,
+        0.9042243957519531,
+        0.978554368019104,
+        0.32117950916290283,
+        0.09924137592315674,
+        0.743350088596344,
+        0.9604700207710266,
+        0.9729918241500854,
+        0.9255857467651367,
+        0.9647200703620911,
+        0.7580885291099548,
+        0.8394662141799927,
+        0.02228793501853943,
+        0.3839901089668274,
+        0.834087073802948,
+        0.03806141018867493,
+        0.19498491287231445,
+        0.00949278473854065,
+        0.010262787342071533,
+        0.7040206789970398,
+        0.6066516041755676,
+        0.9729918241500854,
+        0.008779913187026978,
+        0.3126533627510071,
+        0.11828765273094177
+      ],
+      "0.8": [
+        0.09241843223571777,
+        0.6252830028533936,
+        0.00949278473854065,
+        0.011094629764556885,
+        0.005491197109222412,
+        0.978554368019104,
+        0.014010816812515259,
+        0.017679840326309204,
+        0.6252830028533936,
+        0.20764753222465515,
+        0.007809102535247803,
+        0.020634442567825317,
+        0.9199748635292053,
+        0.01574045419692993,
+        0.020634442567825317,
+        0.008779913187026978,
+        0.13573235273361206,
+        0.10281828045845032,
+        0.008779913187026978,
+        0.007809102535247803,
+        0.014565467834472656,
+        0.9729918241500854,
+        0.05751410126686096,
+        0.37471699714660645,
+        0.9424859285354614,
+        0.5781289935112,
+        0.02316257357597351,
+        0.01910117268562317,
+        0.47049394249916077,
+        0.15529656410217285,
+        0.017679840326309204,
+        0.05751410126686096,
+        0.4509245455265045,
+        0.01514175534248352,
+        0.9228270053863525,
+        0.9255857467651367,
+        0.9842595458030701,
+        0.9255857467651367,
+        0.6614095568656921,
+        0.01910117268562317,
+        0.0744142234325409,
+        0.011094629764556885,
+        0.13573235273361206,
+        0.1771029233932495,
+        0.12245771288871765,
+        0.2642360031604767,
+        0.6252830028533936,
+        0.01574045419692993,
+        0.9749865531921387,
+        0.35644954442977905,
+        0.970842719078064,
+        0.00949278473854065,
+        0.9466100931167603,
+        0.8817123174667358
+      ]
+    },
+    "full": [
+      0.9823201894760132,
+      0.9282535910606384,
+      0.5781289935112,
+      0.27983254194259644,
+      0.006944864988327026,
+      0.010670661926269531,
+      0.975929319858551,
+      0.9859892129898071,
+      0.9729918241500854,
+      0.04772377014160156,
+      0.165912926197052,
+      0.9557313919067383,
+      0.014010816812515259,
+      0.06916707754135132,
+      0.9823201894760132,
+      0.9854345321655273,
+      0.8642676472663879,
+      0.9075815677642822,
+      0.9485659599304199,
+      0.7580885291099548,
+      0.01199302077293396,
+      0.044268637895584106,
+      0.9801466464996338,
+      0.9823201894760132,
+      0.9808988571166992,
+      0.9842595458030701,
+      0.7987582683563232,
+      0.08297324180603027,
+      0.970842719078064,
+      0.9199748635292053,
+      0.8896843194961548,
+      0.3474663496017456,
+      0.9777120351791382,
+      0.8050150871276855,
+      0.9808988571166992,
+      0.9604700207710266,
+      0.9424859285354614,
+      0.9403132200241089,
+      0.9466100931167603,
+      0.9740077257156372,
+      0.9604700207710266,
+      0.7857974767684937,
+      0.9823201894760132,
+      0.5781289935112,
+      0.9199748635292053,
+      0.9801466464996338,
+      0.06667384505271912,
+      0.7357640266418457,
+      0.9842595458030701,
+      0.9836374521255493,
+      0.9897372126579285,
+      0.7857974767684937,
+      0.09924137592315674,
+      0.8170837163925171
+    ],
+    "thresholds": {
+      "0.5": {
+        "false_early_end_rate": 0.49382716049382713,
+        "true_end_rate": 0.7592592592592593,
+        "false_early_ends": 80,
+        "mid_probes": 162,
+        "true_ends": 41,
+        "phrases": 54
+      },
+      "0.6": {
+        "false_early_end_rate": 0.4691358024691358,
+        "true_end_rate": 0.7222222222222222,
+        "false_early_ends": 76,
+        "mid_probes": 162,
+        "true_ends": 39,
+        "phrases": 54
+      },
+      "0.7": {
+        "false_early_end_rate": 0.42592592592592593,
+        "true_end_rate": 0.7222222222222222,
+        "false_early_ends": 69,
+        "mid_probes": 162,
+        "true_ends": 39,
+        "phrases": 54
+      },
+      "0.8": {
+        "false_early_end_rate": 0.36419753086419754,
+        "true_end_rate": 0.6296296296296297,
+        "false_early_ends": 59,
+        "mid_probes": 162,
+        "true_ends": 34,
+        "phrases": 54
+      },
+      "0.9": {
+        "false_early_end_rate": 0.30864197530864196,
+        "true_end_rate": 0.5555555555555556,
+        "false_early_ends": 50,
+        "mid_probes": 162,
+        "true_ends": 30,
+        "phrases": 54
+      }
+    },
+    "sanity": {
+      "silence": 0.9875311851501465,
+      "noise": 0.9604700207710266
+    },
+    "latency_ms": {
+      "median": 253.41854302678257,
+      "p95": 300.45818793587387,
+      "max": 457.91592192836106
+    },
+    "thresholds_by_case": {
+      "0.5": {
+        "quiet": {
+          "false_early_ends": 10,
+          "mid_probes": 24,
+          "true_ends": 5,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 5,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 11,
+          "mid_probes": 24,
+          "true_ends": 6,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 8,
+          "mid_probes": 9,
+          "true_ends": 3,
+          "phrases": 3,
+          "addressed_true_ends": 1,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 24,
+          "mid_probes": 36,
+          "true_ends": 10,
+          "phrases": 12,
+          "addressed_true_ends": 3,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 22,
+          "mid_probes": 45,
+          "true_ends": 13,
+          "phrases": 15,
+          "addressed_true_ends": 9,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 80,
+          "mid_probes": 162,
+          "true_ends": 41,
+          "phrases": 54,
+          "addressed_true_ends": 18,
+          "addressed": 20
+        }
+      },
+      "0.6": {
+        "quiet": {
+          "false_early_ends": 10,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 5,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 11,
+          "mid_probes": 24,
+          "true_ends": 6,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 6,
+          "mid_probes": 9,
+          "true_ends": 3,
+          "phrases": 3,
+          "addressed_true_ends": 1,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 23,
+          "mid_probes": 36,
+          "true_ends": 10,
+          "phrases": 12,
+          "addressed_true_ends": 3,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 21,
+          "mid_probes": 45,
+          "true_ends": 12,
+          "phrases": 15,
+          "addressed_true_ends": 8,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 76,
+          "mid_probes": 162,
+          "true_ends": 39,
+          "phrases": 54,
+          "addressed_true_ends": 17,
+          "addressed": 20
+        }
+      },
+      "0.7": {
+        "quiet": {
+          "false_early_ends": 9,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 3,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 10,
+          "mid_probes": 24,
+          "true_ends": 6,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 6,
+          "mid_probes": 9,
+          "true_ends": 3,
+          "phrases": 3,
+          "addressed_true_ends": 1,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 22,
+          "mid_probes": 36,
+          "true_ends": 10,
+          "phrases": 12,
+          "addressed_true_ends": 3,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 19,
+          "mid_probes": 45,
+          "true_ends": 12,
+          "phrases": 15,
+          "addressed_true_ends": 8,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 69,
+          "mid_probes": 162,
+          "true_ends": 39,
+          "phrases": 54,
+          "addressed_true_ends": 17,
+          "addressed": 20
+        }
+      },
+      "0.8": {
+        "quiet": {
+          "false_early_ends": 9,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 3,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 5,
+          "mid_probes": 24,
+          "true_ends": 5,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 5,
+          "mid_probes": 9,
+          "true_ends": 2,
+          "phrases": 3,
+          "addressed_true_ends": 1,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 20,
+          "mid_probes": 36,
+          "true_ends": 10,
+          "phrases": 12,
+          "addressed_true_ends": 3,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 17,
+          "mid_probes": 45,
+          "true_ends": 9,
+          "phrases": 15,
+          "addressed_true_ends": 6,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 59,
+          "mid_probes": 162,
+          "true_ends": 34,
+          "phrases": 54,
+          "addressed_true_ends": 15,
+          "addressed": 20
+        }
+      },
+      "0.9": {
+        "quiet": {
+          "false_early_ends": 9,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 2,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 2,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 4,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 4,
+          "mid_probes": 9,
+          "true_ends": 2,
+          "phrases": 3,
+          "addressed_true_ends": 1,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 19,
+          "mid_probes": 36,
+          "true_ends": 8,
+          "phrases": 12,
+          "addressed_true_ends": 2,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 12,
+          "mid_probes": 45,
+          "true_ends": 8,
+          "phrases": 15,
+          "addressed_true_ends": 5,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 50,
+          "mid_probes": 162,
+          "true_ends": 30,
+          "phrases": 54,
+          "addressed_true_ends": 12,
+          "addressed": 20
+        }
+      },
+      "0.95": {
+        "quiet": {
+          "false_early_ends": 3,
+          "mid_probes": 24,
+          "true_ends": 3,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 1,
+          "mid_probes": 24,
+          "true_ends": 4,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 4,
+          "mid_probes": 24,
+          "true_ends": 2,
+          "phrases": 8,
+          "addressed_true_ends": 0,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 2,
+          "mid_probes": 9,
+          "true_ends": 2,
+          "phrases": 3,
+          "addressed_true_ends": 1,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 9,
+          "mid_probes": 36,
+          "true_ends": 4,
+          "phrases": 12,
+          "addressed_true_ends": 1,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 8,
+          "mid_probes": 45,
+          "true_ends": 7,
+          "phrases": 15,
+          "addressed_true_ends": 5,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 27,
+          "mid_probes": 162,
+          "true_ends": 22,
+          "phrases": 54,
+          "addressed_true_ends": 9,
+          "addressed": 20
+        }
+      },
+      "0.98": {
+        "quiet": {
+          "false_early_ends": 2,
+          "mid_probes": 24,
+          "true_ends": 2,
+          "phrases": 8,
+          "addressed_true_ends": 1,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 0,
+          "mid_probes": 24,
+          "true_ends": 2,
+          "phrases": 8,
+          "addressed_true_ends": 0,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 1,
+          "mid_probes": 24,
+          "true_ends": 2,
+          "phrases": 8,
+          "addressed_true_ends": 0,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 1,
+          "mid_probes": 9,
+          "true_ends": 2,
+          "phrases": 3,
+          "addressed_true_ends": 1,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 2,
+          "mid_probes": 36,
+          "true_ends": 1,
+          "phrases": 12,
+          "addressed_true_ends": 0,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 3,
+          "mid_probes": 45,
+          "true_ends": 5,
+          "phrases": 15,
+          "addressed_true_ends": 3,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 9,
+          "mid_probes": 162,
+          "true_ends": 14,
+          "phrases": 54,
+          "addressed_true_ends": 5,
+          "addressed": 20
+        }
+      },
+      "0.99": {
+        "quiet": {
+          "false_early_ends": 0,
+          "mid_probes": 24,
+          "true_ends": 0,
+          "phrases": 8,
+          "addressed_true_ends": 0,
+          "addressed": 2
+        },
+        "soft": {
+          "false_early_ends": 0,
+          "mid_probes": 24,
+          "true_ends": 0,
+          "phrases": 8,
+          "addressed_true_ends": 0,
+          "addressed": 2
+        },
+        "noisy": {
+          "false_early_ends": 0,
+          "mid_probes": 24,
+          "true_ends": 0,
+          "phrases": 8,
+          "addressed_true_ends": 0,
+          "addressed": 2
+        },
+        "laptop-speakers": {
+          "false_early_ends": 0,
+          "mid_probes": 9,
+          "true_ends": 0,
+          "phrases": 3,
+          "addressed_true_ends": 0,
+          "addressed": 1
+        },
+        "overlap": {
+          "false_early_ends": 0,
+          "mid_probes": 36,
+          "true_ends": 0,
+          "phrases": 12,
+          "addressed_true_ends": 0,
+          "addressed": 3
+        },
+        "addressed": {
+          "false_early_ends": 0,
+          "mid_probes": 45,
+          "true_ends": 0,
+          "phrases": 15,
+          "addressed_true_ends": 0,
+          "addressed": 10
+        },
+        "all": {
+          "false_early_ends": 0,
+          "mid_probes": 162,
+          "true_ends": 0,
+          "phrases": 54,
+          "addressed_true_ends": 0,
+          "addressed": 20
+        }
+      }
+    },
+    "max_mid_probability": 0.9870367050170898
+  },
+  "gate_walk": {
+    "points": [
+      {
+        "case": "quiet",
+        "at_s": 1.22,
+        "kind": "mid",
+        "utterance": "u001",
+        "addressed": true,
+        "probability": 0.9808988571166992
+      },
+      {
+        "case": "quiet",
+        "at_s": 2.94,
+        "kind": "end",
+        "utterance": "u001",
+        "addressed": true,
+        "probability": 0.9749865531921387
+      },
+      {
+        "case": "quiet",
+        "at_s": 4.8,
+        "kind": "mid",
+        "utterance": "u002",
+        "addressed": true,
+        "probability": 0.4411926567554474
+      },
+      {
+        "case": "quiet",
+        "at_s": 6.54,
+        "kind": "end",
+        "utterance": "u002",
+        "addressed": true,
+        "probability": 0.7580885291099548
+      },
+      {
+        "case": "quiet",
+        "at_s": 9.02,
+        "kind": "mid",
+        "utterance": "u003",
+        "addressed": false,
+        "probability": 0.059686750173568726
+      },
+      {
+        "case": "quiet",
+        "at_s": 10.02,
+        "kind": "mid",
+        "utterance": "u003",
+        "addressed": false,
+        "probability": 0.018377035856246948
+      },
+      {
+        "case": "quiet",
+        "at_s": 10.88,
+        "kind": "mid",
+        "utterance": "u003",
+        "addressed": false,
+        "probability": 0.2642360031604767
+      },
+      {
+        "case": "quiet",
+        "at_s": 12.52,
+        "kind": "end",
+        "utterance": "u003",
+        "addressed": false,
+        "probability": 0.5196834206581116
+      },
+      {
+        "case": "quiet",
+        "at_s": 15.66,
+        "kind": "mid",
+        "utterance": "u004",
+        "addressed": false,
+        "probability": 0.6066516041755676
+      },
+      {
+        "case": "quiet",
+        "at_s": 16.52,
+        "kind": "mid",
+        "utterance": "u004",
+        "addressed": false,
+        "probability": 0.014010816812515259
+      },
+      {
+        "case": "quiet",
+        "at_s": 17.38,
+        "kind": "mid",
+        "utterance": "u004",
+        "addressed": false,
+        "probability": 0.04772377014160156
+      },
+      {
+        "case": "quiet",
+        "at_s": 19.46,
+        "kind": "mid",
+        "utterance": "u005",
+        "addressed": false,
+        "probability": 0.00949278473854065
+      },
+      {
+        "case": "quiet",
+        "at_s": 20.36,
+        "kind": "mid",
+        "utterance": "u005",
+        "addressed": false,
+        "probability": 0.029157280921936035
+      },
+      {
+        "case": "quiet",
+        "at_s": 21.46,
+        "kind": "mid",
+        "utterance": "u005",
+        "addressed": false,
+        "probability": 0.12675368785858154
+      },
+      {
+        "case": "quiet",
+        "at_s": 22.14,
+        "kind": "mid",
+        "utterance": "u005",
+        "addressed": false,
+        "probability": 0.005938529968261719
+      },
+      {
+        "case": "quiet",
+        "at_s": 22.68,
+        "kind": "end",
+        "utterance": "u005",
+        "addressed": false,
+        "probability": 0.006422132253646851
+      },
+      {
+        "case": "quiet",
+        "at_s": 26.44,
+        "kind": "mid",
+        "utterance": "u006",
+        "addressed": false,
+        "probability": 0.009870380163192749
+      },
+      {
+        "case": "quiet",
+        "at_s": 26.8,
+        "kind": "mid",
+        "utterance": "u006",
+        "addressed": false,
+        "probability": 0.2642360031604767
+      },
+      {
+        "case": "quiet",
+        "at_s": 27.46,
+        "kind": "end",
+        "utterance": "u006",
+        "addressed": false,
+        "probability": 0.009870380163192749
+      },
+      {
+        "case": "quiet",
+        "at_s": 29.88,
+        "kind": "mid",
+        "utterance": "u007",
+        "addressed": false,
+        "probability": 0.006678372621536255
+      },
+      {
+        "case": "quiet",
+        "at_s": 30.6,
+        "kind": "mid",
+        "utterance": "u007",
+        "addressed": false,
+        "probability": 0.006944864988327026
+      },
+      {
+        "case": "quiet",
+        "at_s": 30.88,
+        "kind": "mid",
+        "utterance": "u007",
+        "addressed": false,
+        "probability": 0.256649911403656
+      },
+      {
+        "case": "quiet",
+        "at_s": 33.32,
+        "kind": "mid",
+        "utterance": "u008",
+        "addressed": false,
+        "probability": 0.4803165793418884
+      },
+      {
+        "case": "quiet",
+        "at_s": 34.56,
+        "kind": "end",
+        "utterance": "u008",
+        "addressed": false,
+        "probability": 0.9255857467651367
+      },
+      {
+        "case": "soft",
+        "at_s": 1.34,
+        "kind": "mid",
+        "utterance": "u009",
+        "addressed": true,
+        "probability": 0.02700820565223694
+      },
+      {
+        "case": "soft",
+        "at_s": 2.1,
+        "kind": "mid",
+        "utterance": "u009",
+        "addressed": true,
+        "probability": 0.01514175534248352
+      },
+      {
+        "case": "soft",
+        "at_s": 2.58,
+        "kind": "mid",
+        "utterance": "u009",
+        "addressed": true,
+        "probability": 0.08297324180603027
+      },
+      {
+        "case": "soft",
+        "at_s": 2.98,
+        "kind": "mid",
+        "utterance": "u009",
+        "addressed": true,
+        "probability": 0.9228270053863525
+      },
+      {
+        "case": "soft",
+        "at_s": 4.96,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.006678372621536255
+      },
+      {
+        "case": "soft",
+        "at_s": 5.52,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.006175607442855835
+      },
+      {
+        "case": "soft",
+        "at_s": 5.66,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.007809102535247803
+      },
+      {
+        "case": "soft",
+        "at_s": 6.06,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.013476967811584473
+      },
+      {
+        "case": "soft",
+        "at_s": 6.2,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.008120238780975342
+      },
+      {
+        "case": "soft",
+        "at_s": 6.38,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.011535167694091797
+      },
+      {
+        "case": "soft",
+        "at_s": 6.68,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.02228793501853943
+      },
+      {
+        "case": "soft",
+        "at_s": 7.16,
+        "kind": "mid",
+        "utterance": "u010",
+        "addressed": true,
+        "probability": 0.08916738629341125
+      },
+      {
+        "case": "soft",
+        "at_s": 9.46,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.006422132253646851
+      },
+      {
+        "case": "soft",
+        "at_s": 9.92,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.01514175534248352
+      },
+      {
+        "case": "soft",
+        "at_s": 10.52,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.009129524230957031
+      },
+      {
+        "case": "soft",
+        "at_s": 11.02,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.012468844652175903
+      },
+      {
+        "case": "soft",
+        "at_s": 11.5,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.010670661926269531
+      },
+      {
+        "case": "soft",
+        "at_s": 11.88,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.007509768009185791
+      },
+      {
+        "case": "soft",
+        "at_s": 13.42,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.005938529968261719
+      },
+      {
+        "case": "soft",
+        "at_s": 14.04,
+        "kind": "mid",
+        "utterance": "u011",
+        "addressed": false,
+        "probability": 0.02316257357597351
+      },
+      {
+        "case": "soft",
+        "at_s": 16.26,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.00949278473854065
+      },
+      {
+        "case": "soft",
+        "at_s": 16.88,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.05541592836380005
+      },
+      {
+        "case": "soft",
+        "at_s": 17.1,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.2642360031604767
+      },
+      {
+        "case": "soft",
+        "at_s": 17.4,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.02316257357597351
+      },
+      {
+        "case": "soft",
+        "at_s": 17.72,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.9042243957519531
+      },
+      {
+        "case": "soft",
+        "at_s": 18.72,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.009129524230957031
+      },
+      {
+        "case": "soft",
+        "at_s": 19.38,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.016362518072128296
+      },
+      {
+        "case": "soft",
+        "at_s": 19.54,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.025992244482040405
+      },
+      {
+        "case": "soft",
+        "at_s": 19.82,
+        "kind": "mid",
+        "utterance": "u012",
+        "addressed": false,
+        "probability": 0.970842719078064
+      },
+      {
+        "case": "soft",
+        "at_s": 22.14,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.007509768009185791
+      },
+      {
+        "case": "soft",
+        "at_s": 22.6,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.025013476610183716
+      },
+      {
+        "case": "soft",
+        "at_s": 22.86,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.06426429748535156
+      },
+      {
+        "case": "soft",
+        "at_s": 23.24,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.017008602619171143
+      },
+      {
+        "case": "soft",
+        "at_s": 23.74,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.02228793501853943
+      },
+      {
+        "case": "soft",
+        "at_s": 24.14,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.012963265180587769
+      },
+      {
+        "case": "soft",
+        "at_s": 24.48,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.017008602619171143
+      },
+      {
+        "case": "soft",
+        "at_s": 24.94,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.006175607442855835
+      },
+      {
+        "case": "soft",
+        "at_s": 25.34,
+        "kind": "mid",
+        "utterance": "u013",
+        "addressed": false,
+        "probability": 0.01514175534248352
+      },
+      {
+        "case": "soft",
+        "at_s": 28.0,
+        "kind": "mid",
+        "utterance": "u014",
+        "addressed": false,
+        "probability": 0.005938529968261719
+      },
+      {
+        "case": "soft",
+        "at_s": 28.4,
+        "kind": "mid",
+        "utterance": "u014",
+        "addressed": false,
+        "probability": 0.008120238780975342
+      },
+      {
+        "case": "soft",
+        "at_s": 29.22,
+        "kind": "mid",
+        "utterance": "u014",
+        "addressed": false,
+        "probability": 0.041052937507629395
+      },
+      {
+        "case": "soft",
+        "at_s": 29.64,
+        "kind": "mid",
+        "utterance": "u014",
+        "addressed": false,
+        "probability": 0.03952997922897339
+      },
+      {
+        "case": "soft",
+        "at_s": 29.78,
+        "kind": "mid",
+        "utterance": "u014",
+        "addressed": false,
+        "probability": 0.01574045419692993
+      },
+      {
+        "case": "soft",
+        "at_s": 30.04,
+        "kind": "mid",
+        "utterance": "u014",
+        "addressed": false,
+        "probability": 0.010262787342071533
+      },
+      {
+        "case": "soft",
+        "at_s": 30.76,
+        "kind": "mid",
+        "utterance": "u014",
+        "addressed": false,
+        "probability": 0.014010816812515259
+      },
+      {
+        "case": "soft",
+        "at_s": 33.0,
+        "kind": "mid",
+        "utterance": "u015",
+        "addressed": false,
+        "probability": 0.020634442567825317
+      },
+      {
+        "case": "soft",
+        "at_s": 33.28,
+        "kind": "mid",
+        "utterance": "u015",
+        "addressed": false,
+        "probability": 0.020634442567825317
+      },
+      {
+        "case": "soft",
+        "at_s": 33.62,
+        "kind": "mid",
+        "utterance": "u015",
+        "addressed": false,
+        "probability": 0.01910117268562317
+      },
+      {
+        "case": "soft",
+        "at_s": 34.0,
+        "kind": "mid",
+        "utterance": "u015",
+        "addressed": false,
+        "probability": 0.010262787342071533
+      },
+      {
+        "case": "soft",
+        "at_s": 34.38,
+        "kind": "mid",
+        "utterance": "u015",
+        "addressed": false,
+        "probability": 0.01199302077293396
+      },
+      {
+        "case": "soft",
+        "at_s": 34.64,
+        "kind": "mid",
+        "utterance": "u015",
+        "addressed": false,
+        "probability": 0.8688222169876099
+      },
+      {
+        "case": "soft",
+        "at_s": 37.42,
+        "kind": "mid",
+        "utterance": "u016",
+        "addressed": false,
+        "probability": 0.007509768009185791
+      },
+      {
+        "case": "soft",
+        "at_s": 37.7,
+        "kind": "mid",
+        "utterance": "u016",
+        "addressed": false,
+        "probability": 0.006422132253646851
+      },
+      {
+        "case": "soft",
+        "at_s": 38.14,
+        "kind": "mid",
+        "utterance": "u016",
+        "addressed": false,
+        "probability": 0.007221877574920654
+      },
+      {
+        "case": "soft",
+        "at_s": 38.64,
+        "kind": "mid",
+        "utterance": "u016",
+        "addressed": false,
+        "probability": 0.4122953414916992
+      },
+      {
+        "case": "noisy",
+        "at_s": 4.74,
+        "kind": "mid",
+        "utterance": "u018",
+        "addressed": true,
+        "probability": 0.06916707754135132
+      },
+      {
+        "case": "noisy",
+        "at_s": 6.66,
+        "kind": "end",
+        "utterance": "u018",
+        "addressed": true,
+        "probability": 0.5393059253692627
+      },
+      {
+        "case": "noisy",
+        "at_s": 7.56,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.9719371795654297
+      },
+      {
+        "case": "noisy",
+        "at_s": 9.34,
+        "kind": "mid",
+        "utterance": "u019",
+        "addressed": false,
+        "probability": 0.6957479119300842
+      },
+      {
+        "case": "noisy",
+        "at_s": 10.84,
+        "kind": "mid",
+        "utterance": "u019",
+        "addressed": false,
+        "probability": 0.9042243957519531
+      },
+      {
+        "case": "noisy",
+        "at_s": 12.58,
+        "kind": "end",
+        "utterance": "u019",
+        "addressed": false,
+        "probability": 0.8688222169876099
+      },
+      {
+        "case": "noisy",
+        "at_s": 12.88,
+        "kind": "end",
+        "utterance": "u019",
+        "addressed": false,
+        "probability": 0.8595805764198303
+      },
+      {
+        "case": "noisy",
+        "at_s": 13.42,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.828564465045929
+      },
+      {
+        "case": "noisy",
+        "at_s": 17.52,
+        "kind": "end",
+        "utterance": "u020",
+        "addressed": false,
+        "probability": 0.3933483958244324
+      },
+      {
+        "case": "noisy",
+        "at_s": 17.8,
+        "kind": "end",
+        "utterance": "u020",
+        "addressed": false,
+        "probability": 0.9842595458030701
+      },
+      {
+        "case": "noisy",
+        "at_s": 18.2,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.9836374521255493
+      },
+      {
+        "case": "noisy",
+        "at_s": 18.72,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.9870367050170898
+      },
+      {
+        "case": "noisy",
+        "at_s": 21.38,
+        "kind": "mid",
+        "utterance": "u021",
+        "addressed": false,
+        "probability": 0.024070680141448975
+      },
+      {
+        "case": "noisy",
+        "at_s": 22.52,
+        "kind": "end",
+        "utterance": "u021",
+        "addressed": false,
+        "probability": 0.012963265180587769
+      },
+      {
+        "case": "noisy",
+        "at_s": 22.84,
+        "kind": "end",
+        "utterance": "u021",
+        "addressed": false,
+        "probability": 0.27983254194259644
+      },
+      {
+        "case": "noisy",
+        "at_s": 23.06,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.03147178888320923
+      },
+      {
+        "case": "noisy",
+        "at_s": 23.3,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.09577557444572449
+      },
+      {
+        "case": "noisy",
+        "at_s": 23.48,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.09924137592315674
+      },
+      {
+        "case": "noisy",
+        "at_s": 26.5,
+        "kind": "mid",
+        "utterance": "u022",
+        "addressed": false,
+        "probability": 0.9589470624923706
+      },
+      {
+        "case": "noisy",
+        "at_s": 27.1,
+        "kind": "end",
+        "utterance": "u022",
+        "addressed": false,
+        "probability": 0.017679840326309204
+      },
+      {
+        "case": "noisy",
+        "at_s": 28.22,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.053389936685562134
+      },
+      {
+        "case": "noisy",
+        "at_s": 30.68,
+        "kind": "end",
+        "utterance": "u023",
+        "addressed": false,
+        "probability": 0.8547587990760803
+      },
+      {
+        "case": "noisy",
+        "at_s": 30.86,
+        "kind": "end",
+        "utterance": "u023",
+        "addressed": false,
+        "probability": 0.9673051834106445
+      },
+      {
+        "case": "noisy",
+        "at_s": 31.08,
+        "kind": "end",
+        "utterance": "u023",
+        "addressed": false,
+        "probability": 0.975929319858551
+      },
+      {
+        "case": "noisy",
+        "at_s": 34.6,
+        "kind": "end",
+        "utterance": "u024",
+        "addressed": false,
+        "probability": 0.9485659599304199
+      },
+      {
+        "case": "noisy",
+        "at_s": 34.92,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.9768373966217041
+      },
+      {
+        "case": "noisy",
+        "at_s": 35.64,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.9660363793373108
+      },
+      {
+        "case": "noisy",
+        "at_s": 35.76,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.9816229343414307
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 3.24,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.9485659599304199
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 4.0,
+        "kind": "mid",
+        "utterance": "u025",
+        "addressed": false,
+        "probability": 0.9485659599304199
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 4.58,
+        "kind": "mid",
+        "utterance": "u025",
+        "addressed": false,
+        "probability": 0.9573681354522705
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 5.88,
+        "kind": "mid",
+        "utterance": "u025",
+        "addressed": false,
+        "probability": 0.06426429748535156
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 6.3,
+        "kind": "mid",
+        "utterance": "u025",
+        "addressed": false,
+        "probability": 0.975929319858551
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 10.2,
+        "kind": "mid",
+        "utterance": "u026",
+        "addressed": true,
+        "probability": 0.59721440076828
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 11.22,
+        "kind": "mid",
+        "utterance": "u026",
+        "addressed": true,
+        "probability": 0.012468844652175903
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 11.68,
+        "kind": "end",
+        "utterance": "u026",
+        "addressed": true,
+        "probability": 0.8170837163925171
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 14.44,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.23476183414459229
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 14.66,
+        "kind": "other",
+        "utterance": null,
+        "addressed": false,
+        "probability": 0.3126533627510071
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 15.44,
+        "kind": "mid",
+        "utterance": "u027",
+        "addressed": false,
+        "probability": 0.7580885291099548
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 15.88,
+        "kind": "mid",
+        "utterance": "u027",
+        "addressed": false,
+        "probability": 0.01574045419692993
+      },
+      {
+        "case": "laptop-speakers",
+        "at_s": 17.02,
+        "kind": "mid",
+        "utterance": "u027",
+        "addressed": false,
+        "probability": 0.32117950916290283
+      },
+      {
+        "case": "overlap",
+        "at_s": 2.6,
+        "kind": "mid",
+        "utterance": "u028",
+        "addressed": false,
+        "probability": 0.1142410933971405
+      },
+      {
+        "case": "overlap",
+        "at_s": 3.08,
+        "kind": "mid",
+        "utterance": "u028",
+        "addressed": false,
+        "probability": 0.9660363793373108
+      },
+      {
+        "case": "overlap",
+        "at_s": 4.88,
+        "kind": "end",
+        "utterance": "u029",
+        "addressed": false,
+        "probability": 0.8547587990760803
+      },
+      {
+        "case": "overlap",
+        "at_s": 8.04,
+        "kind": "mid",
+        "utterance": "u030",
+        "addressed": false,
+        "probability": 0.256649911403656
+      },
+      {
+        "case": "overlap",
+        "at_s": 8.92,
+        "kind": "mid",
+        "utterance": "u031",
+        "addressed": true,
+        "probability": 0.011535167694091797
+      },
+      {
+        "case": "overlap",
+        "at_s": 9.46,
+        "kind": "end",
+        "utterance": "u031",
+        "addressed": true,
+        "probability": 0.643550455570221
+      },
+      {
+        "case": "overlap",
+        "at_s": 11.52,
+        "kind": "mid",
+        "utterance": "u032",
+        "addressed": false,
+        "probability": 0.009870380163192749
+      },
+      {
+        "case": "overlap",
+        "at_s": 12.3,
+        "kind": "mid",
+        "utterance": "u032",
+        "addressed": false,
+        "probability": 0.9075815677642822
+      },
+      {
+        "case": "overlap",
+        "at_s": 14.58,
+        "kind": "end",
+        "utterance": "u033",
+        "addressed": false,
+        "probability": 0.9380639791488647
+      },
+      {
+        "case": "overlap",
+        "at_s": 17.68,
+        "kind": "mid",
+        "utterance": "u034",
+        "addressed": false,
+        "probability": 0.025992244482040405
+      },
+      {
+        "case": "overlap",
+        "at_s": 18.42,
+        "kind": "end",
+        "utterance": "u035",
+        "addressed": false,
+        "probability": 0.7790932655334473
+      },
+      {
+        "case": "overlap",
+        "at_s": 22.56,
+        "kind": "mid",
+        "utterance": "u037",
+        "addressed": false,
+        "probability": 0.9685282111167908
+      },
+      {
+        "case": "overlap",
+        "at_s": 25.14,
+        "kind": "mid",
+        "utterance": "u038",
+        "addressed": true,
+        "probability": 0.009870380163192749
+      },
+      {
+        "case": "overlap",
+        "at_s": 26.8,
+        "kind": "end",
+        "utterance": "u039",
+        "addressed": false,
+        "probability": 0.9848582744598389
+      },
+      {
+        "case": "addressed",
+        "at_s": 1.22,
+        "kind": "mid",
+        "utterance": "u040",
+        "addressed": true,
+        "probability": 0.9854345321655273
+      },
+      {
+        "case": "addressed",
+        "at_s": 1.86,
+        "kind": "mid",
+        "utterance": "u040",
+        "addressed": true,
+        "probability": 0.9308329224586487
+      },
+      {
+        "case": "addressed",
+        "at_s": 2.82,
+        "kind": "mid",
+        "utterance": "u040",
+        "addressed": true,
+        "probability": 0.9573681354522705
+      },
+      {
+        "case": "addressed",
+        "at_s": 3.0,
+        "kind": "end",
+        "utterance": "u040",
+        "addressed": true,
+        "probability": 0.9793655872344971
+      },
+      {
+        "case": "addressed",
+        "at_s": 5.04,
+        "kind": "mid",
+        "utterance": "u041",
+        "addressed": true,
+        "probability": 0.007509768009185791
+      },
+      {
+        "case": "addressed",
+        "at_s": 6.94,
+        "kind": "end",
+        "utterance": "u041",
+        "addressed": true,
+        "probability": 0.8642676472663879
+      },
+      {
+        "case": "addressed",
+        "at_s": 9.02,
+        "kind": "mid",
+        "utterance": "u042",
+        "addressed": true,
+        "probability": 0.04772377014160156
+      },
+      {
+        "case": "addressed",
+        "at_s": 10.3,
+        "kind": "end",
+        "utterance": "u042",
+        "addressed": true,
+        "probability": 0.5490754842758179
+      },
+      {
+        "case": "addressed",
+        "at_s": 12.54,
+        "kind": "mid",
+        "utterance": "u043",
+        "addressed": false,
+        "probability": 0.019853323698043823
+      },
+      {
+        "case": "addressed",
+        "at_s": 13.04,
+        "kind": "mid",
+        "utterance": "u043",
+        "addressed": false,
+        "probability": 0.00949278473854065
+      },
+      {
+        "case": "addressed",
+        "at_s": 13.34,
+        "kind": "end",
+        "utterance": "u043",
+        "addressed": false,
+        "probability": 0.165912926197052
+      },
+      {
+        "case": "addressed",
+        "at_s": 16.52,
+        "kind": "mid",
+        "utterance": "u044",
+        "addressed": true,
+        "probability": 0.7201674580574036
+      },
+      {
+        "case": "addressed",
+        "at_s": 17.84,
+        "kind": "mid",
+        "utterance": "u044",
+        "addressed": true,
+        "probability": 0.13117775321006775
+      },
+      {
+        "case": "addressed",
+        "at_s": 20.32,
+        "kind": "mid",
+        "utterance": "u045",
+        "addressed": false,
+        "probability": 0.1829163134098053
+      },
+      {
+        "case": "addressed",
+        "at_s": 20.76,
+        "kind": "mid",
+        "utterance": "u045",
+        "addressed": false,
+        "probability": 0.24191147089004517
+      },
+      {
+        "case": "addressed",
+        "at_s": 21.1,
+        "kind": "mid",
+        "utterance": "u045",
+        "addressed": false,
+        "probability": 0.013476967811584473
+      },
+      {
+        "case": "addressed",
+        "at_s": 22.12,
+        "kind": "end",
+        "utterance": "u045",
+        "addressed": false,
+        "probability": 0.28783851861953735
+      },
+      {
+        "case": "addressed",
+        "at_s": 25.8,
+        "kind": "mid",
+        "utterance": "u046",
+        "addressed": true,
+        "probability": 0.9768373966217041
+      },
+      {
+        "case": "addressed",
+        "at_s": 27.88,
+        "kind": "mid",
+        "utterance": "u047",
+        "addressed": true,
+        "probability": 0.4122953414916992
+      },
+      {
+        "case": "addressed",
+        "at_s": 29.08,
+        "kind": "mid",
+        "utterance": "u047",
+        "addressed": true,
+        "probability": 0.00949278473854065
+      },
+      {
+        "case": "addressed",
+        "at_s": 29.46,
+        "kind": "end",
+        "utterance": "u047",
+        "addressed": true,
+        "probability": 0.16053375601768494
+      },
+      {
+        "case": "addressed",
+        "at_s": 33.1,
+        "kind": "end",
+        "utterance": "u048",
+        "addressed": false,
+        "probability": 0.7121614813804626
+      },
+      {
+        "case": "addressed",
+        "at_s": 35.56,
+        "kind": "mid",
+        "utterance": "u049",
+        "addressed": true,
+        "probability": 0.9719371795654297
+      },
+      {
+        "case": "addressed",
+        "at_s": 39.04,
+        "kind": "mid",
+        "utterance": "u050",
+        "addressed": true,
+        "probability": 0.9255857467651367
+      },
+      {
+        "case": "addressed",
+        "at_s": 42.22,
+        "kind": "mid",
+        "utterance": "u051",
+        "addressed": false,
+        "probability": 0.9859892129898071
+      },
+      {
+        "case": "addressed",
+        "at_s": 44.84,
+        "kind": "mid",
+        "utterance": "u052",
+        "addressed": true,
+        "probability": 0.7201674580574036
+      },
+      {
+        "case": "addressed",
+        "at_s": 45.6,
+        "kind": "mid",
+        "utterance": "u052",
+        "addressed": true,
+        "probability": 0.006422132253646851
+      },
+      {
+        "case": "addressed",
+        "at_s": 46.28,
+        "kind": "mid",
+        "utterance": "u052",
+        "addressed": true,
+        "probability": 0.008443742990493774
+      },
+      {
+        "case": "addressed",
+        "at_s": 46.74,
+        "kind": "end",
+        "utterance": "u052",
+        "addressed": true,
+        "probability": 0.10281828045845032
+      },
+      {
+        "case": "addressed",
+        "at_s": 49.26,
+        "kind": "end",
+        "utterance": "u053",
+        "addressed": false,
+        "probability": 0.12675368785858154
+      },
+      {
+        "case": "addressed",
+        "at_s": 51.38,
+        "kind": "mid",
+        "utterance": "u054",
+        "addressed": true,
+        "probability": 0.9228270053863525
+      },
+      {
+        "case": "addressed",
+        "at_s": 52.22,
+        "kind": "mid",
+        "utterance": "u054",
+        "addressed": true,
+        "probability": 0.8642676472663879
+      }
+    ],
+    "thresholds": {
+      "0.5": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 2,
+          "turns_cut_early": 2,
+          "end_points": 6,
+          "early_true_ends": 4,
+          "turns": 8,
+          "addressed_early_ends": 2,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 4,
+          "turns_cut_early": 3,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 3,
+          "turns_cut_early": 2,
+          "end_points": 12,
+          "early_true_ends": 5,
+          "turns": 8,
+          "addressed_early_ends": 1,
+          "addressed": 2,
+          "other_points_complete": 7
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 5,
+          "turns_cut_early": 3,
+          "end_points": 1,
+          "early_true_ends": 1,
+          "turns": 3,
+          "addressed_early_ends": 1,
+          "addressed": 1,
+          "other_points_complete": 1
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 3,
+          "turns_cut_early": 3,
+          "end_points": 5,
+          "early_true_ends": 5,
+          "turns": 12,
+          "addressed_early_ends": 1,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 11,
+          "turns_cut_early": 8,
+          "end_points": 9,
+          "early_true_ends": 4,
+          "turns": 15,
+          "addressed_early_ends": 3,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 28,
+          "turns_cut_early": 21,
+          "end_points": 33,
+          "early_true_ends": 19,
+          "turns": 54,
+          "addressed_early_ends": 8,
+          "addressed": 20,
+          "other_points_complete": 8
+        }
+      },
+      "0.6": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 2,
+          "turns_cut_early": 2,
+          "end_points": 6,
+          "early_true_ends": 3,
+          "turns": 8,
+          "addressed_early_ends": 2,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 4,
+          "turns_cut_early": 3,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 3,
+          "turns_cut_early": 2,
+          "end_points": 12,
+          "early_true_ends": 4,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 7
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 4,
+          "turns_cut_early": 2,
+          "end_points": 1,
+          "early_true_ends": 1,
+          "turns": 3,
+          "addressed_early_ends": 1,
+          "addressed": 1,
+          "other_points_complete": 1
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 3,
+          "turns_cut_early": 3,
+          "end_points": 5,
+          "early_true_ends": 5,
+          "turns": 12,
+          "addressed_early_ends": 1,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 11,
+          "turns_cut_early": 8,
+          "end_points": 9,
+          "early_true_ends": 3,
+          "turns": 15,
+          "addressed_early_ends": 2,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 27,
+          "turns_cut_early": 20,
+          "end_points": 33,
+          "early_true_ends": 16,
+          "turns": 54,
+          "addressed_early_ends": 6,
+          "addressed": 20,
+          "other_points_complete": 8
+        }
+      },
+      "0.7": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 1,
+          "turns_cut_early": 1,
+          "end_points": 6,
+          "early_true_ends": 3,
+          "turns": 8,
+          "addressed_early_ends": 2,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 4,
+          "turns_cut_early": 3,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 2,
+          "turns_cut_early": 2,
+          "end_points": 12,
+          "early_true_ends": 4,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 7
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 4,
+          "turns_cut_early": 2,
+          "end_points": 1,
+          "early_true_ends": 1,
+          "turns": 3,
+          "addressed_early_ends": 1,
+          "addressed": 1,
+          "other_points_complete": 1
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 3,
+          "turns_cut_early": 3,
+          "end_points": 5,
+          "early_true_ends": 4,
+          "turns": 12,
+          "addressed_early_ends": 0,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 11,
+          "turns_cut_early": 8,
+          "end_points": 9,
+          "early_true_ends": 3,
+          "turns": 15,
+          "addressed_early_ends": 2,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 25,
+          "turns_cut_early": 19,
+          "end_points": 33,
+          "early_true_ends": 15,
+          "turns": 54,
+          "addressed_early_ends": 5,
+          "addressed": 20,
+          "other_points_complete": 8
+        }
+      },
+      "0.8": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 1,
+          "turns_cut_early": 1,
+          "end_points": 6,
+          "early_true_ends": 2,
+          "turns": 8,
+          "addressed_early_ends": 1,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 4,
+          "turns_cut_early": 3,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 2,
+          "turns_cut_early": 2,
+          "end_points": 12,
+          "early_true_ends": 4,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 7
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 3,
+          "turns_cut_early": 1,
+          "end_points": 1,
+          "early_true_ends": 1,
+          "turns": 3,
+          "addressed_early_ends": 1,
+          "addressed": 1,
+          "other_points_complete": 1
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 3,
+          "turns_cut_early": 3,
+          "end_points": 5,
+          "early_true_ends": 3,
+          "turns": 12,
+          "addressed_early_ends": 0,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 9,
+          "turns_cut_early": 6,
+          "end_points": 9,
+          "early_true_ends": 2,
+          "turns": 15,
+          "addressed_early_ends": 2,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 22,
+          "turns_cut_early": 16,
+          "end_points": 33,
+          "early_true_ends": 12,
+          "turns": 54,
+          "addressed_early_ends": 4,
+          "addressed": 20,
+          "other_points_complete": 8
+        }
+      },
+      "0.9": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 1,
+          "turns_cut_early": 1,
+          "end_points": 6,
+          "early_true_ends": 2,
+          "turns": 8,
+          "addressed_early_ends": 1,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 3,
+          "turns_cut_early": 2,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 2,
+          "turns_cut_early": 2,
+          "end_points": 12,
+          "early_true_ends": 3,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 6
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 3,
+          "turns_cut_early": 1,
+          "end_points": 1,
+          "early_true_ends": 0,
+          "turns": 3,
+          "addressed_early_ends": 0,
+          "addressed": 1,
+          "other_points_complete": 1
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 3,
+          "turns_cut_early": 3,
+          "end_points": 5,
+          "early_true_ends": 2,
+          "turns": 12,
+          "addressed_early_ends": 0,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 8,
+          "turns_cut_early": 6,
+          "end_points": 9,
+          "early_true_ends": 1,
+          "turns": 15,
+          "addressed_early_ends": 1,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 20,
+          "turns_cut_early": 15,
+          "end_points": 33,
+          "early_true_ends": 8,
+          "turns": 54,
+          "addressed_early_ends": 2,
+          "addressed": 20,
+          "other_points_complete": 7
+        }
+      },
+      "0.95": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 1,
+          "turns_cut_early": 1,
+          "end_points": 6,
+          "early_true_ends": 1,
+          "turns": 8,
+          "addressed_early_ends": 1,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 1,
+          "turns_cut_early": 1,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 1,
+          "turns_cut_early": 1,
+          "end_points": 12,
+          "early_true_ends": 2,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 6
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 2,
+          "turns_cut_early": 1,
+          "end_points": 1,
+          "early_true_ends": 0,
+          "turns": 3,
+          "addressed_early_ends": 0,
+          "addressed": 1,
+          "other_points_complete": 0
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 2,
+          "turns_cut_early": 2,
+          "end_points": 5,
+          "early_true_ends": 1,
+          "turns": 12,
+          "addressed_early_ends": 0,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 5,
+          "turns_cut_early": 4,
+          "end_points": 9,
+          "early_true_ends": 1,
+          "turns": 15,
+          "addressed_early_ends": 1,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 12,
+          "turns_cut_early": 10,
+          "end_points": 33,
+          "early_true_ends": 5,
+          "turns": 54,
+          "addressed_early_ends": 2,
+          "addressed": 20,
+          "other_points_complete": 6
+        }
+      },
+      "0.98": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 1,
+          "turns_cut_early": 1,
+          "end_points": 6,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 12,
+          "early_true_ends": 1,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 3
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 1,
+          "early_true_ends": 0,
+          "turns": 3,
+          "addressed_early_ends": 0,
+          "addressed": 1,
+          "other_points_complete": 0
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 5,
+          "early_true_ends": 1,
+          "turns": 12,
+          "addressed_early_ends": 0,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 2,
+          "turns_cut_early": 2,
+          "end_points": 9,
+          "early_true_ends": 0,
+          "turns": 15,
+          "addressed_early_ends": 0,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 3,
+          "turns_cut_early": 3,
+          "end_points": 33,
+          "early_true_ends": 2,
+          "turns": 54,
+          "addressed_early_ends": 0,
+          "addressed": 20,
+          "other_points_complete": 3
+        }
+      },
+      "0.99": {
+        "quiet": {
+          "mid_points": 18,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 6,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "soft": {
+          "mid_points": 55,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 0,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "noisy": {
+          "mid_points": 5,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 12,
+          "early_true_ends": 0,
+          "turns": 8,
+          "addressed_early_ends": 0,
+          "addressed": 2,
+          "other_points_complete": 0
+        },
+        "laptop-speakers": {
+          "mid_points": 9,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 1,
+          "early_true_ends": 0,
+          "turns": 3,
+          "addressed_early_ends": 0,
+          "addressed": 1,
+          "other_points_complete": 0
+        },
+        "overlap": {
+          "mid_points": 9,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 5,
+          "early_true_ends": 0,
+          "turns": 12,
+          "addressed_early_ends": 0,
+          "addressed": 3,
+          "other_points_complete": 0
+        },
+        "addressed": {
+          "mid_points": 23,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 9,
+          "early_true_ends": 0,
+          "turns": 15,
+          "addressed_early_ends": 0,
+          "addressed": 10,
+          "other_points_complete": 0
+        },
+        "all": {
+          "mid_points": 119,
+          "false_early_ends": 0,
+          "turns_cut_early": 0,
+          "end_points": 33,
+          "early_true_ends": 0,
+          "turns": 54,
+          "addressed_early_ends": 0,
+          "addressed": 20,
+          "other_points_complete": 0
+        }
+      }
+    }
+  },
+  "max_mid_probability_any_probe": 0.9870367050170898
+}

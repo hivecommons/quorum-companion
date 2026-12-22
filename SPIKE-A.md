@@ -54,20 +54,108 @@ scripts/spike-a/make-fixture.sh /tmp/spike-a-fixture
 cd scripts/spike-a && cargo run --release -- /tmp/spike-a-fixture
 ```
 
-### Limitation: word error rate is not measured here
+### Cost to transcription: WER and hotword recall (synthetic, provisional)
 
-WER and hotword recall ("Betty", "betty leave", "hive queue", repo names) need the shared Whisper
-service or a local STT model on a consented, hand-corrected recording. Neither is available in
-this environment, so WER is the one scorecard row this document does **not** claim. The harness
-and fixture are committed so that row can be filled on the shared fixture without redoing the
-work. Everything below is deterministic and reproducible.
+The row this document originally left unclaimed is now measured — on synthetic audio and
+provisionally, per the direction recorded on
+[#160](https://github.com/hivecommons/quorum-companion/issues/160) (measure it now on synthetic
+audio, do not wait for the real recording). That direction supersedes, for this row only, the
+rule that synthetic audio never stands in for the recording. The finding rests on one synthetic
+fixture — one TTS voice, one STT engine, each case hit once — so under the #238 evidence-basis
+ruling it is **provisional**: the consented real call (session
+[#194](https://github.com/hivecommons/quorum-companion/issues/194), whose rerun of the same
+command stays on that session's checklist, not here) confirms or revises it, and any verdict on
+the default carries its revisit with it. The verdict below is judged against the bar recorded
+for this row before the numbers were read (#249, #239): the filter-on path loses no
+"betty leave" that the filter-off path transcribes, and its "Betty" recall and word error rate
+stay within a few points of filter off on every case.
 
-The row is tracked on [#160](https://github.com/hivecommons/quorum-companion/issues/160) and is
-scored on the same consented recording [#148](https://github.com/hivecommons/quorum-companion/issues/148)
-asks for: `scripts/spike-b/score.sh --filter-ab <fixture-dir>` transcribes every phrase with the
-filter off and on (the mic chain, at the shipped `vad_threshold` 0.5) and prints the word error
-rate and hotword recall of each path. See `docs/design.md`, "Speech filter", for the bar and the
-outcomes. The soft-speaker recall drop below is the case to watch.
+Method (`scripts/spike-b/make-synthetic-fixture.sh`, `scripts/spike-b/score.sh --filter-ab`):
+
+- The eight hotword lines of `scripts/spike-b/make-test-audio.sh` — "Betty" in four of them,
+  "betty leave" in one, the wake vocabulary ("hive queue", repo names) in the rest —
+  synthesized with piper 1.9.2 (voice `en_US-lessac-medium`; the run was on Linux, which has no
+  macOS `say`), resampled to 16 kHz mono s16le. The mixer normalizes every phrase to RMS 6000
+  first, so the case levels hold for any voice.
+- Five cases, each phrase sitting between 400 ms of bed on each side: **quiet** (digital
+  silence), **noisy** (the pink-ish bed above at ~5 dB SNR), **soft** (speech at a quarter
+  level, ~1500 RMS, over the ~900 RMS bed — the segmentation scorecard's soft speaker),
+  **nospeech** (the noisy bed alone, empty references, scored as inserted words) and **music**
+  (speech over a synthetic chord bed at ~-10 dB). The beds use the same deterministic generator
+  as the segmentation harness, so the same phrases give byte-identical fixture files.
+- `scripts/spike-b/score.sh --filter-ab --standalone build/spike-b/synthetic-fixture`
+  transcribed every phrase with the bundled Parakeet engine twice — as mixed (filter off) and
+  through `denoise::CaptureFilter` (filter on: the mic chain, 80 Hz high-pass + RNNoise +
+  Silero, at the shipped `vad_threshold` 0.5) — and `QUORUM_SPIKE_B_VAD_THRESHOLD=0.35` reran
+  the filter-on path at a lower threshold. `--standalone` compiles the app's own scorecard,
+  filter and engine modules by path (`scripts/spike-b/harness`) for machines that cannot build
+  `src-tauri` (Linux without the Tauri system libraries); the test, the filter and the model are
+  otherwise exactly the app's. The model is the pinned export, SHA-verified on load.
+- Reproduction note: the pinned HuggingFace revision `8f23f0c0…` no longer resolves — the
+  upstream repository's history was rewritten (a later "Update INT8 decoder quantization"
+  commit replaced the int8 artifacts), so a fresh `download()` currently fails. The
+  byte-identical pinned artifacts are still reachable at revision `676e7dfc730a` and were
+  verified against all four SHA-256 pins before this run; the pin itself needs moving to a
+  live revision, recorded on [#160](https://github.com/hivecommons/quorum-companion/issues/160).
+
+```
+scripts/spike-b/make-test-audio.sh build/spike-b/phrases   # macOS `say`; any TTS elsewhere
+scripts/spike-b/make-synthetic-fixture.sh build/spike-b/phrases build/spike-b/synthetic-fixture
+scripts/spike-b/score.sh --filter-ab --standalone build/spike-b/synthetic-fixture
+QUORUM_SPIKE_B_VAD_THRESHOLD=0.35 scripts/spike-b/score.sh --filter-ab --standalone \
+  build/spike-b/synthetic-fixture
+```
+
+Results — word error rate over the case's eight phrases (61 reference words), recall of "Betty"
+(four occurrences) and "betty leave" (one), and, for the no-speech case, inserted words (it has
+no reference words to err against):
+
+| case | WER off | WER on (0.5) | WER on (0.35) | "Betty" off → on (0.5 / 0.35) | "betty leave" off → on (0.5) |
+|---|---:|---:|---:|---|---|
+| quiet | 4.9% | 8.2% | 8.2% | 4/4 → 4/4 / 4/4 | 1/1 → 1/1 |
+| noisy | 19.7% | 19.7% | 19.7% | 2/4 → 1/4 / 1/4 | 0/1 → 0/1 |
+| soft | 18.0% | 18.0% | 18.0% | 2/4 → 1/4 / 1/4 | 0/1 → 0/1 |
+| nospeech | 0 inserted | 0 inserted | 0 inserted | - | - |
+| music | 8.2% | 9.8% | 9.8% | 4/4 → 4/4 / 4/4 | 1/1 → 1/1 |
+
+**Verdict against the bar: missed on "Betty" recall in the noisy and soft cases, held
+elsewhere; the default-on filter's transcription cost is real and concentrated exactly where
+the filter exists to help.** Reading the row:
+
+- **"betty leave": held.** The filter-off path transcribes it only in the quiet and music
+  cases (the room noise costs it before the filter ever runs: "Ready Lee" in noisy and soft),
+  and the filter-on path keeps it in both. No "betty leave" that filter off transcribes is
+  lost to the filter — but in the cases where noise already costs it, the filter does not
+  recover it either.
+- **"Betty" recall: missed in noisy and soft** (2/4 → 1/4 in both, a 25-point drop; held at
+  4/4 in quiet and music). The mechanism is visible in the transcripts: Silero's edge trimming
+  clips the wake word's onset, and "Betty" comes back as "Fetty" or "Eddie" on the filter-on
+  path — the same edge-trimming the segmentation scorecard measured as frame-recall loss, now
+  priced in words. Half of the wake words the unfiltered path still catches through noise are
+  lost to the filter on top of the noise.
+- **WER: within the bar's "a few points" on every case** — identical error counts in noisy and
+  soft (12 and 11 of 61 words), +1 word in music (8.2% → 9.8%), +2 words in quiet (4.9% →
+  8.2%, the edge of "a few points" on a 61-word sample). The quiet-case cost is the edge
+  trimming again; the noise cases are dominated by the noise itself, which is why their error
+  counts do not move.
+- **No hallucinated words on silence**: the no-speech case inserts nothing on either path, so
+  the filter's digital-silence windows add no false text where the bed is pure noise.
+- **The lower threshold (0.35) buys nothing back**: every case's WER and every hotword count is
+  the same at 0.35 as at 0.5 (37 of 40 transcripts identical; the three that differ change only
+  how an already-mis-heard word renders — "Ready B" for "Ready Lee", "ducs" for "ducks", one
+  comma), so the soft-speaker frames Silero drops at 0.5 are still dropped at 0.35 and the wake
+  word's onset is still clipped. Lowering the default `vad_threshold` is therefore not the fix
+  this row proposes.
+
+The segmentation gain is unchanged by this row: in the noisy and soft cases the filter still
+recovers five utterances where the energy segmenter merges them into one. What the row adds is
+the price: the wake word's onset in exactly those cases. The proposal this row leaves for a
+maintainer (the guardrail on #160 keeps this PR from changing any default): lengthen the Silero
+hangover or add an onset guard so a speech onset releases the windows before it, which targets
+the clipped-onset mechanism the transcripts show, rather than lowering the threshold, which the
+0.35 rerun shows does not reach it. Until that ruling, the default stays on and Settings lowers
+the threshold or switches the filter off per person. All numbers above are synthetic and
+provisional under #238; the #194 session's rerun on the consented recording supersedes them.
 
 ## Results
 
@@ -115,8 +203,12 @@ data and RNNoise's ~88 KB. Expect the app bundle to grow by roughly 2 MB, not th
   RNNoise before they are uploaded.
 - **Cost of the trade.** Speech-frame recall drops by up to ~5 points on clean speech and ~10 on
   the soft case, because Silero's 32 ms windows trim utterance edges. Utterance counts and
-  boundaries do not change in the quiet case, so this is edge trimming, not lost words. The
-  0.5 threshold can be lowered in Settings for very quiet speakers.
+  boundaries do not change in the quiet case, so this is edge trimming, not lost words — and
+  the transcription row above prices it: on synthetic audio the trimming costs ~3 WER points in
+  the quiet case and the wake word's onset in the noisy and soft ones ("Betty" returning as
+  "Fetty" or "Eddie"), which is the miss the recorded bar flags. The 0.5 threshold can be
+  lowered in Settings for very quiet speakers, though the 0.35 rerun above shows that buys none
+  of it back.
 - **Echo is unchanged.** The delayed copy on the laptop-speaker case is speech, so Silero keeps
   it: non-speech RMS went from 1129 to 1064. Neither Silero nor RNNoise cancels echo. The laptop
   row confirms the RFC's warning: echo still needs its own fix (voice processing on the

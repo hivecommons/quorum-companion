@@ -14,6 +14,7 @@ body:
         The form also asks what language the call was in: the companion's language scope is documented (the README's "Language scope" — the voice commands, "betty leave" and the pause and resume phrases, are English, and the local transcription model covers 25 European languages), and a report in a language that scope does not cover is what would widen it.
         For a verification result it also asks whether anyone joined the call after the capture started and whether they were told: the consent confirmation covers the whole call (the README's "How it works"), so a report carries the answer rather than an ambiguous consent claim.
         It also asks about a mid-call network outage: audio an outage longer than the two-minute hold loses is sent as digital silence so the record's timeline stays true (the verify doc's outage step checks it), and a report is how the project learns whether that worked on a real call.
+        It also asks for one stopwatch timing of the live reply loop — from the end of a spoken question to Betty's reply appearing in the companion window — whose proposed bar is recorded in design.md, "Live reply latency": with no telemetry, a report is the only way a responsiveness regression becomes visible.
         It also asks the machine's CPU architecture: the companion ships for Apple-silicon macOS, x64 Windows and x86_64 Linux, and Intel Macs, Windows on Arm and Linux on aarch64 are its recorded non-shipping architectures (design.md, "Not in v1") — a request from one of them is what would reopen that decision.
         Never paste a companion token.
   - type: dropdown
@@ -75,11 +76,18 @@ body:
       description: "Did you pull the network for at least two and a half minutes during a capture (the verify doc's outage step), and what did the hive's transcript show for that span? Audio an outage that outlasts the two-minute hold loses is sent as digital silence so the record's timeline stays true and the window shows a gap notice (design.md, \"Network outage decision\") — this is how the project learns whether that worked on a real call. If you did not pull the network, write n/a. If you are only requesting the platform or an app, leave this empty."
     validations:
       required: false
+  - type: input
+    id: latency
+    attributes:
+      label: Reply latency (verification results)
+      description: "Time one addressed question with a stopwatch: from finishing the spoken question to Betty's reply appearing in the companion window, in seconds (the verify doc's reply step asks for it). The live reply loop's proposed bar is recorded in design.md, \"Live reply latency\" (five seconds on the dogfood machine, amendable by the owners) — with no telemetry, a report is the only way the project sees the number on a real call and notices a responsiveness regression across cycles. If you are only requesting the platform or an app, leave this empty."
+    validations:
+      required: false
   - type: textarea
     id: results
     attributes:
       label: Results template
-      description: For a verification result, paste the filled-in template from the end of the verify doc, including the consent, chime, speech filter, Betty's voice and diagnostics rows. Otherwise leave this empty or describe your use.
+      description: For a verification result, paste the filled-in template from the end of the verify doc, including the consent, reply-latency, chime, speech filter, Betty's voice and diagnostics rows. Otherwise leave this empty or describe your use.
       render: text
   - type: textarea
     id: diagnostics

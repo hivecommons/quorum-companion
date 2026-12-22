@@ -2,7 +2,9 @@
 
 Use this when a person reports that Betty was listening (the indicator was
 visible) but the meeting has no transcript, a transcript with holes, or the
-window dropped back to idle by itself.
+window dropped back to idle by itself. The one message in the table below
+that is not a capture fault — `Betty could not speak` — is here too, because
+this table is where the window's messages are mapped.
 
 The app starts the per-OS capture helper (`quorum-capture`), reads its frames,
 cuts them into one-second chunks per channel and posts each chunk to the hive
@@ -28,6 +30,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 |---|---|---|
 | `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
 | `capture helper: <error>` | The reader could not read a frame from the helper's stdout — an I/O error, an unknown channel byte or an oversized frame — so the stream is malformed or truncated mid-capture. The session is ended by design rather than left hole-punching: the reader treats the stream as ended, `the capture stopped` follows in the status and the window returns to idle. Not the helper exiting on its own (the row above) and not a missing helper (`cannot start the capture helper`, an incomplete install). The diagnostics log names the operation `read frame` (component `capture`, kind `capture`). | Capture helper, below |
+| `call detection stopped (the detect helper exited with code <n>): calls are no longer offered; quit and reopen the companion` (or `... was stopped` when the OS killed it) | Not a capture: the detect-mode helper — the only thing that notices a meeting app start using the microphone — ended while the app was running (it crashed, the OS killed it, or its output closed). From then on no call is offered and no `unrecognized` lines are written until the companion is restarted; a capture already running is unaffected, and **Ask now** still starts one by hand. The diagnostics log has one line, operation `detector stopped` (component `detect`, kind `internal`); a failure to start it at launch is operation `start detector` instead ([#361](https://github.com/hivecommons/quorum-companion/issues/361)). | Capture helper, below, step 6 |
 | `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full; the dropped span is queued as digital silence ahead of newer audio once there is room, so the record shows a gap, not a hole. | Hive reachability, below |
 | `hive answered <status>: <message>` | The hive refused a request. Only when the diagnostics log names the operation `audio send` or `text segment` was a chunk or segment lost (the sender moves on); `poll replies`, `report speech` and `report turn` lose no audio. | Hive reachability, below |
 | `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
@@ -37,9 +40,9 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `cannot reach the hive: <reason>` | A network error. For `audio send` or `text segment` (named in the diagnostics log) it appears only once an outage has outlasted the two-minute hold (or after Stop): from then on audio that cannot reach the hive is lost, shown once per outage with one diagnostics line per lost chunk or segment. Lost audio is not dropped from the record: its span is sent as digital silence once the hive answers again, so the transcript shows the gap instead of hiding it ([#285](https://github.com/hivecommons/quorum-companion/issues/285); see the gap notice row below). `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
 | `This call's record has a gap of <span>: audio lost while the hive could not be reached, sent as silence in its place.` (a notice under the listening line, kept for the rest of the call) | A network outage that outlasted the two-minute hold was recovered from, and the audio it lost was sent to the hive as digital silence for the lost span, so the record's timeline stays true ([#285](https://github.com/hivecommons/quorum-companion/issues/285)). The notice accumulates across outages. The diagnostics log has one `gap` summary line per channel and payment (`N s of audio lost to a network outage sent as digital silence`). Not a fault to fix: the gap is the outage's cost, made visible. | Hive reachability, below, if it recurs |
 | `cannot trust the hive's certificate: <reason>` | The hive was reached and its certificate did not validate: the companion validates the hive against the public root set bundled in the app, so the certificate comes from a private or internal CA, or is expired or mis-issued (#282). Not a network outage and not a wrong URL — the URL and token are fine — and retrying cannot fix it, so audio or text sent while it lasts is lost (one warning and one `network` diagnostics line per chunk or segment, message `cannot trust the hive's certificate`). **Test connection** in Settings answers the same message. | Hive reachability, below, step 7 |
-| `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting |
+| `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting. A model that failed to download names its own causes — see The transcription model's download, below |
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
-| `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Not a capture fault |
+| `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Spoken replies, below |
 
 A hive gap answer (409 with an expected sequence) is handled silently: the
 channel jumps to the sequence the hive wants and the audio in between is lost,
@@ -71,6 +74,13 @@ sending it**, save, and start a new capture.
 5. If the helper is missing (`cannot start the capture helper`), the install is
    incomplete: reinstall the last good release. If a release shipped without it,
    follow `runbooks/release-rollback.md`.
+6. If the window says `call detection stopped`, quit and reopen the companion:
+   that restarts the detect helper. If it recurs, note the exit code in the
+   message and the time of the `detector stopped` diagnostics line, and report
+   it through the platform-verification form with what the computer was doing
+   then (sleep, an OS update, the meeting app updating). A missing helper shows
+   at launch as `cannot start the capture helper` with a `start detector` line
+   instead (step 5).
 6. If the window showed `capture helper: <error>`, the helper's stdout broke
    mid-capture: the reader could not parse its frames (an I/O error, an unknown
    channel byte or an oversized frame), which is a defect in the helper or a
@@ -83,12 +93,56 @@ sending it**, save, and start a new capture.
 Starting a new call after fixing the cause is enough; there is nothing to
 resume.
 
+## The transcription model's download
+
+With "Transcribe on this computer and send text, not audio" ticked, the model
+(about 671 MB) is fetched at the first capture start, or ahead of it with
+**Download the transcription model now** in Settings
+([#275](https://github.com/hivecommons/quorum-companion/issues/275)). The
+files come from `huggingface.co`, never from the hive: a download failure is
+not a hive refusal, the `hive answered <status>: <message>` row above does
+not apply, and the Hive reachability section below is the wrong trail. A
+failure shows its raw reason — in the consent prompt when a capture start
+triggered the download, next to the Settings button otherwise — and the
+reason names the cause:
+
+1. `not enough space on this computer for the model: about N MB free, about
+   N MB still to download` — the disk-space check that runs before any bytes
+   move, naming both numbers. Free that much space on the volume holding the
+   app's data folder (the README's "Removing the companion" section names
+   where the model lives) and try again; nothing partial was written.
+2. `<file>: <error>`, or `<file> stopped at N of M bytes` — the download
+   stalled (nothing received for 30 seconds) or the server ended the stream
+   early. Retry: the button or the next capture start resumes the partial
+   files instead of starting over, so a flaky connection costs time, not
+   progress.
+3. `<file>: huggingface.co answered <status>` — Hugging Face refused or
+   failed the request. Retry later or check huggingface.co's reachability;
+   if many people report the same status at the same time, treat it as a
+   Hugging Face incident, not a hive one.
+4. `<file> failed its SHA-256 check (got <digest>); deleted it so a retry
+   re-fetches it` — a completed file's digest did not match the pinned one,
+   so the file was deleted rather than trusted. Retry: the next attempt
+   fetches that file again.
+
 ## Hive reachability
 
 1. Confirm the hive URL in Settings uses https and the token is the companion
    token for that hive.
 2. A `403` or `401` answer means the token is wrong or revoked: set a new one in
-   Settings. It is kept in the system keyring.
+   Settings. It is kept in the system keyring — but rule the credential store
+   out before re-pasting anything, because a store that cannot be read sends an
+   empty token, which the hive answers exactly like a wrong or revoked one. A
+   build with [#338](https://github.com/hivecommons/quorum-companion/issues/338)
+   says so itself: the call answers `cannot read the companion token from the
+   OS credential store` instead of reaching the hive, and the Settings status
+   line names the store instead of reporting "No token saved yet.". On earlier
+   builds, and anywhere a `401` or `403` arrives for a token you know is good,
+   check the store: on Linux a Secret Service provider must be installed and
+   unlocked (GNOME Keyring, KWallet or KeePassXC — a keyring not unlocked at
+   login, or D-Bus not ready when the app launched, leaves it locked), on macOS
+   the keychain must be unlocked. Unlock or install it, restart the app, and
+   only then re-paste the token.
 3. A `409` with a message such as `ended` means the meeting already ended on the
    hive; start a new one.
 4. Network errors on `audio send` and `text segment` hold the audio: it is
@@ -121,6 +175,66 @@ resume.
    or fixing it on the hive side is the fix. A person behind an intercepting
    proxy that re-signs TLS (some employers run one) sees it too: the proxy's
    root is a private CA to the companion.
+
+## Spoken replies
+
+The message is playback-only: the call was captured and sent fine, and a
+clip the hive handed over to speak could not be played. Each clip is played
+by the capture helper's `play` mode into the device
+picked in **Settings**, under **Betty's voice**, "Speak through" — a choice
+fixed when the meeting starts, so a device that goes away after that fails
+every clip for the rest of the call. The clip is reported to the hive as
+failed (operation `report speech`), so Betty's line still arrives in the
+window as text: the chat fallback is the designed behaviour, and only the
+voice is lost. The message and one diagnostics line (component `speech`,
+kind `speech`, operation `play reply`) appear only when the meeting opted
+in ("Let Betty speak in this call" ticked with a device chosen) and
+**Stop** was not pressed. The report reaching the hive is what turns the
+line into chat, so a report that itself failed shows as its own warning and
+follows Hive reachability, above.
+
+This is the mid-call stage, after a device was chosen. A "Speak through"
+picker that never fills in Settings is the earlier stage
+([#369](https://github.com/hivecommons/quorum-companion/issues/369)), and a
+Betty who never speaks with no window message at all is the hive-too-old
+case ([feature-missing.md](feature-missing.md)).
+
+The reason names the cause:
+
+1. `playback_timed_out` — the helper did not finish within the clip's own
+   length plus ten seconds, so the companion killed it: the helper or the
+   device stalled (a hung player, a virtual device that stopped accepting
+   audio). Press **Test Betty's voice** in **Settings** (it is refused while
+   a call is running): if the three chimes play, start a new call; a
+   recurrence with the test working is a defect in the helper — fix it on a
+   branch with a test and a `CHANGELOG.md` line, as the "After" section
+   asks.
+2. A reason naming the device — on Linux `no output device <id>` or
+   `cannot read the PipeWire graph to find <id>`, on Windows `cannot play:
+   <reason>`, on macOS `playback failed: <reason>` (including "the output
+   device changed or went away") — the helper refused the chosen device:
+   the virtual audio device was removed, or was re-created with a new id by
+   an update or reinstall of BlackHole, VB-CABLE or the PipeWire loopback,
+   or the audio server lost it. Re-pick the device in **Speak through**
+   (press **Refresh** to list the devices again), confirm with **Test
+   Betty's voice**, and start a new call; the wiring itself is the README's
+   "Betty's voice" section.
+3. `cannot start the capture helper: <error>` — the helper binary is
+   missing, an incomplete install: the same cause and fix as the capture
+   helper section's step 5.
+4. `unreadable_audio` — the clip's audio was not valid base64 when it
+   arrived — or `unplayable_duration` — its `duration_ms` was longer than
+   an hour or too large to time, refused before anything played so one
+   broken clip cannot hold every later one. Both mean the hive's quorum
+   sent a broken clip: nothing on this computer fixes them, and the line
+   arrived as chat. Fix it on the hive side and file the defect there.
+
+`stopped` (the person pressed **Stop**) and `barge_in` (the companion's own
+trigger cut the clip short) never show as this message: both are by design
+and reported, so the hive falls back to chat. `speech_not_allowed` and
+`no_output_device` exist only in the report the hive sees — a meeting is
+started with speech allowed only when the tick was on and a device was
+chosen, so the window message cannot carry them.
 
 ## Consent
 

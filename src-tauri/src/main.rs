@@ -75,6 +75,9 @@ struct SettingsView {
     transcribe_locally: bool,
     check_for_updates: bool,
     has_token: bool,
+    /// Why the credential store could not be read, when it could not: a locked or unavailable
+    /// keyring is its own answer, not "no token saved" (#338).
+    token_error: Option<String>,
 }
 
 /// The listening chime for the window to play (tone.rs): mono signed 16-bit samples.
@@ -127,12 +130,22 @@ fn spawn_helper(args: &[&str], stderr: Stdio) -> Result<Child, String> {
         .map_err(|e| format!("cannot start the capture helper: {e}"))
 }
 
+/// A credential-store read failure as the window shows it: names the store, so a locked or
+/// unavailable keyring cannot be mistaken for a missing or wrong token (#338) — the read path's
+/// counterpart to the save path's clear error.
+fn token_read_error(e: String) -> String {
+    format!("cannot read the companion token from the OS credential store: {e}")
+}
+
 fn client(app: &AppHandle) -> Result<Hive, String> {
     let s = settings::load(&config_dir(app)?);
     if s.hive_url.is_empty() {
         return Err("set your hive URL first".into());
     }
-    let token = settings::token(&s.hive_url).unwrap_or_default();
+    // A store that cannot be read is its own error, never an empty token sent to the hive.
+    let token = settings::token(&s.hive_url)
+        .map_err(token_read_error)?
+        .unwrap_or_default();
     Hive::new(&s.hive_url, &token).map_err(|e| e.to_string())
 }
 
@@ -202,7 +215,16 @@ fn recent_diagnostics(app: AppHandle) -> Result<Vec<diagnostics::Record>, String
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
     let s = settings::load(&config_dir(&app)?);
-    let has_token = !s.hive_url.is_empty() && settings::token(&s.hive_url).is_some();
+    // A read failure is its own answer, not "no token saved": the status line names the store
+    // (#338), so a locked keyring does not send the person to re-paste a token that is fine.
+    let (has_token, token_error) = if s.hive_url.is_empty() {
+        (false, None)
+    } else {
+        match settings::token(&s.hive_url) {
+            Ok(t) => (t.is_some(), None),
+            Err(e) => (false, Some(token_read_error(e))),
+        }
+    };
     Ok(SettingsView {
         hive_url: s.hive_url,
         host_name: s.host_name,
@@ -215,6 +237,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         transcribe_locally: s.transcribe_locally,
         check_for_updates: s.check_for_updates,
         has_token,
+        token_error,
     })
 }
 
@@ -374,9 +397,14 @@ fn typed_token(token: Option<String>) -> Option<String> {
 async fn test_connection(hive_url: String, token: Option<String>) -> Result<hive::Info, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
-        let token = typed_token(token)
-            .or_else(|| settings::token(&url))
-            .unwrap_or_default();
+        // An empty token field falls back to the saved one; a store that cannot be read is its
+        // own error here too, not a test run with no token (#338).
+        let token = match typed_token(token) {
+            Some(t) => t,
+            None => settings::token(&url)
+                .map_err(token_read_error)?
+                .unwrap_or_default(),
+        };
         Hive::new(&url, &token)
             .map_err(|e| e.to_string())?
             .info()
@@ -590,7 +618,52 @@ fn start_detector(app: &AppHandle) {
             }
             let _ = app.emit(&kind.replace('_', "-"), event);
         }
+        // #361: the helper's stdout closed. On app exit the run loop has already taken the
+        // detector out of the state (and killed it), so nothing is left to report. Otherwise the
+        // helper died mid-run — crashed, killed by the OS, or its stdout closed — and from here
+        // no call is ever offered again: record it and tell the window, as a failed start does,
+        // instead of leaving an app that looks ready but is blind.
+        let Some((mut child, stdin)) = app
+            .state::<AppState>()
+            .detector
+            .lock()
+            .ok()
+            .and_then(|mut d| d.take())
+        else {
+            return;
+        };
+        drop(stdin);
+        let code = match child.try_wait() {
+            Ok(Some(status)) => status.code(),
+            // Still running with its stdout closed: it can no longer report a call, so end it.
+            _ => {
+                let _ = child.kill();
+                child.wait().ok().and_then(|s| s.code())
+            }
+        };
+        let message = detector_stopped_message(code);
+        fault(
+            &app,
+            Component::Detect,
+            Kind::Internal,
+            "detector stopped",
+            &message,
+        );
+        let _ = app.emit("capture-error", message);
     });
+}
+
+/// The window message and diagnostics line for a detect helper that stopped while the app was
+/// running (#361): calls are no longer noticed until the companion is restarted. The exit code,
+/// when the helper exited with one, is the only detail kept (a signal-killed helper has none).
+fn detector_stopped_message(code: Option<i32>) -> String {
+    let how = match code {
+        Some(c) => format!("the detect helper exited with code {c}"),
+        None => "the detect helper was stopped".to_string(),
+    };
+    format!(
+        "call detection stopped ({how}): calls are no longer offered; quit and reopen the companion"
+    )
 }
 
 fn main() {
@@ -606,6 +679,19 @@ fn main() {
         std::process::exit(smart_turn::selftest(resource_dir));
     }
     tauri::Builder::default()
+        // Registered first, as the plugin asks: a second launch is bounced before the rest of the
+        // setup runs, so exactly one detector, one diagnostics-log writer and one
+        // "Betty is already listening" gate exist per computer (#367) — two processes would race
+        // the log's per-process lock and could capture the same call twice. The second process
+        // hands its arguments to this instance and exits; this callback brings the window
+        // forward, the same act a detected call performs.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_settings,
@@ -646,8 +732,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        hive_fault, reserve_update_check, should_emit, typed_token, unrecognized_app_message,
-        HiveError,
+        detector_stopped_message, hive_fault, reserve_update_check, should_emit, typed_token,
+        unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -656,6 +742,22 @@ mod tests {
         assert_eq!(typed_token(Some(" tok ".into())), Some("tok".into()));
         assert_eq!(typed_token(Some("   ".into())), None);
         assert_eq!(typed_token(None), None);
+    }
+
+    #[test]
+    fn a_stopped_detector_says_calls_are_no_longer_offered() {
+        // #361: a detect helper that dies mid-run leaves the app blind to calls, so the message
+        // says so and how to recover, with the exit code when there is one.
+        assert_eq!(
+            detector_stopped_message(Some(1)),
+            "call detection stopped (the detect helper exited with code 1): calls are no longer \
+             offered; quit and reopen the companion"
+        );
+        assert_eq!(
+            detector_stopped_message(None),
+            "call detection stopped (the detect helper was stopped): calls are no longer \
+             offered; quit and reopen the companion"
+        );
     }
 
     #[test]
