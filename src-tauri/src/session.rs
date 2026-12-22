@@ -545,7 +545,7 @@ fn spawn_sender(
             };
             // Audio an earlier outage lost is sent as digital silence before anything newer on
             // the channel (#285), so the record's timeline stays true.
-            send_owed_silence(
+            let paid = send_owed_silence(
                 &app,
                 &hive,
                 &meeting_id,
@@ -555,6 +555,12 @@ fn spawn_sender(
                 &mut outage,
                 &stop,
             );
+            // Silence that could not be paid still sits ahead of this audio on the channel: the
+            // audio waits behind it as owed silence too, instead of reaching the hive first and
+            // landing in the gap (#285).
+            if !paid && defer_behind_debt(&mut lost, &outbound) {
+                continue;
+            }
             let seq = seqs.entry(channel).or_insert(0);
             let mut attempt = 0;
             loop {
@@ -759,13 +765,14 @@ fn send_owed_silence(
     lost: &mut LostAudio,
     outage: &mut Outage,
     stop: &AtomicBool,
-) {
+) -> bool {
     if stop.load(Ordering::SeqCst) {
         // After Stop (or the hive ending the meeting) the meeting is ended on the hive, so a
         // held backlog — silence included — has nowhere to go.
-        return;
+        return true;
     }
-    let mut paid_chunks = 0u64;
+    let mut paid_bytes = 0usize;
+    let mut paid_all = true;
     'pay: while lost.owed(channel) > 0 {
         let silence = lost.next_chunk(channel).expect("owed silence");
         let seq = seqs.entry(channel).or_insert(0);
@@ -775,7 +782,7 @@ fn send_owed_silence(
                 Ok(()) => {
                     outage.reached();
                     *seq += 1;
-                    paid_chunks += 1;
+                    paid_bytes += silence.len();
                     continue 'pay;
                 }
                 Err(HiveError::Gap { expected }) if expected != *seq => {
@@ -786,7 +793,7 @@ fn send_owed_silence(
                         Kind::Gap,
                         "audio send",
                         &format!("silence out of order; the hive expects {expected}"),
-                        attempt,
+                        0,
                         None,
                     );
                     *seq = expected;
@@ -832,15 +839,38 @@ fn send_owed_silence(
                         attempt,
                         status,
                     );
-                    *seq += 1;
+                    // The hive never took this silence, so its seq stays free: nothing newer
+                    // is sent behind it (the caller defers audio), and a gap answer re-syncs
+                    // the rest.
+                    paid_all = false;
                     break 'pay;
                 }
             }
         }
     }
-    if paid_chunks > 0 {
-        gap_paid(app, channel, paid_chunks);
+    if paid_bytes > 0 {
+        gap_paid(app, channel, span_seconds(paid_bytes));
     }
+    paid_all
+}
+
+/// Owes an audio outbound to the record instead of sending it, because silence ahead of it on
+/// the channel is still unpaid (#285): sent now it would reach the hive first and fill the gap
+/// with newer speech. Returns `true` when the outbound was deferred (audio); text segments carry
+/// their own timestamps and are sent as usual.
+fn defer_behind_debt(lost: &mut LostAudio, outbound: &Outbound) -> bool {
+    match outbound {
+        Outbound::Audio(channel, pcm) => {
+            lost.owe(*channel, pcm.len());
+            true
+        }
+        Outbound::Text(_) => false,
+    }
+}
+
+/// Seconds of audio `bytes` stand for, to the nearest second (at least one for any span).
+fn span_seconds(bytes: usize) -> u64 {
+    ((bytes + audio::CHUNK_BYTES / 2) / audio::CHUNK_BYTES).max(1) as u64
 }
 
 /// Tells the window and the diagnostics log that a network outage's lost span was paid into the
@@ -1236,9 +1266,10 @@ fn end_meeting(app: &AppHandle, meeting_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_stopped, helper_log_line, poll_applies, queue_audio, reserve_start, route_missing,
-        segments_unsupported_note, stopped_on_its_own, HiveError, LostAudio, Outage, Outbound,
-        CAPTURE_STOPPED, OUTAGE_HOLD, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
+        capture_stopped, defer_behind_debt, helper_log_line, poll_applies, queue_audio,
+        reserve_start, route_missing, segments_unsupported_note, span_seconds,
+        stopped_on_its_own, HiveError, LostAudio, Outage, Outbound, CAPTURE_STOPPED, OUTAGE_HOLD,
+        TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
     use crate::parakeet::TextSegment;
@@ -1421,6 +1452,33 @@ mod tests {
         assert!(outage.failed(later));
         assert!(outage.holds(later + Duration::from_secs(60), false));
         assert!(outage.first_loss());
+    }
+
+    #[test]
+    fn audio_behind_unpaid_silence_is_owed_not_sent() {
+        let mut lost = LostAudio::default();
+        let audio = Outbound::Audio(Channel::Mic, vec![1u8; 100]);
+        assert!(
+            defer_behind_debt(&mut lost, &audio),
+            "audio waits behind the debt"
+        );
+        assert_eq!(
+            lost.owed(Channel::Mic),
+            100,
+            "and is owed as silence in its turn"
+        );
+        assert_eq!(lost.owed(Channel::Speaker), 0, "per channel");
+    }
+
+    #[test]
+    fn gap_seconds_follow_the_bytes_paid() {
+        assert_eq!(span_seconds(3 * CHUNK_BYTES), 3);
+        assert_eq!(
+            span_seconds(2 * CHUNK_BYTES + 9),
+            2,
+            "a sliver is not a second"
+        );
+        assert_eq!(span_seconds(9), 1, "any span shows at least a second");
     }
 
     #[test]

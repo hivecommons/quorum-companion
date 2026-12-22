@@ -339,7 +339,7 @@ function addReplies(lines, spoken) {
   }
 }
 
-// "95 s" or "3 min 12 s": the span of audio this call's record lost to network outages (#285).
+// "60 s" or "3 min 12 s": the span of audio this call's record lost to network outages (#285).
 function gapSpan(seconds) {
   if (seconds < 90) return `${seconds} s`;
   const min = Math.floor(seconds / 60);
