@@ -37,7 +37,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `cannot reach the hive: <reason>` | A network error. For `audio send` or `text segment` (named in the diagnostics log) it appears only once an outage has outlasted the two-minute hold (or after Stop): from then on audio that cannot reach the hive is lost, shown once per outage with one diagnostics line per lost chunk or segment. Lost audio is not dropped from the record: its span is sent as digital silence once the hive answers again, so the transcript shows the gap instead of hiding it ([#285](https://github.com/hivecommons/quorum-companion/issues/285); see the gap notice row below). `poll replies`, `report speech` and `report turn` warn on the first failure and lose no audio. | Hive reachability, below |
 | `This call's record has a gap of <span>: audio lost while the hive could not be reached, sent as silence in its place.` (a notice under the listening line, kept for the rest of the call) | A network outage that outlasted the two-minute hold was recovered from, and the audio it lost was sent to the hive as digital silence for the lost span, so the record's timeline stays true ([#285](https://github.com/hivecommons/quorum-companion/issues/285)). The notice accumulates across outages. The diagnostics log has one `gap` summary line per channel and payment (`N s of audio lost to a network outage sent as digital silence`). Not a fault to fix: the gap is the outage's cost, made visible. | Hive reachability, below, if it recurs |
 | `cannot trust the hive's certificate: <reason>` | The hive was reached and its certificate did not validate: the companion validates the hive against the public root set bundled in the app, so the certificate comes from a private or internal CA, or is expired or mis-issued (#282). Not a network outage and not a wrong URL — the URL and token are fine — and retrying cannot fix it, so audio or text sent while it lasts is lost (one warning and one `network` diagnostics line per chunk or segment, message `cannot trust the hive's certificate`). **Test connection** in Settings answers the same message. | Hive reachability, below, step 7 |
-| `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting |
+| `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting. A model that failed to download names its own causes — see The transcription model's download, below |
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Not a capture fault |
 
@@ -82,6 +82,38 @@ sending it**, save, and start a new capture.
 
 Starting a new call after fixing the cause is enough; there is nothing to
 resume.
+
+## The transcription model's download
+
+With "Transcribe on this computer and send text, not audio" ticked, the model
+(about 671 MB) is fetched at the first capture start, or ahead of it with
+**Download the transcription model now** in Settings
+([#275](https://github.com/hivecommons/quorum-companion/issues/275)). The
+files come from `huggingface.co`, never from the hive: a download failure is
+not a hive refusal, the `hive answered <status>: <message>` row above does
+not apply, and the Hive reachability section below is the wrong trail. A
+failure shows its raw reason — in the consent prompt when a capture start
+triggered the download, next to the Settings button otherwise — and the
+reason names the cause:
+
+1. `not enough space on this computer for the model: about N MB free, about
+   N MB still to download` — the disk-space check that runs before any bytes
+   move, naming both numbers. Free that much space on the volume holding the
+   app's data folder (the README's "Removing the companion" section names
+   where the model lives) and try again; nothing partial was written.
+2. `<file>: <error>`, or `<file> stopped at N of M bytes` — the download
+   stalled (nothing received for 30 seconds) or the server ended the stream
+   early. Retry: the button or the next capture start resumes the partial
+   files instead of starting over, so a flaky connection costs time, not
+   progress.
+3. `<file>: huggingface.co answered <status>` — Hugging Face refused or
+   failed the request. Retry later or check huggingface.co's reachability;
+   if many people report the same status at the same time, treat it as a
+   Hugging Face incident, not a hive one.
+4. `<file> failed its SHA-256 check (got <digest>); deleted it so a retry
+   re-fetches it` — a completed file's digest did not match the pinned one,
+   so the file was deleted rather than trusted. Retry: the next attempt
+   fetches that file again.
 
 ## Hive reachability
 
