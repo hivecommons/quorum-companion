@@ -68,7 +68,10 @@ the issue tracker and the hive.
 2. If the cask in homebrew-hive was already bumped to the bad version, open an
    issue there and follow its `runbooks/rollback.md` ("Rolling back
    `quorum-companion`"): it reverts the cask to the last good `version` and
-   `sha256`.
+   `sha256`. Until that revert lands, the weekly cask-drift check
+   ([release-cut.md](release-cut.md), "Update the Homebrew cask") keeps its
+   `cask/drift` tracker open here — expected while a rollback is in flight;
+   it closes once the cask tracks `releases/latest` again.
 
 3. If only the Windows or Linux asset is broken, demote nothing on macOS's
    behalf: say in the release notes which asset not to use, and leave the
@@ -111,7 +114,9 @@ expected and not part of the fault.
    cherry-picked onto it, never from `main`'s tip — see
    [release-cut.md](release-cut.md), "Cut a security patch".
 4. Ask homebrew-hive to bump the cask's `version` and `sha256` together to the
-   new release.
+   new release. The weekly cask-drift check keeps its `cask/drift` tracker
+   open until this lands ([release-cut.md](release-cut.md), "Update the
+   Homebrew cask").
 
 The bump-and-tag steps here are the procedure every scheduled release follows;
 [release-cut.md](release-cut.md) has it in full, including every file a

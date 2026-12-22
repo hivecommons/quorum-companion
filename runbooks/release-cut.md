@@ -292,6 +292,17 @@ bumped. Open a pull request in `hivecommons/homebrew-hive` changing, together:
 
 Check with `brew info --cask hivecommons/hive/quorum-companion`.
 
+Afterwards a weekly check (`.github/workflows/cask-drift-check.yml`,
+[#347](https://github.com/hivecommons/quorum-companion/issues/347)) reads the
+cask's `version` and compares it with `releases/latest` — the same answer the
+cask's `livecheck` and the app's update notice follow — so a bump forgotten,
+blocked or landed with a stale `version` shows up here instead of leaving brew
+serving the previous version with no signal. While the two differ it keeps one
+`cask/drift` issue open: the check opens, updates and closes that issue
+itself, so leave it open — it closes once the cask tracks the latest release
+again. The check watches the version pin only; a drifted `sha256`, macOS floor
+or caveats still relies on this section's reviewer, as before.
+
 ## Say which release is current
 
 These name the current release or call fixes unreleased, so they go stale the

@@ -1,0 +1,148 @@
+name: Homebrew cask drift check
+
+# "Update the Homebrew cask" in runbooks/release-cut.md is a manual,
+# cross-repository pull request checked once with `brew info` by the same
+# operator who cut the release — nothing afterwards compares the cask's
+# pinned version to this repository's latest release, so a forgotten or
+# blocked bump leaves `brew install --cask
+# hivecommons/hive/quorum-companion` serving the previous version
+# indefinitely while the startup update check nudges every other installed
+# copy toward the new one; only Homebrew users stay behind, invisible to
+# every channel this repository watches (hivecommons/quorum-companion#347;
+# the cask's fields have drifted before —
+# hivecommons/homebrew-hive#498). This weekly check reads the cask's
+# `version` and the `releases/latest` answer the cask's own `livecheck` and
+# the app's update notice already follow, and keeps a single `cask/drift`
+# tracking issue open while they differ. It is a signal, not a gate: nobody
+# is pinged beyond that issue, nothing is edited but it, and it closes by
+# itself once the cask tracks the latest release again.
+
+on:
+  schedule:
+    # Weekly, Thursdays 06:23 UTC — off the hour to keep the runner queue
+    # light, and clear of the dogfood-cycle check (Mondays 06:17).
+    - cron: "23 6 * * 4"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: cask-drift-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Compare the cask pin with the latest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the cask pin and the latest release, track any drift
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # The cask's pinned version, from the tap the runbook names. Both
+          # repositories are public, so the read needs no permission the
+          # token does not already carry.
+          cask_rb=$(gh api repos/hivecommons/homebrew-hive/contents/Casks/quorum-companion.rb \
+            --jq .content | base64 -d)
+          tap_version=$(printf '%s\n' "$cask_rb" \
+            | grep -m1 -oE '^[[:space:]]*version "[^"]*"' | cut -d'"' -f2)
+          if [ -z "$tap_version" ]; then
+            echo "::error::Casks/quorum-companion.rb carries no version stanza — the check must follow the cask's shape"
+            exit 1
+          fi
+
+          # The latest non-prerelease, non-draft release: the same answer
+          # the cask's livecheck, the README's Releases link and the app's
+          # update notice read (release-rollback.md, "Detect" and "After").
+          latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ -z "$latest_tag" ]; then
+            echo "::error::releases/latest answered no tag name — this is a broken check, not a drift verdict"
+            exit 1
+          fi
+          latest_version=${latest_tag#v}
+
+          # The label is how the check finds its own tracker, so no search
+          # over bodies is needed; create it if missing, so the first drift
+          # does not fail on a missing label. Both commands are idempotent
+          # in effect.
+          if ! gh label view cask/drift --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh label create cask/drift --repo "$GITHUB_REPOSITORY" \
+              --description "The Homebrew cask does not pin the latest release, so brew keeps serving the previous version" \
+              --color d93f0b
+          fi
+
+          state="latest=$latest_tag cask=v$tap_version"
+          marker="<!-- cask-drift state: $state -->"
+          runbook_url="https://github.com/$GITHUB_REPOSITORY/blob/HEAD/runbooks/release-cut.md"
+
+          # The tracker's body, written whole; the hidden state line at the
+          # end tells the next run whether the drift moved.
+          body_file="$RUNNER_TEMP/tracker.md"
+          {
+            echo "The weekly cask-drift check found the Homebrew cask in"
+            echo "[hivecommons/homebrew-hive](https://github.com/hivecommons/homebrew-hive)"
+            echo "does not pin this repository's latest release."
+            echo
+            echo "- Latest release here: \`$latest_tag\`"
+            echo "- Cask pins: \`v$tap_version\` (\`Casks/quorum-companion.rb\`)"
+            echo
+            echo "\`brew install --cask hivecommons/hive/quorum-companion\` keeps serving"
+            echo "\`v$tap_version\` until the cask is bumped. Change the \`version\`,"
+            echo "\`sha256\`, macOS floor and caveats together, as"
+            echo "[release-cut.md]($runbook_url)'s \"Update the Homebrew cask\" section"
+            echo "prescribes. This issue closes by itself on the next weekly run once"
+            echo "the cask tracks the latest release again — leave it open."
+            echo
+            echo "$marker"
+          } > "$body_file"
+
+          # Written to a file first so a failed list call fails the run (an
+          # empty read here would otherwise open a duplicate tracker).
+          trackers_file="$RUNNER_TEMP/trackers.txt"
+          gh issue list --repo "$GITHUB_REPOSITORY" \
+            --state open --label cask/drift --json number \
+            --jq 'map(.number) | sort | .[]' > "$trackers_file"
+          mapfile -t trackers < "$trackers_file"
+
+          if [ "$tap_version" = "$latest_version" ]; then
+            # In sync: close the tracker, if one is open, with the evidence.
+            for n in "${trackers[@]}"; do
+              gh issue close "$n" --repo "$GITHUB_REPOSITORY" \
+                --comment "The cask now pins \`v$tap_version\`, matching the latest release \`$latest_tag\` — closing. The next drift opens a new tracker."
+              echo "- #$n: cask pins v$tap_version, latest release is $latest_tag — tracker closed" \
+                >> "$GITHUB_STEP_SUMMARY"
+            done
+            echo "The cask pins \`v$tap_version\` and the latest release is \`$latest_tag\`: in sync." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Diverged: exactly one open tracker, kept current.
+          if [ "${#trackers[@]}" -eq 0 ]; then
+            url=$(gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "Homebrew cask does not track the latest release" \
+              --label cask/drift --body-file "$body_file")
+            echo "- Opened $url: cask pins v$tap_version, latest release is $latest_tag" \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          n=${trackers[0]}
+          if [ "${#trackers[@]}" -gt 1 ]; then
+            echo "::warning title=#$n::${#trackers[@]} cask/drift issues are open; acting on #$n — close the others by hand"
+          fi
+          body=$(gh issue view "$n" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+          if grep -qF "$marker" <<<"$body"; then
+            echo "- #$n: still drifted ($state) — unchanged since the last run, nothing edited" \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          old=$(sed -n 's/^<!-- cask-drift state: \(.*\) -->$/\1/p' <<<"$body" | tail -n1)
+          gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+          gh issue comment "$n" --repo "$GITHUB_REPOSITORY" \
+            --body "The check ran again: the latest release is \`$latest_tag\` and the cask pins \`v$tap_version\` (was: ${old:-no recorded state}). The body above is refreshed; the runbook steps are unchanged."
+          echo "- #$n: drift moved to $state — tracker updated" >> "$GITHUB_STEP_SUMMARY"
