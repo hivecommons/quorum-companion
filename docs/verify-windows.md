@@ -7,7 +7,7 @@ Status of the Windows build: prototype, built in CI and shipped in every release
 - A Windows 10 version 2004 (build 19041) or later, or Windows 11, x64 machine. Record the exact build (`winver`).
 - A hive with the companion feature enabled, a companion token created in its dashboard, and a second person (or a second device) to join the test call.
 - Get the build: a release `QuorumCompanion-X.Y.Z-windows-x64.msi` and its `.zip` from Releases, or, before a release exists, the `release-windows` artifact of a dry-run of the release workflow. Check the file against `SHA256SUMS` (`certutil -hashfile <file> SHA256`).
-- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-windows` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Two things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A3) and the diagnostics log (step B9 and section G).
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-windows` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Three things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A3), the network outage (step B10 — the two-minute hold and gap notice it tests) and the diagnostics log (step B9 and section G).
 - Settings, Privacy & security, Microphone: "Let desktop apps access your microphone" is On.
 
 ## A. Install
@@ -98,7 +98,7 @@ Reply latency (step B6, one timed question): seconds from the end of the spoken 
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B4)
 Title (optional prompt field, step B3): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail/n.a. (n.a. on v0.2.0) | not offered as a call pass/fail
-Network outage (2½ min, step B10): gap notice kept in window pass/fail/n.a. | transcript silent for the span, timeline true pass/fail/n.a. | one `gap` summary diagnostics line per channel pass/fail/n.a.
+Network outage (2½ min, step B10; n.a. on v0.2.0): gap notice kept in window pass/fail/n.a. | transcript silent for the span, timeline true pass/fail/n.a. | one `gap` summary diagnostics line per channel pass/fail/n.a.
 Detector death (step B11): `call detection stopped` in window pass/fail/n.a. (n.a. on v0.2.0) | one `detector stopped` diagnostics line pass/fail/n.a. | no call offered until reopened pass/fail/n.a.
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Direct answers and pause/resume (step B6): un-named question answered directly pass/fail | pause acknowledged, then quiet pass/fail | resume brings her back pass/fail (on a hive older than the README's 1:1 row answers stay name-gated and the phrases do nothing: record that, not fail)

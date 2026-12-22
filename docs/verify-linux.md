@@ -8,7 +8,7 @@ Status of the Linux build: prototype, built in CI and shipped in every release, 
 - A Secret Service provider unlocked (GNOME Keyring, KWallet, or KeePassXC).
 - A hive with the companion enabled, a companion token, and a second participant for the call.
 - Get the builds: `QuorumCompanion-X.Y.Z-linux-x64.deb` and `...AppImage` from Releases (or the `release-linux` artifact of a release-workflow dry run). Check against `SHA256SUMS` (`sha256sum -c`).
-- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-linux` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Two things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A3) and the diagnostics log (step C10 and section G).
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-linux` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Three things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A3), the network outage (step C11 — the two-minute hold and gap notice it tests) and the diagnostics log (step C10 and section G).
 
 ## A. Install (do both formats, on each machine)
 
@@ -103,7 +103,7 @@ Reply latency (step C8, one timed question): seconds from the end of the spoken 
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step C4)
 Title (optional prompt field, step C3): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail/n.a. (n.a. on v0.2.0) | not offered as a call pass/fail
-Network outage (2½ min, step C11): gap notice kept in window pass/fail/n.a. | transcript silent for the span, timeline true pass/fail/n.a. | one `gap` summary diagnostics line per channel pass/fail/n.a.
+Network outage (2½ min, step C11; n.a. on v0.2.0): gap notice kept in window pass/fail/n.a. | transcript silent for the span, timeline true pass/fail/n.a. | one `gap` summary diagnostics line per channel pass/fail/n.a.
 Detector death (step C12): `call detection stopped` in window pass/fail/n.a. (n.a. on v0.2.0) | one `detector stopped` diagnostics line pass/fail/n.a. | no call offered until reopened pass/fail/n.a.
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Direct answers and pause/resume (step C8): un-named question answered directly pass/fail | pause acknowledged, then quiet pass/fail | resume brings her back pass/fail (on a hive older than the README's 1:1 row answers stay name-gated and the phrases do nothing: record that, not fail)

@@ -9,7 +9,7 @@ This is the exact human procedure. Do every step; record each result in the temp
 - An Apple silicon Mac with macOS 14.2 or later. Record the exact version (`sw_vers`).
 - A hive with the companion feature enabled, a companion token created in its dashboard, and a second person (or a second device) to join the test call.
 - Get the build: the `.dmg` (or `.zip`) from Releases, or, for features not yet released, the `release-macos` artifact of a dry-run of the release workflow. Check the file against `SHA256SUMS` (`shasum -a 256 <file>`).
-- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-macos` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Three things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A2), the update notice (step A4) and the diagnostics log (step B10 and section H).
+- Sections D (speech filter) and E (Betty's voice) test features that are not in the current release (v0.2.0; they are under "Unreleased" in the changelog). For them use the `release-macos` artifact of a dry run of the release workflow on current `main`, not a Releases build; on a v0.2.0 build record them as n/a. Four things outside those sections are unreleased too and are n/a on a v0.2.0 build: **Test connection** (step A2), the update notice (step A4), the network outage (step B11 — the two-minute hold and gap notice it tests) and the diagnostics log (step B10 and section H).
 - The app is ad-hoc signed and not notarized (the project has no Apple Developer ID), so Gatekeeper asks once per install. Nothing to prepare for that.
 
 ## A. Install
@@ -140,7 +140,7 @@ Reply latency (step B7, one timed question): seconds from the end of the spoken 
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B5)
 Title (optional prompt field, step B4): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
 Unrecognized app (name): one `unrecognized` diagnostics line pass/fail/n.a. (n.a. on v0.2.0) | not offered as a call pass/fail
-Network outage (2½ min, step B11): gap notice kept in window pass/fail/n.a. | transcript silent for the span, timeline true pass/fail/n.a. | one `gap` summary diagnostics line per channel pass/fail/n.a.
+Network outage (2½ min, step B11; n.a. on v0.2.0): gap notice kept in window pass/fail/n.a. | transcript silent for the span, timeline true pass/fail/n.a. | one `gap` summary diagnostics line per channel pass/fail/n.a.
 Detector death (step B12): `call detection stopped` in window pass/fail/n.a. (n.a. on v0.2.0) | one `detector stopped` diagnostics line pass/fail/n.a. | no call offered until reopened pass/fail/n.a.
 Chime (app: ): heard before reply pass/fail/n.a. | not heard by other participant pass/fail | off in Settings silences it pass/fail
 Direct answers and pause/resume (step B7): un-named question answered directly pass/fail | pause acknowledged, then quiet pass/fail | resume brings her back pass/fail (on a hive older than the README's 1:1 row answers stay name-gated and the phrases do nothing: record that, not fail)
