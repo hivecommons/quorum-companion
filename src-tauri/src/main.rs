@@ -78,6 +78,10 @@ struct SettingsView {
     /// Why the credential store could not be read, when it could not: a locked or unavailable
     /// keyring is its own answer, not "no token saved" (#338).
     token_error: Option<String>,
+    /// Why the settings file could not be used, when it could not: a damaged file is its own
+    /// answer, not a fresh install (#360) — the values shown are the defaults, the file itself
+    /// was left in place, and the token saved under the old hive URL survives.
+    settings_error: Option<String>,
 }
 
 /// The listening chime for the window to play (tone.rs): mono signed 16-bit samples.
@@ -138,7 +142,7 @@ fn token_read_error(e: String) -> String {
 }
 
 fn client(app: &AppHandle) -> Result<Hive, String> {
-    let s = settings::load(&config_dir(app)?);
+    let s = settings::load(&config_dir(app)?).settings;
     if s.hive_url.is_empty() {
         return Err("set your hive URL first".into());
     }
@@ -214,7 +218,23 @@ fn recent_diagnostics(app: AppHandle) -> Result<Vec<diagnostics::Record>, String
 
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
-    let s = settings::load(&config_dir(&app)?);
+    let loaded = settings::load(&config_dir(&app)?);
+    // A settings file that exists but cannot be used is its own answer, not a fresh install
+    // (#360): the values fall back to the defaults, but the reason reaches the window and,
+    // once per launch, the diagnostics log — so support can tell "never configured" from
+    // "configuration lost" after the window is closed.
+    if let Some(e) = &loaded.error {
+        if reserve_once(&SETTINGS_FAULT_LOGGED) {
+            fault(
+                &app,
+                Component::Config,
+                Kind::Config,
+                "load settings",
+                &settings_fault_message(e),
+            );
+        }
+    }
+    let s = loaded.settings;
     // A read failure is its own answer, not "no token saved": the status line names the store
     // (#338), so a locked keyring does not send the person to re-paste a token that is fine.
     let (has_token, token_error) = if s.hive_url.is_empty() {
@@ -238,6 +258,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         check_for_updates: s.check_for_updates,
         has_token,
         token_error,
+        settings_error: loaded.error,
     })
 }
 
@@ -284,9 +305,22 @@ fn save_settings(
 /// gets past the setting claims it, so a window reload cannot ask a second time.
 static UPDATE_CHECKED: AtomicBool = AtomicBool::new(false);
 
-/// Claims the once-per-launch update check: true when this call is the first in the process.
-fn reserve_update_check(checked: &AtomicBool) -> bool {
-    !checked.swap(true, std::sync::atomic::Ordering::SeqCst)
+/// Set once a settings-load failure has been recorded this launch (#360), so window reloads —
+/// each of which calls `get_settings` — do not repeat the diagnostics line.
+static SETTINGS_FAULT_LOGGED: AtomicBool = AtomicBool::new(false);
+
+/// Claims a once-per-launch action: true when this call is the first in the process.
+fn reserve_once(claimed: &AtomicBool) -> bool {
+    !claimed.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The diagnostics line for a settings file that could not be used (#360): names what the app
+/// is running on and that the file was kept, so the bounded log alone tells "never configured"
+/// from "configuration lost". Carries no path, URL or token; [`diagnostics::sanitize`] bounds it.
+fn settings_fault_message(error: &str) -> String {
+    format!(
+        "settings could not be read; defaults are in use and the file was left in place: {error}"
+    )
 }
 
 /// The startup update check (#165, decided as its option A): asks GitHub's releases API for the
@@ -297,9 +331,9 @@ fn reserve_update_check(checked: &AtomicBool) -> bool {
 async fn check_update(app: AppHandle) -> Result<Option<update::Update>, String> {
     let current = app.package_info().version.to_string();
     let enabled = config_dir(&app)
-        .map(|dir| settings::load(&dir).check_for_updates)
+        .map(|dir| settings::load(&dir).settings.check_for_updates)
         .unwrap_or(true);
-    if !enabled || !reserve_update_check(&UPDATE_CHECKED) {
+    if !enabled || !reserve_once(&UPDATE_CHECKED) {
         return Ok(None);
     }
     let api = update::LATEST_RELEASE_API;
@@ -622,7 +656,7 @@ fn start_detector(app: &AppHandle) {
                 continue;
             }
             let offer = config_dir(&app)
-                .map(|d| settings::load(&d).offer_on_call)
+                .map(|d| settings::load(&d).settings.offer_on_call)
                 .unwrap_or(true);
             if !should_emit(&kind, offer) {
                 continue;
@@ -750,8 +784,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        detector_stopped_message, hive_fault, reserve_update_check, should_emit, typed_token,
-        unrecognized_app_message, HiveError,
+        detector_stopped_message, hive_fault, reserve_once, settings_fault_message, should_emit,
+        typed_token, unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -806,9 +840,22 @@ mod tests {
     #[test]
     fn the_update_check_runs_at_most_once_per_launch() {
         let checked = AtomicBool::new(false);
-        assert!(reserve_update_check(&checked));
-        assert!(!reserve_update_check(&checked));
-        assert!(!reserve_update_check(&checked));
+        assert!(reserve_once(&checked));
+        assert!(!reserve_once(&checked));
+        assert!(!reserve_once(&checked));
+    }
+
+    #[test]
+    fn a_settings_fault_names_the_fallback_and_the_kept_file() {
+        // #360: the diagnostics line alone has to tell "never configured" from "configuration
+        // lost", so it names both what the app runs on and that the file was left in place.
+        let message = settings_fault_message(
+            "the settings file is damaged: EOF while parsing a string at line 1 column 43",
+        );
+        assert!(message.contains("defaults are in use"));
+        assert!(message.contains("left in place"));
+        assert!(message.contains("damaged"));
+        assert!(!message.contains("https://"));
     }
 
     #[test]

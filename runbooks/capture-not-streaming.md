@@ -2,9 +2,10 @@
 
 Use this when a person reports that Betty was listening (the indicator was
 visible) but the meeting has no transcript, a transcript with holes, or the
-window dropped back to idle by itself. The one message in the table below
-that is not a capture fault — `Betty could not speak` — is here too, because
-this table is where the window's messages are mapped.
+window dropped back to idle by itself. The two messages in the table below
+that are not capture faults — `Betty could not speak` and the Settings status
+line that says settings could not be read — are here too, because this table
+is where the window's messages are mapped.
 
 The app starts the per-OS capture helper (`quorum-capture`), reads its frames,
 cuts them into one-second chunks per channel and posts each chunk to the hive
@@ -44,6 +45,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `local transcription stopped: <reason>` | Only with "Transcribe on this computer and send text, not audio" ticked: the segmenter or model pipeline could not start on the capture thread. The session is ended rather than falling back to uploading audio, and the window returns to idle. At session start the same failure shows as the raw error in the consent prompt. | The diagnostics log names the operation `local transcription` (component `capture`, kind `internal`); fix the cause or untick the setting. A model that failed to download names its own causes — see The transcription model's download, below |
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Spoken replies, below |
+| `Your settings could not be read: the settings file on this computer is damaged, ...` (the status line in Settings, not the main status) | Not a capture fault: the settings file exists but could not be read or parsed, so every setting fell back to its default while the file itself was left in place. Most often a crash or power loss mid-save on a build before [#360](https://github.com/hivecommons/quorum-companion/issues/360) truncated the file (the save is written to a temporary file and renamed since, so a crash can no longer leave a half file); the app otherwise looks freshly installed — empty hive URL, no host name, no speech device, the toggles back at their defaults. The companion token is not in the file: it survives in the OS credential store under the old hive URL's account, so it is stranded only until the same URL is entered again. The diagnostics log has one `config` line, operation `load settings` (component `config`), recorded once per launch. | Settings lost, below |
 
 A hive gap answer (409 with an expected sequence) is handled silently: the
 channel jumps to the sequence the hive wants and the audio in between is lost,
@@ -272,6 +274,32 @@ and reported, so the hive falls back to chat. `speech_not_allowed` and
 `no_output_device` exist only in the report the hive sees — a meeting is
 started with speech allowed only when the tick was on and a device was
 chosen, so the window message cannot carry them.
+
+## Settings lost
+
+The status line in Settings says the settings could not be read when the
+settings file exists but cannot be parsed or read — most often a crash or
+power loss while it was being saved on a build before
+[#360](https://github.com/hivecommons/quorum-companion/issues/360), whose
+save wrote the file in place (truncate-then-write) and could leave a half
+file; the save is written to a temporary file and renamed since, the same
+pattern the diagnostics log's compaction uses. Every setting falls back to
+its default and the file is left untouched, so manual recovery (a backup of
+the config folder, or fixing the file by hand) is still possible.
+
+1. Confirm the cause after the fact in the diagnostics log: one `config`
+   line, operation `load settings`, naming the reason. No such line with an
+   empty hive URL means the app was never configured, not that settings
+   were lost — the two cases this line exists to tell apart.
+2. The companion token is not in the settings file: it is kept in the OS
+   credential store under an account that is the hive URL, so it survives
+   the loss and is stranded only while the URL is empty. Re-enter the same
+   hive URL in Settings and save — the token is found again, no new one
+   needed. **Test connection** with an empty token field (it uses the saved
+   one) confirms the pairing is back.
+3. Re-enter the host name and speech device and re-tick the toggles: they
+   are not recoverable from anywhere else. Saving replaces the damaged file
+   (atomically now), which is the fix when no backup exists.
 
 ## Consent
 

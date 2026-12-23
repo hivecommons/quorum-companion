@@ -114,7 +114,7 @@ pub(crate) fn start_blocking(
     speech_tick: bool,
 ) -> Result<SessionView, String> {
     let hive = Arc::new(client(&app)?);
-    let saved = settings::load(&config_dir(&app)?);
+    let saved = settings::load(&config_dir(&app)?).settings;
     let speech_allowed = speech::allowed_field(speech_tick, &saved.speech_device);
     // Local transcription (spike B, off by default): the model is fetched and loaded before the
     // meeting starts, so a person who cannot use it knows at once and no meeting is left open.
@@ -1376,7 +1376,7 @@ fn spawn_replies(
                     after = r.next_seq;
                     if r.tone {
                         let enabled = config_dir(&app)
-                            .map(|d| settings::load(&d).listening_chime)
+                            .map(|d| settings::load(&d).settings.listening_chime)
                             .unwrap_or(true);
                         chime.offer(enabled, Instant::now(), || {
                             let _ = app.emit("listening-tone", ());
