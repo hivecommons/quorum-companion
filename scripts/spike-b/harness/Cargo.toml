@@ -1,9 +1,11 @@
 [package]
-# The standalone spike B scorecard harness: the same scorecard tests
-# (src-tauri/src/parakeet/scorecard.rs) compiled without the app crate, for machines that
-# cannot build `src-tauri` (Linux without the Tauri system libraries). Not built by CI;
-# scripts/spike-b/score.sh --standalone runs it. The modules are included by path, the
-# scripts/spike-a pattern, so the harness measures the shipped code, not a copy.
+# The standalone measurement harness: the same scorecard tests (src-tauri/src/parakeet/
+# scorecard.rs, run by scripts/spike-b/score.sh --standalone) and the same capture-path
+# resource soak (src-tauri/src/resource_soak.rs, run by scripts/resource-soak/measure.sh
+# --standalone, quorum-companion#185) compiled without the app crate, for machines that
+# cannot build `src-tauri` (Linux without the Tauri system libraries). Not built by CI.
+# The modules are included by path, the scripts/spike-a pattern, so the harness measures the
+# shipped code, not a copy.
 name = "spike-b-harness"
 version = "0.1.0"
 edition = "2021"

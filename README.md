@@ -39,10 +39,12 @@ report, the shared fixture recording that the
 [#160](https://github.com/hivecommons/quorum-companion/issues/160) decisions
 are judged on, and the
 [#185](https://github.com/hivecommons/quorum-companion/issues/185)
-resource-envelope measurement
+resource-envelope measurement's battery and whole-machine half
 ([#193](https://github.com/hivecommons/quorum-companion/issues/193), decided
-there as its option A), and it also judges Betty's always-on response on a
-group call ([#313](https://github.com/hivecommons/quorum-companion/issues/313),
+there as its option A; the CPU and memory half is measured on synthetic audio,
+per the direction recorded on #185), and it also judges Betty's always-on
+response on a group call
+([#313](https://github.com/hivecommons/quorum-companion/issues/313),
 see [Always-on 1:1
 decision](docs/design.md#always-on-11-decision)). That session's consent and
 storage are decided in advance

@@ -25,6 +25,8 @@ mod echo;
 mod hive;
 mod ort_runtime;
 mod parakeet;
+#[cfg(test)]
+mod resource_soak;
 mod session;
 mod settings;
 mod smart_turn;
