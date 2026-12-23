@@ -100,9 +100,9 @@ jobs:
 
           if not m:
               print(f"nocaskversion\t-\t{tag or '-'}\tno version stanza in the cask")
-          elif not plain.match(raw):
+          elif not plain.fullmatch(raw):
               print(f"nocaskversion\t-\t{tag or '-'}\t{clean(raw)}")
-          elif not tag or not plain.match(tag_value):
+          elif not tag or not plain.fullmatch(tag_value):
               print(f"notag\t{raw}\t-\t{clean(tag)}")
           elif raw != tag_value:
               print(f"drift\t{raw}\t{tag}\t-")
