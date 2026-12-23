@@ -106,6 +106,13 @@ test("a version carrying `::` and a carriage return cannot forge issue text or w
   assert.ok(!detail.includes("::"), `detail carries a :: sequence: ${JSON.stringify(detail)}`);
 });
 
+test("a version with a trailing line break is refused, not read as a plain version", () => {
+  // Python's `$` also matches just before a final newline, so a `version "0.2.3\n"` stanza
+  // must not pass the digits-and-dots check and split the plan line in two.
+  const planLine = plan(cask("0.2.3\n"), "v0.2.3");
+  assert.equal(planLine, "nocaskversion\t-\tv0.2.3\t0.2.3");
+});
+
 test("a cask with no version stanza is flagged, never guessed", () => {
   const planLine = plan('cask "quorum-companion" do\n  sha256 "abc"\nend\n', "v0.2.3");
   assert.match(planLine, /^nocaskversion\t-\tv0\.2\.3\tno version stanza in the cask$/);
