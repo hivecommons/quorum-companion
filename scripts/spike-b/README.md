@@ -89,10 +89,14 @@ generator as SPIKE-A's harness, so the same phrases give byte-identical cases.
 
 ## Running without the Tauri system libraries
 
-`--standalone` runs the same scorecard test through `scripts/spike-b/harness/` — the app's own
-`denoise.rs`, `parakeet/` and `smart_turn.rs` compiled by path, the `scripts/spike-a` pattern —
-for machines that cannot build `src-tauri` (Linux without webkit2gtk and the other Tauri system
-libraries). It needs the ONNX Runtime `scripts/fetch-smart-turn.sh` stages and a Parakeet model
-cache like the in-app run (`build/spike-b/model` by default; the model is the pinned
-SHA-verified export). The committed #160 numbers were produced this way and reproduced nothing
-else differently: same scorecard code, same filter, same model.
+`--standalone` runs the same measurements through `scripts/spike-b/harness/` — the scorecard
+(`score.sh --standalone`) and the [#185](https://github.com/hivecommons/quorum-companion/issues/185)
+capture-path resource soak (`scripts/resource-soak/measure.sh --standalone`) — with the app's
+own `audio.rs`, `denoise.rs`, `echo.rs`, `parakeet/`, `resource_soak.rs`, `smart_turn.rs` and
+`turn.rs` compiled by path, the `scripts/spike-a` pattern — for machines that cannot build
+`src-tauri` (Linux without webkit2gtk and the other Tauri system libraries). It needs the ONNX
+Runtime `scripts/fetch-smart-turn.sh` stages (the soak's smart-turn configuration loads it
+too), and the scorecard needs a Parakeet model cache like the in-app run
+(`build/spike-b/model` by default; the model is the pinned SHA-verified export). The committed
+#160 numbers were produced this way and reproduced nothing else differently: same scorecard
+code, same filter, same model.

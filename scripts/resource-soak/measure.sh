@@ -49,27 +49,43 @@ mkdir -p "$OUT" "$OUT/voices"
   esac
 } | tee "$OUT/machine.txt"
 
-# The python that can speak: the system's when it already imports piper, else a venv.
+# The python that can speak: the system's when it already imports piper, else a venv with the
+# version the recorded run used, pinned as the repo pins every other download.
+PIPER_TTS_VERSION=1.9.2
 PY="$(command -v python3)"
 if ! "$PY" -c "import piper_tts" >/dev/null 2>&1; then
   if [ ! -x "$OUT/venv/bin/python" ]; then
     "$PY" -m venv "$OUT/venv"
-    "$OUT/venv/bin/pip" install -q piper-tts
+    "$OUT/venv/bin/pip" install -q "piper-tts==$PIPER_TTS_VERSION"
   fi
   PY="$OUT/venv/bin/python"
 fi
 
 # The two voices make-audio.py speaks with (Piper v0.0.2, the scripts/synthetic-fixture
-# voices), pinned by SHA-256 and unpacked each into its own directory, as fetch-smart-turn.sh
-# pins the models it stages.
+# voices), pinned by SHA-256 and unpacked each into its own `voice-<name>/` directory — the
+# layout make-fixture.py's voices follow, so `$OUT/voices` is a voice dir either script takes —
+# as fetch-smart-turn.sh pins the models it stages.
+sha256() { # fetch-smart-turn.sh's wrapper: stock macOS has shasum, not sha256sum
+  if command -v sha256sum >/dev/null; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
 fetch_voice() { # $1 = voice name, $2 = sha256
-  local name="$1" sha="$2" dir="$OUT/voices/$1"
+  local name="$1" sha="$2" dir="$OUT/voices/voice-$1"
   if [ ! -f "$dir/.staged" ]; then
     echo "== fetching the $name voice (pinned by SHA-256) =="
     rm -rf "$dir"
-    curl -sL "https://github.com/rhasspy/piper/releases/download/v0.0.2/voice-$name.tar.gz" \
+    curl -fsSL --retry 3 "https://github.com/rhasspy/piper/releases/download/v0.0.2/voice-$name.tar.gz" \
       -o "$OUT/voices/voice-$name.tar.gz"
-    echo "$sha  $OUT/voices/voice-$name.tar.gz" | sha256sum -c -
+    local got
+    got="$(sha256 "$OUT/voices/voice-$name.tar.gz")"
+    if [ "$got" != "$sha" ]; then
+      echo "SHA-256 mismatch for the $name voice: got $got, expected $sha" >&2
+      rm -f "$OUT/voices/voice-$name.tar.gz"
+      exit 1
+    fi
     mkdir -p "$dir"
     tar xzf "$OUT/voices/voice-$name.tar.gz" -C "$dir"
     touch "$dir/.staged"
@@ -121,7 +137,9 @@ run_soak() {
     sleep 5
   done
   wait "$SOAK_PID" || ( cat "$OUT/$name.log"; exit 1 )
-  grep SCORECARD "$OUT/$name.log" | grep -v turn_hint || true
+  # The per-hint progress lines (turn_hint, singular) would bury the summary; keep the
+  # turn_hints summary line design.md's smart-turn verdict rests on.
+  grep SCORECARD "$OUT/$name.log" | grep -v '^SCORECARD turn_hint ' || true
 
   python3 - "$OUT/$name-ps.log" "$name" <<'EOF'
 import sys

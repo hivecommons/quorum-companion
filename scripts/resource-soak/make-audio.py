@@ -96,11 +96,15 @@ def main() -> int:
         "--phrases",
         type=int,
         default=14,
-        help="phrases per channel (default 14, about a minute of audio)",
+        help="phrases per channel (default 14, about a minute of audio; at most 56)",
     )
     args = parser.parse_args()
 
-    lines = (BASE_LINES + EXTRA_LINES) * 4  # enough for any --phrases
+    lines = (BASE_LINES + EXTRA_LINES) * 4  # the pool --phrases draws from
+    if not 1 <= args.phrases <= len(lines):
+        # Truncating silently would print the requested count beside fewer phrases, and the
+        # summary line is what an operator records beside the numbers.
+        parser.error(f"--phrases must be between 1 and {len(lines)}, not {args.phrases}")
     args.out.mkdir(parents=True, exist_ok=True)
     lead = struct.pack("<h", 0) * int(RATE * MIC_LEAD_S)
     for channel, rel in VOICES.items():
