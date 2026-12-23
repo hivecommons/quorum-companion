@@ -41,6 +41,8 @@ jobs:
         run: node --test scripts/ci/docs_claims.test.js
       - name: Dogfood overdue-check tests
         run: node --test scripts/ci/dogfood_cycle_overdue.test.js
+      - name: Homebrew cask drift-check tests
+        run: node --test scripts/ci/homebrew_cask_drift.test.js
       - name: System libraries (WebKitGTK for Tauri, D-Bus for the Secret Service keyring)
         run: |
           sudo apt-get update

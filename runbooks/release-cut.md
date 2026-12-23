@@ -343,6 +343,19 @@ bumped. Open a pull request in `hivecommons/homebrew-hive` changing, together:
 
 Check with `brew info --cask hivecommons/hive/quorum-companion`.
 
+That check is one-time and by hand, in the same sitting as the cut, so nothing
+above watches the cask afterwards: a pull request forgotten or blocked here
+leaves brew serving the previous version with no signal anywhere. The
+repository's weekly drift check
+([.github/workflows/homebrew-cask-drift.yml](../.github/workflows/homebrew-cask-drift.yml),
+[#347](https://github.com/hivecommons/quorum-companion/issues/347)) compares
+the cask's `version` pin with the latest release and keeps one tracking issue
+labelled `cask/drifted` while they differ — its body says which version the
+cask pins and which release is current, and the check closes the issue by
+itself once the bump lands. It compares the version pin only; a moved
+`depends_on macos` floor or stale caveats, the drifts this section's list
+above guards against, are reported into that issue by hand when noticed.
+
 ## Say which release is current
 
 These name the current release or call fixes unreleased, so they go stale the
