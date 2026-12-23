@@ -314,6 +314,26 @@ test("a credential store that cannot be read is not reported as no token saved",
   assert.strictEqual($("settings").hidden, false);
 });
 
+// #360: a damaged settings file must not look like a fresh install either — the status line
+// says the settings were lost (not "No token saved yet") and names the recovery: the token
+// survives in the credential store under the old hive URL's account, so entering the same
+// URL re-pairs it without a new token.
+test("a settings file that could not be read is not reported as a fresh install", async () => {
+  const { $ } = await loadWindow({
+    get_settings: {
+      hive_url: "",
+      has_token: false,
+      settings_error: "the settings file is damaged: expected value at line 1 column 1",
+    },
+  });
+  assert.match($("settings-status").textContent, /could not be read/);
+  assert.doesNotMatch($("settings-status").textContent, /No token saved yet/);
+  assert.match($("settings-status").textContent, /credential store/);
+  assert.match($("settings-status").textContent, /Re-enter your hive URL/);
+  // The settings section is shown (the hive URL is empty), so the person can re-enter it.
+  assert.strictEqual($("settings").hidden, false);
+});
+
 test("Save sends the update-check toggle under the key Tauri derives from check_for_updates", async () => {
   const { $, click, calls } = await loadWindow();
   $("check-updates").checked = false;
