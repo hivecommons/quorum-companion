@@ -45,6 +45,8 @@ pub enum Component {
     Speech,
     Poll,
     Detect,
+    /// The app's own configuration: a settings file that could not be read or parsed (#360).
+    Config,
 }
 
 impl Component {
@@ -55,6 +57,7 @@ impl Component {
             Component::Speech => "speech",
             Component::Poll => "poll",
             Component::Detect => "detect",
+            Component::Config => "config",
         }
     }
 }

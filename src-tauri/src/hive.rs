@@ -17,6 +17,14 @@ use crate::audio::CHUNK_BYTES;
 
 pub const TOKEN_HEADER: &str = "X-Hive-Companion-Token";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// The end request's own deadline (#376): Stop, app quit and the capture helper dying on its own
+/// all wait on that one request, so it may not carry the client's full [`REQUEST_TIMEOUT`] — a
+/// hive that cannot be reached the slow way (packets silently dropped, a wedged hive that accepts
+/// the connection and never answers) would otherwise hold the window on the listening screen, or
+/// the whole app exit, for up to 30 seconds with no message. A few seconds is enough for a
+/// reachable hive to answer, which is the common case; a failure is recorded exactly as before,
+/// and the background retry of a failed end (#368) uses the same deadline per attempt.
+const END_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub enum HiveError {
@@ -322,8 +330,16 @@ impl Hive {
         Ok(())
     }
 
+    /// POST /api/companion/meetings/{id}/end. Only the stop path sends it (Stop, app quit, the
+    /// capture helper dying on its own), and Stop and quit wait on it, so the request carries its
+    /// own short deadline ([`END_TIMEOUT`]) instead of the client's full [`REQUEST_TIMEOUT`]
+    /// (#376): a hive that does not answer bounds the wait to a few seconds rather than half a
+    /// minute.
     pub fn end(&self, id: &str) -> Result<(), HiveError> {
-        Self::send(self.request(Method::POST, &format!("/api/companion/meetings/{id}/end")))?;
+        Self::send(
+            self.request(Method::POST, &format!("/api/companion/meetings/{id}/end"))
+                .timeout(END_TIMEOUT),
+        )?;
         Ok(())
     }
 
@@ -734,6 +750,28 @@ mod tests {
             "{boom:?}"
         );
         server.join().unwrap();
+    }
+
+    /// A wedged hive — the outage the stop path actually meets (#376): the connection is
+    /// accepted and never answered, so the request fails only at its deadline.
+    #[test]
+    fn the_end_request_gives_up_long_before_the_client_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let _wedged = std::thread::spawn(move || {
+            let (_conn, _) = listener.accept().unwrap();
+            std::thread::sleep(REQUEST_TIMEOUT * 2);
+        });
+        let hive = Hive::new(&base, "tok").unwrap();
+        let started = std::time::Instant::now();
+        let err = hive.end("m1").unwrap_err();
+        let waited = started.elapsed();
+        // Stop and app quit wait on this one request, so it carries its own short deadline
+        // (END_TIMEOUT): the call fails as unreachable within it, not after the client's full
+        // 30-second timeout, which held the window on the listening screen — or the whole
+        // exit — for up to half a minute.
+        assert!(matches!(err, HiveError::Network(_)), "{err:?}");
+        assert!(waited < REQUEST_TIMEOUT, "end waited {waited:?}");
     }
 
     #[test]

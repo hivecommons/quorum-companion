@@ -2,9 +2,10 @@
 
 Use this when a person reports that Betty was listening (the indicator was
 visible) but the meeting has no transcript, a transcript with holes, or the
-window dropped back to idle by itself. The one message in the table below
-that is not a capture fault — `Betty could not speak` — is here too, because
-this table is where the window's messages are mapped.
+window dropped back to idle by itself. The two messages in the table below
+that are not capture faults — `Betty could not speak` and the Settings status
+line that says settings could not be read — are here too, because this table
+is where the window's messages are mapped.
 
 The app starts the per-OS capture helper (`quorum-capture`), reads its frames,
 cuts them into one-second chunks per channel and posts each chunk to the hive
@@ -28,9 +29,10 @@ transcripts, audio, URLs or tokens. Each line names the component
 
 | Window message | Meaning | Where to look |
 |---|---|---|
-| `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
+| `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The meeting's end is asked for on the hive and retried for up to two minutes when it cannot reach it ([#368](https://github.com/hivecommons/quorum-companion/issues/368)); the window returns to idle either way, and a meeting the end never reached is decoded in "A meeting left live on the hive" below. | Capture helper, below |
 | `capture helper: <error>` | The reader could not read a frame from the helper's stdout — an I/O error, an unknown channel byte or an oversized frame — so the stream is malformed or truncated mid-capture. The session is ended by design rather than left hole-punching: the reader treats the stream as ended, `the capture stopped` follows in the status and the window returns to idle. Not the helper exiting on its own (the row above) and not a missing helper (`cannot start the capture helper`, an incomplete install). The diagnostics log names the operation `read frame` (component `capture`, kind `capture`). | Capture helper, below |
-| `call detection stopped (the detect helper exited with code <n>): calls are no longer offered; quit and reopen the companion` (or `... was stopped` when the OS killed it) | Not a capture: the detect-mode helper — the only thing that notices a meeting app start using the microphone — ended while the app was running (it crashed, the OS killed it, or its output closed). From then on no call is offered and no `unrecognized` lines are written until the companion is restarted; a capture already running is unaffected, and **Ask now** still starts one by hand. The diagnostics log has one line, operation `detector stopped` (component `detect`, kind `internal`); a failure to start it at launch is operation `start detector` instead ([#361](https://github.com/hivecommons/quorum-companion/issues/361)). | Capture helper, below, step 6 |
+| `microphone access denied: capturing the call audio only` (macOS) / `microphone unavailable, capturing the call audio only: <reason>`, followed by the hint `check Settings, Privacy & security, Microphone, desktop app access` (Windows) / `microphone unavailable: capturing the call audio only` (Linux) | The microphone could not be opened, so the `mic` channel is absent for the whole capture: on macOS the **Microphone** grant was refused — at the prompt on a first capture, or revoked in System Settings after it was granted; on Windows the microphone client could not start, most commonly **Let desktop apps access your microphone** turned off in **Settings, Privacy & security, Microphone** (the hint line names the setting) or no microphone present; on Linux the default input source could not be recorded on either backend (`pw-record` and its `parec` fallback). The capture does not stop on any platform: the indicator stays on and the call side keeps transcribing, but the person's own voice never reaches the hive, so their lines are missing from the transcript and Betty never hears them. Not a capture fault in the helper, and not the macOS Screen & System Audio Recording grant, whose refusal stops the capture instead (`the capture stopped`). The diagnostics log names the operation `helper log` (component `capture`, kind `capture`). The warnings themselves are not in v0.2.0, the current release (the helpers' log lines reach the window only through the stderr relay under "Unreleased" in the changelog): there the degradation is silent on every platform, and the person's missing lines are the only signal. | Capture helper, below, step 3 |
+| `call detection stopped (the detect helper exited with code <n>): calls are no longer offered; quit and reopen the companion` (or `... was stopped` when the OS killed it) | Not a capture: the detect-mode helper — the only thing that notices a meeting app start using the microphone — ended while the app was running (it crashed, the OS killed it, or its output closed). From then on no call is offered and no `unrecognized` lines are written until the companion is restarted; a capture already running is unaffected, and **Ask now** still starts one by hand. The diagnostics log has one line, operation `detector stopped` (component `detect`, kind `internal`); a failure to start it at launch is operation `start detector` instead ([#361](https://github.com/hivecommons/quorum-companion/issues/361)). | Capture helper, below, step 7 |
 | `the hive is not keeping up; some audio was dropped` | The send queue (two minutes of audio per channel) was full; the dropped span is queued as digital silence ahead of newer audio once there is room, so the record shows a gap, not a hole. The diagnostics log gets one `queue audio` (or `queue text segment`) line for the first drop per channel, then one counted summary per channel naming the rest and their span, written when the queue takes that channel's audio again, when capture ends, and every 300 repeats ([#345](https://github.com/hivecommons/quorum-companion/issues/345)): a slow-failing outage keeps the queue full for its whole length, and one line per drop would flood the bounded log. | Hive reachability, below |
 | `hive answered <status>: <message>` | The hive refused a request. Only when the diagnostics log names the operation `audio send` or `text segment` was a chunk or segment lost (the sender moves on); `poll replies`, `report speech` and `report turn` lose no audio. | Hive reachability, below |
 | `speech detection is unavailable; audio is sent without the speech filter` | The speech detection model could not load, so no window is silenced as non-speech; noise suppression still runs. Not a cause of missing audio. | Speech filter paragraph, below |
@@ -45,6 +47,8 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `The meeting ended on your hive. Capture stopped.` | The replies poll reported that the meeting is no longer live, so the window returned to idle. | Not an app fault; the hive ended the meeting |
 | `Betty could not speak: <reason>` | A spoken reply could not be played. Playback only: capture and sending are unaffected, and the reply still arrives in the chat. | Spoken replies, below |
 | The **Speak through** picker in Settings offers only "Nobody (Betty only writes)" | The output-device listing came back empty — not a fault the window shows, so the three causes are told apart with the diagnostics log. One `list outputs` line (component `speech`, kind `internal`, `the capture helper exited with ...`) means the helper ran but failed to list devices — for example a Linux helper that cannot reach the audio server, or one that crashed mid-listing — and the listing is retried every time Settings reopens or **Refresh** is pressed, so fixing the cause and refreshing is the whole repair. No line and the computer has output devices means no virtual audio device was installed for Betty's voice (the picker lists devices whether or not they are virtual; see the README, "Betty's voice (virtual microphone)", for the setup). No line and the computer has no output devices at all is what it says. Not covered by this row: a helper that cannot even start shows `cannot start the capture helper` in the status line instead (an incomplete install, step 5 below), and an older helper without the `outputs` mode answers success with no array, listing none ([#369](https://github.com/hivecommons/quorum-companion/issues/369)). | Spoken replies, below |
+| `faults could not be written to the diagnostics log` | The durable local log itself could not be written: the volume holding the app's data folder is full or read-only, or its permissions changed (for example after an OS migration or a restore). Shown once per app run, on the first fault that fails to land; every fault of that run is recorded nowhere, so the log — missing, empty or frozen at an old date — is not a record of the run at all: read it as "cannot say", never as "no faults". The window's own messages are the only record of that run's faults, so note them before the window is closed. | Not a capture fault; free space or fix the permissions on the volume holding the app's data folder (the README's "Diagnostics" section names where the log lives) and reopen the companion |
+| `Your settings could not be read: the settings file on this computer is damaged, ...` (the status line in Settings, not the main status) | Not a capture fault: the settings file exists but could not be read or parsed, so every setting fell back to its default while the file itself was left in place. Most often a crash or power loss mid-save on a build before [#360](https://github.com/hivecommons/quorum-companion/issues/360) truncated the file (the save is written to a temporary file and renamed since, so a crash can no longer leave a half file); the app otherwise looks freshly installed — empty hive URL, no host name, no speech device, the toggles back at their defaults. The companion token is not in the file: it survives in the OS credential store under the old hive URL's account, so it is stranded only until the same URL is entered again. The diagnostics log has one `config` line, operation `load settings` (component `config`), recorded once per launch. | Settings lost, below |
 
 A hive gap answer (409 with an expected sequence) is handled silently: the
 channel jumps to the sequence the hive wants and the audio in between is lost,
@@ -68,34 +72,50 @@ sending it**, save, and start a new capture.
    System Audio Recording**. If it looks allowed but capture fails, run
    `tccutil reset ScreenCapture dev.hivecommons.quorum-companion` and allow it
    again (see the README, "After an update").
-3. Windows: the meeting app quit, or Windows refused process loopback. Process
+3. Microphone denied or unavailable: if the window showed one of the table's
+   microphone-degradation messages (`microphone access denied: capturing the
+   call audio only` on macOS, `microphone unavailable, capturing the call
+   audio only: <reason>` on Windows, `microphone unavailable: capturing the
+   call audio only` on Linux), the capture is running without the person's
+   own voice. On macOS, allow the app in **System Settings, Privacy & Security,
+   Microphone** — or run
+   `tccutil reset Microphone dev.hivecommons.quorum-companion` and allow it
+   again, the same remedy as step 2's for the other grant. On Windows, allow
+   **Let desktop apps access your microphone** in **Settings, Privacy &
+   security, Microphone** (the warning's hint line names the setting) or
+   connect a microphone. On Linux, restore a recordable default input source
+   (choose an input device in the desktop's sound settings, or plug the
+   microphone in). Then start a new capture; the mic channel returns with it.
+   There is nothing to resume: the call audio captured while the microphone
+   was unavailable is already on the hive, without the person's own lines.
+4. Windows: the meeting app quit, or Windows refused process loopback. Process
    loopback needs Windows 10 version 2004 (build 19041) or later, and
    `quorum-capture.exe` must sit next to `Quorum Companion.exe` in the portable
    `.zip`.
-4. Linux: follow `docs/verify-linux.md`.
-5. If the helper is missing (`cannot start the capture helper`), the install is
+5. Linux: follow `docs/verify-linux.md`.
+6. If the helper is missing (`cannot start the capture helper`), the install is
    incomplete: reinstall the last good release. If a release shipped without it,
    follow `runbooks/release-rollback.md`.
-6. If the window says `call detection stopped`, quit and reopen the companion:
+7. If the window says `call detection stopped`, quit and reopen the companion:
    that restarts the detect helper. If it recurs, note the exit code in the
    message and the time of the `detector stopped` diagnostics line, and report
    it through the platform-verification form with what the computer was doing
    then (sleep, an OS update, the meeting app updating). A missing helper shows
    at launch as `cannot start the capture helper` with a `start detector` line
-   instead (step 5).
-6. If the window showed `capture helper: <error>`, the helper's stdout broke
+   instead (step 6).
+8. If the window showed `capture helper: <error>`, the helper's stdout broke
    mid-capture: the reader could not parse its frames (an I/O error, an unknown
    channel byte or an oversized frame), which is a defect in the helper or a
    broken pipe — not the helper exiting on its own, and not the missing binary
-   of step 5. One `read frame` line (component `capture`, kind `capture`) names
+   of step 6. One `read frame` line (component `capture`, kind `capture`) names
    it in the diagnostics log. A repeatable occurrence is a defect in the helper:
    fix it on a branch with a test and a `CHANGELOG.md` line, as the "After"
    section asks.
-7. A last line of the shape `panic in thread '<name>' at <file>:<line>:
+9. A last line of the shape `panic in thread '<name>' at <file>:<line>:
    <column>: <reason>` is the helper crashing: its panic hook
    ([#346](https://github.com/hivecommons/quorum-companion/issues/346)) logs
    the crash as one prefixed line, so it reaches the window and the
-   diagnostics log like any other helper reason. This is the step-6 case with
+   diagnostics log like any other helper reason. This is the step-8 case with
    the evidence in hand — a repeatable occurrence is a defect in the helper:
    fix it on a branch with a test and a `CHANGELOG.md` line. On builds before
    that hook, a crash left no line at all and the window showed only
@@ -165,11 +185,30 @@ reason names the cause:
    that way is sent as digital silence for its span once the hive answers
    again, so the record keeps the gap visible instead of a hole that looks
    like speech ([#285](https://github.com/hivecommons/quorum-companion/issues/285));
-   after Stop there is nothing to pay into, because the meeting is ended on
-   the hive. Other
+   after Stop there is nothing to pay into, because the sender is done and the
+   meeting's end is asked for separately. The `end meeting` operation has the
+   same retry on the other side of Stop
+   ([#368](https://github.com/hivecommons/quorum-companion/issues/368)): the
+   request that ends the meeting on the hive is retried every 750 ms for up to
+   two minutes when it cannot reach the hive, so a Stop pressed during an
+   outage still ends the meeting once the hive is back. The window stays
+   quiet by design (Stop cannot wait on the request); the diagnostics log has
+   one `network` line with the operation `end meeting` at the retry's start
+   and one at its final failure. What that retry cannot cover is decoded in
+   "A meeting left live on the hive" below. Other
    operations (`poll replies`, `report speech`, `report turn`) are reported on
    the first failure, without retry. Repeated warnings point at the person's
-   network or at the hive being down, not at the app.
+   network or at the hive being down, not at the app. The `end meeting`
+   operation is never shown in the window at all: Stop, app quit and the
+   capture helper dying on its own end the companion meeting with one request
+   that carries its own short deadline (a few seconds, not the 30 s every
+   other request allows), because Stop and quit wait on it
+   ([#376](https://github.com/hivecommons/quorum-companion/issues/376)) — so
+   during an outage the window returns to idle, and the app quits, within a
+   few seconds of the press, with one `end meeting` line in the diagnostics
+   log. A failed end is then retried in the background (see "A meeting left
+   live on the hive" below,
+   [#368](https://github.com/hivecommons/quorum-companion/issues/368)).
 5. With "Transcribe on this computer" on, a `404` on every `text segment`
    (plus one `capability` line in the diagnostics log) is not a refusal: the
    hive takes no text segments. Follow
@@ -259,7 +298,7 @@ The reason names the cause:
    "Betty's voice" section.
 3. `cannot start the capture helper: <error>` — the helper binary is
    missing, an incomplete install: the same cause and fix as the capture
-   helper section's step 5.
+   helper section's step 6.
 4. `unreadable_audio` — the clip's audio was not valid base64 when it
    arrived — or `unplayable_duration` — its `duration_ms` was longer than
    an hour or too large to time, refused before anything played so one
@@ -273,6 +312,51 @@ and reported, so the hive falls back to chat. `speech_not_allowed` and
 `no_output_device` exist only in the report the hive sees — a meeting is
 started with speech allowed only when the tick was on and a device was
 chosen, so the window message cannot carry them.
+
+## A meeting left live on the hive
+
+A hive-side report of a companion meeting that shows live forever, with no
+companion polling or streaming to it, means the end request never reached the
+hive: the person pressed Stop (or the capture helper stopped, or the app quit)
+during a network outage, and either the outage outlasted the end request's own
+two-minute retry ([#368](https://github.com/hivecommons/quorum-companion/issues/368))
+or the app was quit during the outage, which ends the retrying with the
+process. The window looked successful by design — Stop cannot wait on the
+request — and the person's next capture is unaffected (it opens a new
+meeting). The trail is the diagnostics log: one `network` line with the
+operation `end meeting` (component `send`) at the retry's start, and one at
+its final failure if the hold ran out; a quit during the outage leaves only
+the first line. Nothing on the companion side will settle the meeting later —
+the meeting id is not kept — so settle it from the hive side: the meeting's
+starter (the person, as their hive user) or a hive owner ends it on the hive,
+in its meeting panel or through the same end route. Until then the hive shows
+the meeting as live.
+
+## Settings lost
+
+The status line in Settings says the settings could not be read when the
+settings file exists but cannot be parsed or read — most often a crash or
+power loss while it was being saved on a build before
+[#360](https://github.com/hivecommons/quorum-companion/issues/360), whose
+save wrote the file in place (truncate-then-write) and could leave a half
+file; the save is written to a temporary file and renamed since, the same
+pattern the diagnostics log's compaction uses. Every setting falls back to
+its default and the file is left untouched, so manual recovery (a backup of
+the config folder, or fixing the file by hand) is still possible.
+
+1. Confirm the cause after the fact in the diagnostics log: one `config`
+   line, operation `load settings`, naming the reason. No such line with an
+   empty hive URL means the app was never configured, not that settings
+   were lost — the two cases this line exists to tell apart.
+2. The companion token is not in the settings file: it is kept in the OS
+   credential store under an account that is the hive URL, so it survives
+   the loss and is stranded only while the URL is empty. Re-enter the same
+   hive URL in Settings and save — the token is found again, no new one
+   needed. **Test connection** with an empty token field (it uses the saved
+   one) confirms the pairing is back.
+3. Re-enter the host name and speech device and re-tick the toggles: they
+   are not recoverable from anywhere else. Saving replaces the damaged file
+   (atomically now), which is the fix when no backup exists.
 
 ## Consent
 
