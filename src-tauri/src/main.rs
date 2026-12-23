@@ -446,23 +446,54 @@ async fn list_apps() -> Result<serde_json::Value, String> {
 }
 
 /// The output devices spoken replies can be played into, virtual devices first. A helper without
-/// the `outputs` mode (or one that fails) lists none, so the picker simply stays empty.
+/// the `outputs` mode lists none, so the picker simply stays empty; a helper that runs but fails
+/// lists none too, but records one diagnostics line (#369) — the empty picker alone cannot tell
+/// a failed listing from a machine with no devices (or none wired for Betty's voice).
 #[tauri::command]
-async fn list_outputs() -> Result<Vec<speech::Output>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+async fn list_outputs(app: AppHandle) -> Result<Vec<speech::Output>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let out = helper_command()?
             .arg("outputs")
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
             .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Ok(Vec::new());
+        let (outputs, fault_line) =
+            outputs_listing(out.status.success(), &out.status.to_string(), &out.stdout);
+        if let Some(error) = fault_line {
+            fault(
+                &app,
+                Component::Speech,
+                Kind::Internal,
+                "list outputs",
+                &error,
+            );
         }
-        Ok(speech::parse_outputs(&out.stdout))
+        Ok(outputs)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The `outputs` listing as the picker needs it: the helper's stdout parsed, or — when the
+/// helper ran but exited non-zero (#369) — an empty list plus the fault to record. The window
+/// shows the same empty picker for a failed listing as for a machine with no devices, so that
+/// line is the only thing that tells them apart; the message is phrased like the play path's
+/// fault (speech.rs) so the log reads one way for every helper exit. A helper that cannot even
+/// spawn is an error the window shows, and a helper without the mode answers success with no
+/// array (speech.rs `parse_outputs`), which is why only the success flag decides.
+fn outputs_listing(
+    success: bool,
+    status_text: &str,
+    stdout: &[u8],
+) -> (Vec<speech::Output>, Option<String>) {
+    if success {
+        return (speech::parse_outputs(stdout), None);
+    }
+    (
+        Vec::new(),
+        Some(format!("the capture helper exited with {status_text}")),
+    )
 }
 
 /// Plays the "test Betty's voice" clip (speech.rs `test_clip`) into `device`, the one picked in
@@ -750,8 +781,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        detector_stopped_message, hive_fault, reserve_update_check, should_emit, typed_token,
-        unrecognized_app_message, HiveError,
+        detector_stopped_message, hive_fault, outputs_listing, reserve_update_check, should_emit,
+        typed_token, unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -801,6 +832,28 @@ mod tests {
     fn call_started_is_dropped_when_offer_is_off() {
         assert!(!should_emit("call_started", false));
         assert!(should_emit("call_started", true));
+    }
+
+    #[test]
+    fn a_failed_outputs_listing_stays_empty_and_names_itself_for_the_log() {
+        // #369: the picker shows the same empty list for a failed listing as for a machine
+        // with no devices, so the fault line is the only signal — and it must carry the
+        // helper's status, phrased like the play path's fault (speech.rs).
+        let (outputs, fault) = outputs_listing(false, "exit code: 1", b"[{\"id\": \"b\"}]");
+        assert!(outputs.is_empty());
+        assert_eq!(
+            fault.as_deref(),
+            Some("the capture helper exited with exit code: 1")
+        );
+    }
+
+    #[test]
+    fn a_successful_outputs_listing_records_no_fault() {
+        let (outputs, fault) =
+            outputs_listing(true, "exit code: 0", b"[{\"id\": \"b\", \"name\": \"B\"}]");
+        assert_eq!(fault, None);
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(outputs[0].id, "b");
     }
 
     #[test]
