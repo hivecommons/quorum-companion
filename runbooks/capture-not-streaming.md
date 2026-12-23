@@ -139,17 +139,19 @@ reason names the cause:
    download, from the Settings button and from a capture start alike: the
    revision of the model repository the companion pins its download to
    (`src-tauri/src/parakeet/engine.rs`) no longer resolves upstream — the
-   repository's history was rewritten — so every fetch of every file
-   answers 404 while the repository itself stays alive. Nothing on this
-   computer is at fault, Hugging Face is reachable, and retrying cannot
-   help. The repair is a pin move in `src-tauri/src/parakeet/engine.rs` to
-   a live revision of the same repository, re-verified against the four
-   SHA-256 pins
-   ([#386](https://github.com/hivecommons/quorum-companion/issues/386));
-   until it lands, a fresh download cannot succeed, so untick the setting
-   (the default path, uploading audio, is unaffected) or wait for the fix.
-   A model already on disk — downloaded before the revision died — still
-   loads and transcribes; only the fetch is affected.
+   repository's history was rewritten, as it was in December 2026 — so
+   every fetch of every file answers 404 while the repository itself
+   stays alive. Nothing on this computer is at fault, Hugging Face is
+   reachable, and retrying cannot help. The repair is a pin move in
+   `src-tauri/src/parakeet/engine.rs` to a live revision of the same
+   repository, re-verified against the four SHA-256 pins — the move that
+   repaired the December 2026 death, tracked on
+   [#386](https://github.com/hivecommons/quorum-companion/issues/386) —
+   and until such a move lands, a fresh download cannot succeed, so
+   untick the setting (the default path, uploading audio, is unaffected)
+   or wait for the fix. A model already on disk — downloaded before the
+   revision died — still loads and transcribes; only the fetch is
+   affected.
 
 ## Hive reachability
 
