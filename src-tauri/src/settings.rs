@@ -252,6 +252,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("qc-settings-damaged-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let truncated = r#"{"hive_url":"https://h.example","host_name":"An"#;
+        fs::create_dir_all(&dir).unwrap();
         fs::write(path(&dir), truncated).unwrap();
         let loaded = load(&dir);
         assert_eq!(loaded.settings.hive_url, "");
