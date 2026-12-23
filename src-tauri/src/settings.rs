@@ -236,7 +236,10 @@ mod tests {
         );
         fs::write(path(&dir), "not json").unwrap();
         assert_eq!(load(&dir).settings.hive_url, "");
-        assert!(load(&dir).error.is_some(), "an unparseable file is reported");
+        assert!(
+            load(&dir).error.is_some(),
+            "an unparseable file is reported"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -254,7 +257,10 @@ mod tests {
         assert_eq!(loaded.settings.hive_url, "");
         assert!(loaded.settings.offer_on_call, "the values fall back");
         let error = loaded.error.expect("a damaged file is reported");
-        assert!(error.contains("damaged"), "the error names the cause: {error}");
+        assert!(
+            error.contains("damaged"),
+            "the error names the cause: {error}"
+        );
         // The file is left untouched, so a fix or manual recovery is still possible.
         assert_eq!(fs::read_to_string(path(&dir)).unwrap(), truncated);
         let _ = fs::remove_dir_all(&dir);
