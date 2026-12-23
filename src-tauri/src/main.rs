@@ -149,7 +149,31 @@ fn client(app: &AppHandle) -> Result<Hive, String> {
     Hive::new(&s.hive_url, &token).map_err(|e| e.to_string())
 }
 
-/// Appends one fault to the durable local log (diagnostics.rs); a diagnostics failure is ignored.
+/// The window message for a diagnostics-log write that failed (#366).
+const DIAGNOSTICS_WRITE_FAILED: &str = "faults could not be written to the diagnostics log";
+
+/// A diagnostics-log write has failed in this app run (#366), so the window has already been
+/// told: the log is the only after-the-fact support trail, and one message is all it gets.
+static DIAGNOSTICS_WRITE_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// #366: the first failed diagnostics-log write in an app run warns the window once — an absent
+/// log otherwise reads as "no faults recorded", the opposite of the truth. Later failures stay
+/// silent (no retry loop), a success neither warns nor re-arms the message, and nothing else
+/// about what is recorded or the log's bounds changes.
+fn diagnostics_write_warning(
+    warned: &AtomicBool,
+    recorded: &Result<(), String>,
+) -> Option<&'static str> {
+    match recorded {
+        Ok(()) => None,
+        Err(_) if !warned.swap(true, Ordering::SeqCst) => Some(DIAGNOSTICS_WRITE_FAILED),
+        Err(_) => None,
+    }
+}
+
+/// Appends one fault to the durable local log (diagnostics.rs); a diagnostics failure never
+/// fails the capture it was recording, but the first one in an app run says so in the window
+/// (#366), so the log's absence is not mistaken for an empty log.
 fn record_fault(
     app: &AppHandle,
     component: Component,
@@ -171,7 +195,10 @@ fn record_fault(
     );
     entry.attempt = attempt;
     entry.status = status;
-    let _ = diagnostics::record(&dir, &entry);
+    let recorded = diagnostics::record(&dir, &entry);
+    if let Some(warning) = diagnostics_write_warning(&DIAGNOSTICS_WRITE_WARNED, &recorded) {
+        let _ = app.emit("capture-warning", warning);
+    }
 }
 
 /// [`record_fault`] for a fault that is neither a retry nor an HTTP answer.
@@ -750,8 +777,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        detector_stopped_message, hive_fault, reserve_update_check, should_emit, typed_token,
-        unrecognized_app_message, HiveError,
+        detector_stopped_message, diagnostics_write_warning, hive_fault, reserve_update_check,
+        should_emit, typed_token, unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -760,6 +787,28 @@ mod tests {
         assert_eq!(typed_token(Some(" tok ".into())), Some("tok".into()));
         assert_eq!(typed_token(Some("   ".into())), None);
         assert_eq!(typed_token(None), None);
+    }
+
+    #[test]
+    fn a_failed_diagnostics_write_warns_the_window_once_per_launch() {
+        // #366: the log is the only after-the-fact support trail, so the first write failure
+        // must say so in the window — once per app run, with a success neither warning nor
+        // re-arming the message.
+        let warned = AtomicBool::new(false);
+        assert_eq!(diagnostics_write_warning(&warned, &Ok(())), None);
+        assert_eq!(
+            diagnostics_write_warning(&warned, &Err("read-only volume".into())),
+            Some("faults could not be written to the diagnostics log")
+        );
+        assert_eq!(
+            diagnostics_write_warning(&warned, &Err("disk full".into())),
+            None
+        );
+        assert_eq!(diagnostics_write_warning(&warned, &Ok(())), None);
+        assert_eq!(
+            diagnostics_write_warning(&warned, &Err("disk full".into())),
+            None
+        );
     }
 
     #[test]
