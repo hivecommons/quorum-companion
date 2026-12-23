@@ -62,16 +62,21 @@ Unreleased features: the current release is v0.2.0, and **Test connection** in
 Settings, the speech filter (echo suppression included) and its settings,
 smart-turn, local transcription, Betty's voice with its **Test Betty's voice**
 button, barge-in, the diagnostics log and the startup update check described
-below are on `main` only, and so are the two mid-call behavior changes a real
+below are on `main` only, and so are the three mid-call behavior changes a real
 call is most likely to meet: the network-outage hold
 ([#266](https://github.com/hivecommons/quorum-companion/issues/266) — audio
 that cannot reach the hive is held and retried for up to two minutes and sent
 in order once the hive is back, instead of being dropped after about two
-seconds with a hole in the record) and the gap notice
+seconds with a hole in the record), the gap notice
 ([#285](https://github.com/hivecommons/quorum-companion/issues/285) — audio an
 outage past that hold loses is sent as digital silence so the record's timeline
 stays true, and the window keeps a "This call's record has a gap of …" notice
-for the rest of the call). All of these land in the next release (see
+for the rest of the call) and the end retry
+([#368](https://github.com/hivecommons/quorum-companion/issues/368) — a Stop
+pressed while the hive is unreachable still ends the meeting on the hive once
+it is back, retried for up to two minutes after the Stop, instead of leaving
+the meeting live with no companion attached). All of these land in the next
+release (see
 "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). Until then, a build of current
 `main` (the `release-*` artifact of a dry run of the release workflow) has them
 and a Releases or Homebrew install does not. That release also waits on the

@@ -286,6 +286,16 @@ git tag vX.Y.Z <merge-commit> && git push origin vX.Y.Z
 
 ## Check the release
 
+- The workflow checks the asset set itself: right after `gh release create`,
+  the publish job asserts that the release carries every expected asset
+  (macOS `.zip` and `.dmg`, Windows `.msi` and portable `.zip`, Linux `.deb`
+  and `.AppImage`) and that `SHA256SUMS` has a line for each attached file,
+  and opens an issue naming whatever is missing
+  ([#329](https://github.com/hivecommons/quorum-companion/issues/329)) — so a
+  Windows or Linux build that failed while the macOS job succeeded leaves a
+  tracked item, not only a red job on the Actions run. This is a signal, not
+  a verdict: a missing asset is still not by itself a bad release
+  ([release-rollback.md](release-rollback.md), "Detect").
 - The signing identity, its designated requirement and what the run printed:
   [macos-signing.md](macos-signing.md), "Verify".
 - `gh release view vX.Y.Z --repo hivecommons/quorum-companion`: the notes, the

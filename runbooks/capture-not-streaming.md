@@ -28,7 +28,7 @@ transcripts, audio, URLs or tokens. Each line names the component
 
 | Window message | Meaning | Where to look |
 |---|---|---|
-| `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The session is ended on the hive and the window returns to idle. | Capture helper, below |
+| `the capture stopped` (plus a hint, plus the helper's last log line) | The helper exited on its own. The meeting's end is asked for on the hive and retried for up to two minutes when it cannot reach it ([#368](https://github.com/hivecommons/quorum-companion/issues/368)); the window returns to idle either way, and a meeting the end never reached is decoded in "A meeting left live on the hive" below. | Capture helper, below |
 | `capture helper: <error>` | The reader could not read a frame from the helper's stdout — an I/O error, an unknown channel byte or an oversized frame — so the stream is malformed or truncated mid-capture. The session is ended by design rather than left hole-punching: the reader treats the stream as ended, `the capture stopped` follows in the status and the window returns to idle. Not the helper exiting on its own (the row above) and not a missing helper (`cannot start the capture helper`, an incomplete install). The diagnostics log names the operation `read frame` (component `capture`, kind `capture`). | Capture helper, below |
 | `microphone access denied: capturing the call audio only` (macOS only) | The macOS **Microphone** grant was refused — at the prompt on a first capture, or revoked in System Settings after it was granted — so the helper never opens the microphone and the `mic` channel is absent for the whole capture. The capture does not stop: the indicator stays on and the call side keeps transcribing, but the person's own voice never reaches the hive, so their lines are missing from the transcript and Betty never hears them. Not a capture fault in the helper, and not the Screen & System Audio Recording grant (whose refusal stops the capture instead, as `the capture stopped`). The diagnostics log names the operation `helper log` (component `capture`, kind `capture`). The warning itself is not in v0.2.0, the current release (the helper's log lines reach the window only through the stderr relay under "Unreleased" in the changelog): there a denied grant degrades silently, and the person's missing lines are the only signal. | Capture helper, below, step 3 |
 | `call detection stopped (the detect helper exited with code <n>): calls are no longer offered; quit and reopen the companion` (or `... was stopped` when the OS killed it) | Not a capture: the detect-mode helper — the only thing that notices a meeting app start using the microphone — ended while the app was running (it crashed, the OS killed it, or its output closed). From then on no call is offered and no `unrecognized` lines are written until the companion is restarted; a capture already running is unaffected, and **Ask now** still starts one by hand. The diagnostics log has one line, operation `detector stopped` (component `detect`, kind `internal`); a failure to start it at launch is operation `start detector` instead ([#361](https://github.com/hivecommons/quorum-companion/issues/361)). | Capture helper, below, step 7 |
@@ -175,11 +175,30 @@ reason names the cause:
    that way is sent as digital silence for its span once the hive answers
    again, so the record keeps the gap visible instead of a hole that looks
    like speech ([#285](https://github.com/hivecommons/quorum-companion/issues/285));
-   after Stop there is nothing to pay into, because the meeting is ended on
-   the hive. Other
+   after Stop there is nothing to pay into, because the sender is done and the
+   meeting's end is asked for separately. The `end meeting` operation has the
+   same retry on the other side of Stop
+   ([#368](https://github.com/hivecommons/quorum-companion/issues/368)): the
+   request that ends the meeting on the hive is retried every 750 ms for up to
+   two minutes when it cannot reach the hive, so a Stop pressed during an
+   outage still ends the meeting once the hive is back. The window stays
+   quiet by design (Stop cannot wait on the request); the diagnostics log has
+   one `network` line with the operation `end meeting` at the retry's start
+   and one at its final failure. What that retry cannot cover is decoded in
+   "A meeting left live on the hive" below. Other
    operations (`poll replies`, `report speech`, `report turn`) are reported on
    the first failure, without retry. Repeated warnings point at the person's
-   network or at the hive being down, not at the app.
+   network or at the hive being down, not at the app. The `end meeting`
+   operation is never shown in the window at all: Stop, app quit and the
+   capture helper dying on its own end the companion meeting with one request
+   that carries its own short deadline (a few seconds, not the 30 s every
+   other request allows), because Stop and quit wait on it
+   ([#376](https://github.com/hivecommons/quorum-companion/issues/376)) — so
+   during an outage the window returns to idle, and the app quits, within a
+   few seconds of the press, with one `end meeting` line in the diagnostics
+   log. A failed end is then retried in the background (see "A meeting left
+   live on the hive" below,
+   [#368](https://github.com/hivecommons/quorum-companion/issues/368)).
 5. With "Transcribe on this computer" on, a `404` on every `text segment`
    (plus one `capability` line in the diagnostics log) is not a refusal: the
    hive takes no text segments. Follow
@@ -283,6 +302,25 @@ and reported, so the hive falls back to chat. `speech_not_allowed` and
 `no_output_device` exist only in the report the hive sees — a meeting is
 started with speech allowed only when the tick was on and a device was
 chosen, so the window message cannot carry them.
+
+## A meeting left live on the hive
+
+A hive-side report of a companion meeting that shows live forever, with no
+companion polling or streaming to it, means the end request never reached the
+hive: the person pressed Stop (or the capture helper stopped, or the app quit)
+during a network outage, and either the outage outlasted the end request's own
+two-minute retry ([#368](https://github.com/hivecommons/quorum-companion/issues/368))
+or the app was quit during the outage, which ends the retrying with the
+process. The window looked successful by design — Stop cannot wait on the
+request — and the person's next capture is unaffected (it opens a new
+meeting). The trail is the diagnostics log: one `network` line with the
+operation `end meeting` (component `send`) at the retry's start, and one at
+its final failure if the hold ran out; a quit during the outage leaves only
+the first line. Nothing on the companion side will settle the meeting later —
+the meeting id is not kept — so settle it from the hive side: the meeting's
+starter (the person, as their hive user) or a hive owner ends it on the hive,
+in its meeting panel or through the same end route. Until then the hive shows
+the meeting as live.
 
 ## Consent
 
