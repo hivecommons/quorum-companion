@@ -1461,14 +1461,15 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
 }
 
 /// Ends the companion meeting on the hive. The first attempt is made here, as before — Stop and
-/// quit cannot wait on more than the request itself — and a failure is recorded but never shown.
-/// A network failure is retried in the background for up to [`OUTAGE_HOLD`] from that first
-/// attempt (#368), the same bounded-retry shape the sender gives audio: the window has already
-/// returned to idle, and the meeting still ends on the hive once it is reachable again. The
-/// diagnostics log gets one line at the retry's start and one at its final failure, not one per
-/// attempt. Quitting the app during the retry ends it with the process, and an outage that
-/// outlasts the hold still strands the meeting — both are decoded in the capture runbook's "A
-/// meeting left live on the hive" section.
+/// quit cannot wait on more than the request itself, so each attempt carries the short
+/// `END_TIMEOUT` deadline (hive.rs, #376) rather than the client's full 30-second timeout — and a
+/// failure is recorded but never shown. A network failure is retried in the background for up to
+/// [`OUTAGE_HOLD`] from that first attempt (#368), the same bounded-retry shape the sender gives
+/// audio: the window has already returned to idle, and the meeting still ends on the hive once it
+/// is reachable again. The diagnostics log gets one line at the retry's start and one at its
+/// final failure, not one per attempt. Quitting the app during the retry ends it with the
+/// process, and an outage that outlasts the hold still strands the meeting — both are decoded in
+/// the capture runbook's "A meeting left live on the hive" section.
 fn end_meeting(app: &AppHandle, meeting_id: &str) {
     let Ok(hive) = client(app) else { return };
     if let Err(e) = hive.end(meeting_id) {
