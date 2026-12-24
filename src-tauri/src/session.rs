@@ -106,6 +106,16 @@ enum Outbound {
     Text(TextSegment),
 }
 
+/// How a local-transcription model failure at start is recorded (#425): the same capture
+/// component and internal kind as the mid-capture pipeline failure below (operation
+/// `local transcription`), under its own operation, so support can tell a model that could not
+/// be fetched or loaded before the meeting from a pipeline that could not start after it. The
+/// window keeps the raw error; the record sanitizes it, so a download URL in it cannot reach
+/// the log.
+fn local_model_fault() -> (Component, Kind, &'static str) {
+    (Component::Capture, Kind::Internal, "local model")
+}
+
 pub(crate) fn start_blocking(
     app: AppHandle,
     bundle_id: String,
@@ -132,7 +142,13 @@ pub(crate) fn start_blocking(
     });
     let local = match local {
         Some(Ok(engine)) => Some(engine),
-        Some(Err(e)) => return Err(e),
+        // #425: the window shows the raw error and the start ends here, but the log is the only
+        // after-the-fact trail, so the failure is recorded like every other start fault.
+        Some(Err(e)) => {
+            let (component, kind, operation) = local_model_fault();
+            fault(&app, component, kind, operation, &e);
+            return Err(e);
+        }
         None => None,
     };
     let meeting = match hive.start(&StartRequest {
@@ -1542,13 +1558,13 @@ fn retry_end(
 mod tests {
     use super::{
         announces_poll_failure, capture_stopped, defer_behind_debt, end_retries, helper_log_line,
-        poll_applies, queue_audio, reserve_start, retry_end, route_missing,
+        local_model_fault, poll_applies, queue_audio, reserve_start, retry_end, route_missing,
         segments_unsupported_note, span_seconds, stopped_on_its_own, HiveError, LossKey, LossLine,
         LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD,
         QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
-    use crate::diagnostics::Kind;
+    use crate::diagnostics::{Component, Kind, Record};
     use crate::parakeet::TextSegment;
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
@@ -1648,6 +1664,31 @@ mod tests {
             stopped_on_its_own(true, || panic!("the last log is not read")),
             None
         );
+    }
+
+    #[test]
+    fn a_local_model_failure_at_start_records_one_sanitized_line() {
+        // #425: the model's download or load is the most likely start failure for a person who
+        // turned local transcription on; the window shows the raw error, and this is the log's
+        // line for it — the same component and kind as the mid-capture failure, its own
+        // operation so the two are told apart.
+        let (component, kind, operation) = local_model_fault();
+        assert_eq!(component, Component::Capture);
+        assert_eq!(kind, Kind::Internal);
+        assert_eq!(operation, "local model");
+        // A download error can carry the model's URL; the record must not.
+        let record = Record::new(
+            component,
+            kind,
+            operation,
+            "model.onnx: error sending request for url (https://huggingface.co/parakeet)",
+            "0.3.0",
+        );
+        assert_eq!(record.component, "capture");
+        assert_eq!(record.kind, "internal");
+        assert_eq!(record.operation, "local model");
+        assert!(!record.error.contains("huggingface.co"));
+        assert!(record.error.contains("[url]"));
     }
 
     #[test]
