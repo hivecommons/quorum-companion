@@ -432,4 +432,56 @@ mod tests {
         assert!((similarity(&a, energy, &scaled) - 1.0).abs() < 1e-4);
         assert_eq!(similarity(&a, energy, &[0.0; WINDOW_D]), 0.0);
     }
+
+    /// Reads raw s16le mono 16 kHz PCM, the format the capture helpers emit.
+    fn read_raw(path: &std::path::Path) -> Vec<i16> {
+        let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        bytes
+            .as_chunks::<BYTES_PER_SAMPLE>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b))
+            .collect()
+    }
+
+    /// The #201 echo scorecard harness: the two-channel synthetic fixture
+    /// (`scripts/synthetic-fixture/make-echo-fixture.py`) through this suppressor unchanged —
+    /// the same interleaved-frame `run()` the tests above use. Writes each case's mic back with
+    /// the windows it judged as echo zeroed (`mic-suppressed.raw`), which `score-echo.py` judges
+    /// against the fixture's ground truth: the duplicated call speech left in and the person's
+    /// own speech wrongly removed. Never run by CI; the recorded numbers live in
+    /// `scripts/synthetic-fixture/results/echo/`.
+    #[test]
+    #[ignore = "the echo scorecard harness (#201); run by scripts/synthetic-fixture/score-echo.sh"]
+    fn echo_scorecard_suppresses_the_two_channel_fixture() {
+        let Some(dir) = std::env::var_os("QUORUM_ECHO_FIXTURE") else {
+            panic!("QUORUM_ECHO_FIXTURE: the echo fixture directory make-echo-fixture.py wrote");
+        };
+        let mut cases: Vec<std::path::PathBuf> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("{}: {e}", dir.to_string_lossy()))
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_dir()
+                    && path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name.starts_with("case-"))
+            })
+            .collect();
+        cases.sort();
+        assert!(!cases.is_empty(), "no case-* directories in {dir:?}");
+        for case in &cases {
+            let call = read_raw(&case.join("call.raw"));
+            let mic = read_raw(&case.join("mic.raw"));
+            let (_, mic_out) = run(true, &call, &mic);
+            assert_eq!(
+                mic_out.len(),
+                mic.len() * BYTES_PER_SAMPLE,
+                "no mic audio is dropped"
+            );
+            std::fs::write(case.join("mic-suppressed.raw"), &mic_out)
+                .unwrap_or_else(|e| panic!("{}: {e}", case.display()));
+        }
+    }
 }

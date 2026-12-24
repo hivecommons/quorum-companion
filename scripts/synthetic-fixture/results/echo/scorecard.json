@@ -1,0 +1,1121 @@
+{
+  "synthetic": true,
+  "fixture_manifest": {
+    "synthetic": true,
+    "seed": 201,
+    "fixture": "the #148 synthetic fixture (make-fixture.py); its quiet case is the call channel",
+    "call": {
+      "case": "quiet",
+      "file": "case-1-quiet.wav",
+      "turns": [
+        {
+          "start": 0.8,
+          "end": 2.908
+        },
+        {
+          "start": 4.408,
+          "end": 6.68
+        },
+        {
+          "start": 8.18,
+          "end": 12.72
+        },
+        {
+          "start": 14.22,
+          "end": 17.589
+        },
+        {
+          "start": 19.089,
+          "end": 22.838
+        },
+        {
+          "start": 24.338,
+          "end": 27.649
+        },
+        {
+          "start": 29.149,
+          "end": 31.094
+        },
+        {
+          "start": 32.594,
+          "end": 34.707
+        }
+      ],
+      "speech_dbfs": -20.0
+    },
+    "speaker_path": {
+      "model": "2nd-order 250 Hz high-pass plus a 20 ms early-reflection tail at 0.25 of the direct path's energy",
+      "note": "not room(): that is the far-conversation model and decorrelates a copy to ~0.2, below the suppression's match threshold"
+    },
+    "cases": [
+      {
+        "case": "echo-250ms-pure",
+        "delay_ms": 250,
+        "echo": "0.5 gain (SPIKE-A's case)",
+        "echo_dbfs": null,
+        "own_dbfs": -20.0,
+        "utterances": [
+          {
+            "text": "Great, thank you.",
+            "kind": "gap",
+            "start": 3.058,
+            "end": 4.056,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "Good idea.",
+            "kind": "gap",
+            "start": 12.87,
+            "end": 13.567,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "I will take the docs issue and the flaky test.",
+            "kind": "over",
+            "start": 15.22,
+            "end": 17.554,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "Betty leave, we are done for now.",
+            "kind": "over",
+            "start": 25.538,
+            "end": 27.442,
+            "over_call": true,
+            "leave": true
+          },
+          {
+            "text": "No, it expired yesterday.",
+            "kind": "over",
+            "start": 29.549,
+            "end": 31.232,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "And send them to everyone.",
+            "kind": "straddle",
+            "start": 31.894,
+            "end": 33.148,
+            "over_call": true,
+            "leave": false
+          }
+        ]
+      },
+      {
+        "case": "echo-80ms-26db",
+        "delay_ms": 80,
+        "echo": "-26 dBFS",
+        "echo_dbfs": -26.0,
+        "own_dbfs": -20.0,
+        "utterances": [
+          {
+            "text": "Great, thank you.",
+            "kind": "gap",
+            "start": 3.058,
+            "end": 4.056,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "Good idea.",
+            "kind": "gap",
+            "start": 12.87,
+            "end": 13.567,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "I will take the docs issue and the flaky test.",
+            "kind": "over",
+            "start": 15.22,
+            "end": 17.554,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "Betty leave, we are done for now.",
+            "kind": "over",
+            "start": 25.538,
+            "end": 27.442,
+            "over_call": true,
+            "leave": true
+          },
+          {
+            "text": "No, it expired yesterday.",
+            "kind": "over",
+            "start": 29.549,
+            "end": 31.232,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "And send them to everyone.",
+            "kind": "straddle",
+            "start": 31.894,
+            "end": 33.148,
+            "over_call": true,
+            "leave": false
+          }
+        ]
+      },
+      {
+        "case": "echo-250ms-26db",
+        "delay_ms": 250,
+        "echo": "-26 dBFS",
+        "echo_dbfs": -26.0,
+        "own_dbfs": -20.0,
+        "utterances": [
+          {
+            "text": "Great, thank you.",
+            "kind": "gap",
+            "start": 3.058,
+            "end": 4.056,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "Good idea.",
+            "kind": "gap",
+            "start": 12.87,
+            "end": 13.567,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "I will take the docs issue and the flaky test.",
+            "kind": "over",
+            "start": 15.22,
+            "end": 17.554,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "Betty leave, we are done for now.",
+            "kind": "over",
+            "start": 25.538,
+            "end": 27.442,
+            "over_call": true,
+            "leave": true
+          },
+          {
+            "text": "No, it expired yesterday.",
+            "kind": "over",
+            "start": 29.549,
+            "end": 31.232,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "And send them to everyone.",
+            "kind": "straddle",
+            "start": 31.894,
+            "end": 33.148,
+            "over_call": true,
+            "leave": false
+          }
+        ]
+      },
+      {
+        "case": "echo-450ms-26db",
+        "delay_ms": 450,
+        "echo": "-26 dBFS",
+        "echo_dbfs": -26.0,
+        "own_dbfs": -20.0,
+        "utterances": [
+          {
+            "text": "Great, thank you.",
+            "kind": "gap",
+            "start": 3.058,
+            "end": 4.056,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "Good idea.",
+            "kind": "gap",
+            "start": 12.87,
+            "end": 13.567,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "I will take the docs issue and the flaky test.",
+            "kind": "over",
+            "start": 15.22,
+            "end": 17.554,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "Betty leave, we are done for now.",
+            "kind": "over",
+            "start": 25.538,
+            "end": 27.442,
+            "over_call": true,
+            "leave": true
+          },
+          {
+            "text": "No, it expired yesterday.",
+            "kind": "over",
+            "start": 29.549,
+            "end": 31.232,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "And send them to everyone.",
+            "kind": "straddle",
+            "start": 31.894,
+            "end": 33.148,
+            "over_call": true,
+            "leave": false
+          }
+        ]
+      },
+      {
+        "case": "echo-250ms-32db",
+        "delay_ms": 250,
+        "echo": "-32 dBFS",
+        "echo_dbfs": -32.0,
+        "own_dbfs": -20.0,
+        "utterances": [
+          {
+            "text": "Great, thank you.",
+            "kind": "gap",
+            "start": 3.058,
+            "end": 4.056,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "Good idea.",
+            "kind": "gap",
+            "start": 12.87,
+            "end": 13.567,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "I will take the docs issue and the flaky test.",
+            "kind": "over",
+            "start": 15.22,
+            "end": 17.554,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "Betty leave, we are done for now.",
+            "kind": "over",
+            "start": 25.538,
+            "end": 27.442,
+            "over_call": true,
+            "leave": true
+          },
+          {
+            "text": "No, it expired yesterday.",
+            "kind": "over",
+            "start": 29.549,
+            "end": 31.232,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "And send them to everyone.",
+            "kind": "straddle",
+            "start": 31.894,
+            "end": 33.148,
+            "over_call": true,
+            "leave": false
+          }
+        ]
+      },
+      {
+        "case": "echo-250ms-22db",
+        "delay_ms": 250,
+        "echo": "-22 dBFS",
+        "echo_dbfs": -22.0,
+        "own_dbfs": -20.0,
+        "utterances": [
+          {
+            "text": "Great, thank you.",
+            "kind": "gap",
+            "start": 3.058,
+            "end": 4.056,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "Good idea.",
+            "kind": "gap",
+            "start": 12.87,
+            "end": 13.567,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "I will take the docs issue and the flaky test.",
+            "kind": "over",
+            "start": 15.22,
+            "end": 17.554,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "Betty leave, we are done for now.",
+            "kind": "over",
+            "start": 25.538,
+            "end": 27.442,
+            "over_call": true,
+            "leave": true
+          },
+          {
+            "text": "No, it expired yesterday.",
+            "kind": "over",
+            "start": 29.549,
+            "end": 31.232,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "And send them to everyone.",
+            "kind": "straddle",
+            "start": 31.894,
+            "end": 33.148,
+            "over_call": true,
+            "leave": false
+          }
+        ]
+      },
+      {
+        "case": "soft-own-250ms-26db",
+        "delay_ms": 250,
+        "echo": "-26 dBFS",
+        "echo_dbfs": -26.0,
+        "own_dbfs": -32.0,
+        "utterances": [
+          {
+            "text": "Great, thank you.",
+            "kind": "gap",
+            "start": 3.058,
+            "end": 4.056,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "Good idea.",
+            "kind": "gap",
+            "start": 12.87,
+            "end": 13.567,
+            "over_call": false,
+            "leave": false
+          },
+          {
+            "text": "I will take the docs issue and the flaky test.",
+            "kind": "over",
+            "start": 15.22,
+            "end": 17.554,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "Betty leave, we are done for now.",
+            "kind": "over",
+            "start": 25.538,
+            "end": 27.442,
+            "over_call": true,
+            "leave": true
+          },
+          {
+            "text": "No, it expired yesterday.",
+            "kind": "over",
+            "start": 29.549,
+            "end": 31.232,
+            "over_call": true,
+            "leave": false
+          },
+          {
+            "text": "And send them to everyone.",
+            "kind": "straddle",
+            "start": 31.894,
+            "end": 33.148,
+            "over_call": true,
+            "leave": false
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "case": "echo-250ms-pure",
+      "delay_ms": 250,
+      "echo": "0.5 gain (SPIKE-A's case)",
+      "own_dbfs": -20.0,
+      "left_in": {
+        "echo_only_windows": 156,
+        "not_silenced": 11,
+        "share": 0.0705,
+        "energy_residual": 0.04478835314512253,
+        "energy_before": 463.2005615234375,
+        "energy_share": 0.0001
+      },
+      "wrongly_removed": {
+        "own_windows": 94,
+        "alone_windows": 29,
+        "silenced": 26,
+        "silenced_alone": 0,
+        "silenced_over_call": 26,
+        "share": 0.2766,
+        "energy_lost": 52.60576629638672,
+        "energy_total": 1121.570068359375,
+        "energy_share": 0.0469,
+        "utterances_fully_removed": [],
+        "utterances_partly_removed": [
+          "Great, thank you.",
+          "Good idea.",
+          "I will take the docs issue and the flaky test.",
+          "Betty leave, we are done for now.",
+          "No, it expired yesterday.",
+          "And send them to everyone."
+        ]
+      },
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false,
+          "windows": 10,
+          "silenced": 1
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false,
+          "windows": 8,
+          "silenced": 1
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false,
+          "windows": 24,
+          "silenced": 11
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true,
+          "windows": 20,
+          "silenced": 3
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false,
+          "windows": 18,
+          "silenced": 7
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false,
+          "windows": 14,
+          "silenced": 3
+        }
+      ]
+    },
+    {
+      "case": "echo-80ms-26db",
+      "delay_ms": 80,
+      "echo": "-26 dBFS",
+      "own_dbfs": -20.0,
+      "left_in": {
+        "echo_only_windows": 155,
+        "not_silenced": 15,
+        "share": 0.0968,
+        "energy_residual": 19.853124618530273,
+        "energy_before": 684.2494506835938,
+        "energy_share": 0.029
+      },
+      "wrongly_removed": {
+        "own_windows": 94,
+        "alone_windows": 33,
+        "silenced": 18,
+        "silenced_alone": 0,
+        "silenced_over_call": 18,
+        "share": 0.1915,
+        "energy_lost": 36.498382568359375,
+        "energy_total": 1121.570068359375,
+        "energy_share": 0.0325,
+        "utterances_fully_removed": [],
+        "utterances_partly_removed": [
+          "I will take the docs issue and the flaky test.",
+          "Betty leave, we are done for now.",
+          "No, it expired yesterday.",
+          "And send them to everyone."
+        ]
+      },
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false,
+          "windows": 10,
+          "silenced": 0
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false,
+          "windows": 8,
+          "silenced": 0
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false,
+          "windows": 24,
+          "silenced": 9
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true,
+          "windows": 20,
+          "silenced": 1
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false,
+          "windows": 18,
+          "silenced": 5
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false,
+          "windows": 14,
+          "silenced": 3
+        }
+      ]
+    },
+    {
+      "case": "echo-250ms-26db",
+      "delay_ms": 250,
+      "echo": "-26 dBFS",
+      "own_dbfs": -20.0,
+      "left_in": {
+        "echo_only_windows": 154,
+        "not_silenced": 18,
+        "share": 0.1169,
+        "energy_residual": 30.43882179260254,
+        "energy_before": 670.5029296875,
+        "energy_share": 0.0454
+      },
+      "wrongly_removed": {
+        "own_windows": 94,
+        "alone_windows": 29,
+        "silenced": 21,
+        "silenced_alone": 0,
+        "silenced_over_call": 21,
+        "share": 0.2234,
+        "energy_lost": 33.91230392456055,
+        "energy_total": 1121.570068359375,
+        "energy_share": 0.0302,
+        "utterances_fully_removed": [],
+        "utterances_partly_removed": [
+          "Great, thank you.",
+          "I will take the docs issue and the flaky test.",
+          "Betty leave, we are done for now.",
+          "No, it expired yesterday.",
+          "And send them to everyone."
+        ]
+      },
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false,
+          "windows": 10,
+          "silenced": 1
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false,
+          "windows": 8,
+          "silenced": 0
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false,
+          "windows": 24,
+          "silenced": 8
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true,
+          "windows": 20,
+          "silenced": 3
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false,
+          "windows": 18,
+          "silenced": 6
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false,
+          "windows": 14,
+          "silenced": 3
+        }
+      ]
+    },
+    {
+      "case": "echo-450ms-26db",
+      "delay_ms": 450,
+      "echo": "-26 dBFS",
+      "own_dbfs": -20.0,
+      "left_in": {
+        "echo_only_windows": 150,
+        "not_silenced": 17,
+        "share": 0.1133,
+        "energy_residual": 30.438766479492188,
+        "energy_before": 679.292236328125,
+        "energy_share": 0.0448
+      },
+      "wrongly_removed": {
+        "own_windows": 94,
+        "alone_windows": 25,
+        "silenced": 22,
+        "silenced_alone": 1,
+        "silenced_over_call": 21,
+        "share": 0.234,
+        "energy_lost": 26.132858276367188,
+        "energy_total": 1121.570068359375,
+        "energy_share": 0.0233,
+        "utterances_fully_removed": [],
+        "utterances_partly_removed": [
+          "Great, thank you.",
+          "Good idea.",
+          "I will take the docs issue and the flaky test.",
+          "Betty leave, we are done for now.",
+          "No, it expired yesterday.",
+          "And send them to everyone."
+        ]
+      },
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false,
+          "windows": 10,
+          "silenced": 1
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false,
+          "windows": 8,
+          "silenced": 1
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false,
+          "windows": 24,
+          "silenced": 7
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true,
+          "windows": 20,
+          "silenced": 4
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false,
+          "windows": 18,
+          "silenced": 8
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false,
+          "windows": 14,
+          "silenced": 1
+        }
+      ]
+    },
+    {
+      "case": "echo-250ms-32db",
+      "delay_ms": 250,
+      "echo": "-32 dBFS",
+      "own_dbfs": -20.0,
+      "left_in": {
+        "echo_only_windows": 151,
+        "not_silenced": 17,
+        "share": 0.1126,
+        "energy_residual": 7.666154861450195,
+        "energy_before": 168.36631774902344,
+        "energy_share": 0.0455
+      },
+      "wrongly_removed": {
+        "own_windows": 94,
+        "alone_windows": 30,
+        "silenced": 14,
+        "silenced_alone": 0,
+        "silenced_over_call": 14,
+        "share": 0.1489,
+        "energy_lost": 12.27496337890625,
+        "energy_total": 1121.570068359375,
+        "energy_share": 0.0109,
+        "utterances_fully_removed": [],
+        "utterances_partly_removed": [
+          "I will take the docs issue and the flaky test.",
+          "Betty leave, we are done for now.",
+          "No, it expired yesterday.",
+          "And send them to everyone."
+        ]
+      },
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false,
+          "windows": 10,
+          "silenced": 0
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false,
+          "windows": 8,
+          "silenced": 0
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false,
+          "windows": 24,
+          "silenced": 7
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true,
+          "windows": 20,
+          "silenced": 2
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false,
+          "windows": 18,
+          "silenced": 3
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false,
+          "windows": 14,
+          "silenced": 2
+        }
+      ]
+    },
+    {
+      "case": "echo-250ms-22db",
+      "delay_ms": 250,
+      "echo": "-22 dBFS",
+      "own_dbfs": -20.0,
+      "left_in": {
+        "echo_only_windows": 155,
+        "not_silenced": 16,
+        "share": 0.1032,
+        "energy_residual": 76.39232635498047,
+        "energy_before": 1684.4364013671875,
+        "energy_share": 0.0454
+      },
+      "wrongly_removed": {
+        "own_windows": 94,
+        "alone_windows": 29,
+        "silenced": 29,
+        "silenced_alone": 0,
+        "silenced_over_call": 29,
+        "share": 0.3085,
+        "energy_lost": 86.29218292236328,
+        "energy_total": 1121.570068359375,
+        "energy_share": 0.0769,
+        "utterances_fully_removed": [],
+        "utterances_partly_removed": [
+          "Great, thank you.",
+          "Good idea.",
+          "I will take the docs issue and the flaky test.",
+          "Betty leave, we are done for now.",
+          "No, it expired yesterday.",
+          "And send them to everyone."
+        ]
+      },
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false,
+          "windows": 10,
+          "silenced": 1
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false,
+          "windows": 8,
+          "silenced": 1
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false,
+          "windows": 24,
+          "silenced": 11
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true,
+          "windows": 20,
+          "silenced": 5
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false,
+          "windows": 18,
+          "silenced": 8
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false,
+          "windows": 14,
+          "silenced": 3
+        }
+      ]
+    },
+    {
+      "case": "soft-own-250ms-26db",
+      "delay_ms": 250,
+      "echo": "-26 dBFS",
+      "own_dbfs": -32.0,
+      "left_in": {
+        "echo_only_windows": 157,
+        "not_silenced": 18,
+        "share": 0.1146,
+        "energy_residual": 30.438819885253906,
+        "energy_before": 694.5559692382812,
+        "energy_share": 0.0438
+      },
+      "wrongly_removed": {
+        "own_windows": 91,
+        "alone_windows": 29,
+        "silenced": 38,
+        "silenced_alone": 0,
+        "silenced_over_call": 38,
+        "share": 0.4176,
+        "energy_lost": 20.73331069946289,
+        "energy_total": 70.72119140625,
+        "energy_share": 0.2932,
+        "utterances_fully_removed": [],
+        "utterances_partly_removed": [
+          "Great, thank you.",
+          "Good idea.",
+          "I will take the docs issue and the flaky test.",
+          "Betty leave, we are done for now.",
+          "No, it expired yesterday.",
+          "And send them to everyone."
+        ]
+      },
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false,
+          "windows": 10,
+          "silenced": 1
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false,
+          "windows": 8,
+          "silenced": 1
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false,
+          "windows": 23,
+          "silenced": 13
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true,
+          "windows": 19,
+          "silenced": 6
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false,
+          "windows": 17,
+          "silenced": 14
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false,
+          "windows": 14,
+          "silenced": 3
+        }
+      ]
+    }
+  ]
+}

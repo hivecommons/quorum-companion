@@ -3,11 +3,13 @@
 **Synthetic.** Every number here comes from text-to-speech voices on generated rooms, not from a
 consented recording. Under the owner's direction on
 [#148](https://github.com/hivecommons/quorum-companion/issues/148) (2026-12-21), the smart-turn and
-local-transcription scorecards run on this fixture without waiting for the real call. The results
-are recorded in `docs/design.md` ("Enablement decision" and "Local transcription") as synthetic
-and provisional under [#238](https://github.com/hivecommons/quorum-companion/issues/238). The
-real-call rerun stays on [#194](https://github.com/hivecommons/quorum-companion/issues/194)'s
-checklist, and the same scripts score that fixture once `prepare.sh` has made it.
+local-transcription scorecards run on this fixture without waiting for the real call, and under
+the owner's direction on [#201](https://github.com/hivecommons/quorum-companion/issues/201)
+(2026-12-24) so does the echo scorecard. The results are recorded in `docs/design.md`
+("Enablement decision", "Local transcription" and "Echo decision") as synthetic and provisional
+under [#238](https://github.com/hivecommons/quorum-companion/issues/238). The real-call rerun
+stays on [#194](https://github.com/hivecommons/quorum-companion/issues/194)'s checklist, and the
+same scripts score that fixture once `prepare.sh` has made it.
 
 ## Build the fixture
 
@@ -80,3 +82,42 @@ against the pins before use:
 - the ONNX Runtime 1.24.4 archive against the same script's pin;
 - faster-whisper `base.en`'s `model.bin` against the HuggingFace blob hash of
   Systran/faster-whisper-base.en.
+
+## Echo: the shipped suppression on a two-channel fixture (#201)
+
+```bash
+python3 scripts/synthetic-fixture/make-echo-fixture.py /tmp/fixture /tmp/echo-fixture --voices /path/to/piper-voices
+scripts/synthetic-fixture/score-echo.sh /tmp/echo-fixture --json out.json
+```
+
+`make-echo-fixture.py` builds the two channels from the existing project audio: the call channel
+is the fixture's quiet case as is, and the mic channel is the person's own speech (speaker B, two
+utterances alone in the call's gaps, three over the call — a "betty leave" among them — and one
+straddling a gap and the turn after it) mixed with the call delayed and attenuated the way laptop
+speakers reach a microphone. That path is a 2nd-order 250 Hz high-pass plus a 20 ms
+early-reflection tail at a quarter of the direct path's energy — not `make-fixture.py`'s `room()`,
+which is the far-conversation model and decorrelates a copy of its input to ~0.2, below the
+suppression's 0.6 match threshold. Seven cases: SPIKE-A's pure delayed copy as a calibration row,
+delays of 80/250/450 ms at −26 dBFS, levels of −32/−26/−22 dBFS at 250 ms, and the person at the
+soft speaker's −32 dBFS under a −26 dBFS echo (the quiet-under-echo limit). It needs no voice
+beyond the four the fixture itself uses (only speaker B is spoken here).
+
+`score-echo.sh` runs the ignored `echo_scorecard` test in `src-tauri/src/echo.rs` — the shipped
+suppressor, unchanged — over each case's two channels (`--standalone` compiles the same `echo.rs`
+through `scripts/spike-b/harness` on a machine that cannot build the app crate), then
+`score-echo.py` judges the bar's two directions against the fixture's ground truth: the
+duplicated call speech left in mic (windows that hold only the delayed call, and that echo's
+energy) and the person's own speech wrongly removed (own-speech windows silenced, alone and over
+the call split out, the own energy lost, and the utterances hit). The recorded numbers are in
+`results/echo/` and in `docs/design.md`'s "Echo decision".
+
+### How the recorded echo run was made
+
+The recorded run was on Linux (x86_64) without the Tauri system libraries and without a C
+toolchain, so neither the app crate nor `--standalone` (whose `reqwest` dependency needs one)
+could build. The `echo_scorecard` test ran from a scratch crate instead: a two-variant
+`audio::Channel` stub at the crate root and `src-tauri/src/echo.rs` included unchanged through
+`#[path]`, built for `x86_64-unknown-linux-musl` with `RUSTFLAGS="-C linker=rust-lld -C
+link-self-contained=y"` so the bundled `rust-lld` links it without `cc`. The fixture was built
+with the four fixture voices plus nothing else (speaker B is one of them), seed 201.
+

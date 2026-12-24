@@ -1,0 +1,55 @@
+Echo scorecard (SYNTHETIC, provisional under #238; the recording #194 hands over confirms)
+
+left in  = duplicated call speech in mic windows that hold only the delayed call:
+           the share not silenced, and the echo energy still present after suppression
+removed  = the person's own-speech windows silenced (alone / over the call), and the
+           own-speech energy lost; then the utterances fully or partly removed
+
+case                   delay   left in  energy  own win   removed   energy  utterances hit
+echo-250ms-pure         250ms      7.0%    0.0%       94   26/94       4.7%  Great, thank you., Good idea., I will take the docs issue and the flaky test., Betty leave, we are done for now., No, it expired yesterday., And send them to everyone.
+echo-80ms-26db           80ms      9.7%    2.9%       94   18/94       3.2%  I will take the docs issue and the flaky test., Betty leave, we are done for now., No, it expired yesterday., And send them to everyone.
+echo-250ms-26db         250ms     11.7%    4.5%       94   21/94       3.0%  Great, thank you., I will take the docs issue and the flaky test., Betty leave, we are done for now., No, it expired yesterday., And send them to everyone.
+echo-450ms-26db         450ms     11.3%    4.5%       94   22/94       2.3%  Great, thank you., Good idea., I will take the docs issue and the flaky test., Betty leave, we are done for now., No, it expired yesterday., And send them to everyone.
+echo-250ms-32db         250ms     11.3%    4.5%       94   14/94       1.1%  I will take the docs issue and the flaky test., Betty leave, we are done for now., No, it expired yesterday., And send them to everyone.
+echo-250ms-22db         250ms     10.3%    4.5%       94   29/94       7.7%  Great, thank you., Good idea., I will take the docs issue and the flaky test., Betty leave, we are done for now., No, it expired yesterday., And send them to everyone.
+soft-own-250ms-26db     250ms     11.5%    4.4%       91   38/91      29.3%  Great, thank you., Good idea., I will take the docs issue and the flaky test., Betty leave, we are done for now., No, it expired yesterday., And send them to everyone.
+TOTAL                           10.4%    3.9%      655  168/655      3.9%
+
+Own speech silenced while alone (no echo in the window): 1 of 655 own windows. Every own-speech utterance the suppression removed, fully or partly:
+  echo-250ms-pure: 1/10 windows, alone: Great, thank you.
+  echo-250ms-pure: 1/8 windows, alone: Good idea.
+  echo-250ms-pure: 11/24 windows, over the call: I will take the docs issue and the flaky test.
+  echo-250ms-pure: 3/20 windows, over the call, the leave phrase: Betty leave, we are done for now.
+  echo-250ms-pure: 7/18 windows, over the call: No, it expired yesterday.
+  echo-250ms-pure: 3/14 windows, over the call: And send them to everyone.
+  echo-80ms-26db: 9/24 windows, over the call: I will take the docs issue and the flaky test.
+  echo-80ms-26db: 1/20 windows, over the call, the leave phrase: Betty leave, we are done for now.
+  echo-80ms-26db: 5/18 windows, over the call: No, it expired yesterday.
+  echo-80ms-26db: 3/14 windows, over the call: And send them to everyone.
+  echo-250ms-26db: 1/10 windows, alone: Great, thank you.
+  echo-250ms-26db: 8/24 windows, over the call: I will take the docs issue and the flaky test.
+  echo-250ms-26db: 3/20 windows, over the call, the leave phrase: Betty leave, we are done for now.
+  echo-250ms-26db: 6/18 windows, over the call: No, it expired yesterday.
+  echo-250ms-26db: 3/14 windows, over the call: And send them to everyone.
+  echo-450ms-26db: 1/10 windows, alone: Great, thank you.
+  echo-450ms-26db: 1/8 windows, alone: Good idea.
+  echo-450ms-26db: 7/24 windows, over the call: I will take the docs issue and the flaky test.
+  echo-450ms-26db: 4/20 windows, over the call, the leave phrase: Betty leave, we are done for now.
+  echo-450ms-26db: 8/18 windows, over the call: No, it expired yesterday.
+  echo-450ms-26db: 1/14 windows, over the call: And send them to everyone.
+  echo-250ms-32db: 7/24 windows, over the call: I will take the docs issue and the flaky test.
+  echo-250ms-32db: 2/20 windows, over the call, the leave phrase: Betty leave, we are done for now.
+  echo-250ms-32db: 3/18 windows, over the call: No, it expired yesterday.
+  echo-250ms-32db: 2/14 windows, over the call: And send them to everyone.
+  echo-250ms-22db: 1/10 windows, alone: Great, thank you.
+  echo-250ms-22db: 1/8 windows, alone: Good idea.
+  echo-250ms-22db: 11/24 windows, over the call: I will take the docs issue and the flaky test.
+  echo-250ms-22db: 5/20 windows, over the call, the leave phrase: Betty leave, we are done for now.
+  echo-250ms-22db: 8/18 windows, over the call: No, it expired yesterday.
+  echo-250ms-22db: 3/14 windows, over the call: And send them to everyone.
+  soft-own-250ms-26db: 1/10 windows, alone: Great, thank you.
+  soft-own-250ms-26db: 1/8 windows, alone: Good idea.
+  soft-own-250ms-26db: 13/23 windows, over the call: I will take the docs issue and the flaky test.
+  soft-own-250ms-26db: 6/19 windows, over the call, the leave phrase: Betty leave, we are done for now.
+  soft-own-250ms-26db: 14/17 windows, over the call: No, it expired yesterday.
+  soft-own-250ms-26db: 3/14 windows, over the call: And send them to everyone.

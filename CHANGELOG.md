@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 📖 The echo suppression's judgement now has a synthetic row ([#201](https://github.com/hivecommons/quorum-companion/issues/201)): a two-channel fixture (the #148 synthetic fixture's quiet case as the call, the person's own speech mixed with that call delayed and attenuated the way laptop speakers reach a microphone) scored through the shipped suppression. The duplicated call speech is cut to 0.0–4.5% of its energy and 1.1–7.7% of the person's own energy is lost at normal level (29.3% for quiet speech under a loud echo, the known limit), so the 0.6 match threshold and the delay range stay as they are. Synthetic and provisional under [#238](https://github.com/hivecommons/quorum-companion/issues/238); the consented recording ([#194](https://github.com/hivecommons/quorum-companion/issues/194)) confirms it. No behaviour changed.
 - **Start the companion when I log in** in Settings, on macOS and Linux ([#270](https://github.com/hivecommons/quorum-companion/issues/270)): off by default, it registers the companion with the OS so it is already running when a call starts. On macOS it is the app's own login item (`SMAppService`; macOS may ask you to allow it in System Settings, General, Login Items); on Linux an XDG autostart entry in `~/.config/autostart`. A login launch is quiet: no window and no prompt until a call starts or you open the app. Turning the setting off removes the entry. Windows follows in a later release.
 
 ## 0.3.0 (2026-12-23)

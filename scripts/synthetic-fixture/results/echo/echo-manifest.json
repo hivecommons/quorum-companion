@@ -1,0 +1,449 @@
+{
+  "synthetic": true,
+  "seed": 201,
+  "fixture": "the #148 synthetic fixture (make-fixture.py); its quiet case is the call channel",
+  "call": {
+    "case": "quiet",
+    "file": "case-1-quiet.wav",
+    "turns": [
+      {
+        "start": 0.8,
+        "end": 2.908
+      },
+      {
+        "start": 4.408,
+        "end": 6.68
+      },
+      {
+        "start": 8.18,
+        "end": 12.72
+      },
+      {
+        "start": 14.22,
+        "end": 17.589
+      },
+      {
+        "start": 19.089,
+        "end": 22.838
+      },
+      {
+        "start": 24.338,
+        "end": 27.649
+      },
+      {
+        "start": 29.149,
+        "end": 31.094
+      },
+      {
+        "start": 32.594,
+        "end": 34.707
+      }
+    ],
+    "speech_dbfs": -20.0
+  },
+  "speaker_path": {
+    "model": "2nd-order 250 Hz high-pass plus a 20 ms early-reflection tail at 0.25 of the direct path's energy",
+    "note": "not room(): that is the far-conversation model and decorrelates a copy to ~0.2, below the suppression's match threshold"
+  },
+  "cases": [
+    {
+      "case": "echo-250ms-pure",
+      "delay_ms": 250,
+      "echo": "0.5 gain (SPIKE-A's case)",
+      "echo_dbfs": null,
+      "own_dbfs": -20.0,
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false
+        }
+      ]
+    },
+    {
+      "case": "echo-80ms-26db",
+      "delay_ms": 80,
+      "echo": "-26 dBFS",
+      "echo_dbfs": -26.0,
+      "own_dbfs": -20.0,
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false
+        }
+      ]
+    },
+    {
+      "case": "echo-250ms-26db",
+      "delay_ms": 250,
+      "echo": "-26 dBFS",
+      "echo_dbfs": -26.0,
+      "own_dbfs": -20.0,
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false
+        }
+      ]
+    },
+    {
+      "case": "echo-450ms-26db",
+      "delay_ms": 450,
+      "echo": "-26 dBFS",
+      "echo_dbfs": -26.0,
+      "own_dbfs": -20.0,
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false
+        }
+      ]
+    },
+    {
+      "case": "echo-250ms-32db",
+      "delay_ms": 250,
+      "echo": "-32 dBFS",
+      "echo_dbfs": -32.0,
+      "own_dbfs": -20.0,
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false
+        }
+      ]
+    },
+    {
+      "case": "echo-250ms-22db",
+      "delay_ms": 250,
+      "echo": "-22 dBFS",
+      "echo_dbfs": -22.0,
+      "own_dbfs": -20.0,
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false
+        }
+      ]
+    },
+    {
+      "case": "soft-own-250ms-26db",
+      "delay_ms": 250,
+      "echo": "-26 dBFS",
+      "echo_dbfs": -26.0,
+      "own_dbfs": -32.0,
+      "utterances": [
+        {
+          "text": "Great, thank you.",
+          "kind": "gap",
+          "start": 3.058,
+          "end": 4.056,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "Good idea.",
+          "kind": "gap",
+          "start": 12.87,
+          "end": 13.567,
+          "over_call": false,
+          "leave": false
+        },
+        {
+          "text": "I will take the docs issue and the flaky test.",
+          "kind": "over",
+          "start": 15.22,
+          "end": 17.554,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "Betty leave, we are done for now.",
+          "kind": "over",
+          "start": 25.538,
+          "end": 27.442,
+          "over_call": true,
+          "leave": true
+        },
+        {
+          "text": "No, it expired yesterday.",
+          "kind": "over",
+          "start": 29.549,
+          "end": 31.232,
+          "over_call": true,
+          "leave": false
+        },
+        {
+          "text": "And send them to everyone.",
+          "kind": "straddle",
+          "start": 31.894,
+          "end": 33.148,
+          "over_call": true,
+          "leave": false
+        }
+      ]
+    }
+  ]
+}
