@@ -64,6 +64,10 @@ tauri = { version = "2", features = ["tray-icon"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+# Start at login on Windows (autostart.rs, #270): the per-user Run entry in HKCU. winreg is
+# already in the lockfile (embed-resource, a build dependency of tauri-build, pulls it there),
+# so this adds no new crate.
+winreg = "0.56"
 
 [profile.release]
 lto = true

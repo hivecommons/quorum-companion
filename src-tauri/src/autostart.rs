@@ -11,7 +11,12 @@
 //!   the binary inside its temporary mount. `TryExec` makes desktops skip it once the app is
 //!   uninstalled, and every launch rewrites it with the current path, so a moved AppImage or an
 //!   update does not leave it pointing at an old one.
-//! - Windows: not offered yet; it follows in its own change, with the installer's uninstall step.
+//! - Windows: a per-user Run entry, `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` under
+//!   the product name, that runs the companion with [`QUIET_ARG`] (a login launch on Windows
+//!   gets arguments, unlike macOS). The `.msi` deletes the entry when it is uninstalled
+//!   (`src-tauri/wix/remove-login-run-entry.wxs`) and keeps it through an update in place; a
+//!   portable `.zip` has no installer, so its entry is turned off in Settings or removed in Task
+//!   Manager's Startup list, as the README's removal checklist says.
 //!
 //! A login launch starts quietly: the window stays hidden (the detector still runs, and a call
 //! brings the window forward as it always does), nothing prompts, and opening the app shows the
@@ -22,8 +27,20 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-/// The argument a Linux login launch carries, so the companion starts with its window hidden.
+/// The argument a Linux or Windows login launch carries, so the companion starts with its window
+/// hidden.
 pub const QUIET_ARG: &str = "--autostart";
+
+/// The per-user Run key (Windows) the start-at-login entry lives in. The `.msi`'s uninstall step
+/// (`src-tauri/wix/remove-login-run-entry.wxs`) deletes the same value from the same key — the
+/// docs-claims CI test keeps the two in step.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// The Run entry's value name (Windows): the product name, as Task Manager's Startup list shows
+/// it. `src-tauri/wix/remove-login-run-entry.wxs` must name the same value.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const RUN_VALUE_NAME: &str = "Quorum Companion";
 
 /// The XDG autostart entry's file name: the bundle identifier, as the spec suggests.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -207,6 +224,104 @@ mod platform {
     }
 }
 
+/// The Run entry's command (Windows): the app's path in double quotes — it contains spaces
+/// (`Program Files`), and a Windows path cannot itself contain a double quote, so quoting is
+/// always safe; the check keeps a contrived path from producing a command that starts something
+/// else — then [`QUIET_ARG`], so a login launch starts with its window hidden as on Linux.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn run_command(exe: &Path) -> Result<String, String> {
+    let path = exe
+        .to_str()
+        .ok_or("the app's path is not valid UTF-8, so no autostart entry can name it")?;
+    if path.contains('"') {
+        return Err("the app's path contains a double quote".into());
+    }
+    Ok(format!("\"{path}\" {QUIET_ARG}"))
+}
+
+#[cfg(target_os = "windows")]
+mod platform {
+    use super::{RUN_KEY, RUN_VALUE_NAME, Status, run_command};
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+
+    fn hkcu() -> RegKey {
+        RegKey::predef(HKEY_CURRENT_USER)
+    }
+
+    /// The entry's command under `key`, or `None` when the key or the value is not there. The
+    /// tests point this at a scratch key instead of the Run key, so they never touch the real
+    /// startup entry of the machine running them.
+    pub fn command(hkcu: &RegKey, key: &str) -> Result<Option<String>, String> {
+        let run = match hkcu.open_subkey(key) {
+            Ok(run) => run,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        match run.get_value::<String, _>(RUN_VALUE_NAME) {
+            Ok(command) => Ok(Some(command)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn write(hkcu: &RegKey, key: &str, command: &str) -> Result<(), String> {
+        // The Run key always exists; create_subkey only opens it, and creates the intermediate
+        // keys when the tests point this at a scratch path of their own.
+        let (run, _) = hkcu.create_subkey(key).map_err(|e| e.to_string())?;
+        run.set_value(RUN_VALUE_NAME, &command).map_err(|e| e.to_string())
+    }
+
+    pub fn remove(hkcu: &RegKey, key: &str) -> Result<(), String> {
+        let run = match hkcu.open_subkey_with_flags(key, KEY_SET_VALUE) {
+            Ok(run) => run,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.to_string()),
+        };
+        match run.delete_value(RUN_VALUE_NAME) {
+            Ok(()) => Ok(()),
+            // Removing an entry that is not there is already off, not an error (as on macOS).
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn launched_as_login_item() -> bool {
+        // The Run entry carries QUIET_ARG, which launched_at_login already checks.
+        false
+    }
+
+    pub fn status() -> Result<Status, String> {
+        Ok(Status {
+            supported: true,
+            enabled: command(&hkcu(), RUN_KEY)?.is_some(),
+            needs_approval: false,
+        })
+    }
+
+    pub fn set(enabled: bool) -> Result<(), String> {
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            write(&hkcu(), RUN_KEY, &run_command(&exe)?)
+        } else {
+            remove(&hkcu(), RUN_KEY)
+        }
+    }
+
+    pub fn refresh() -> Result<(), String> {
+        // An update in place keeps the install path, but a portable .zip can move: an existing
+        // entry is rewritten with this launch's path, as on Linux, and never created.
+        if let Some(current) = command(&hkcu(), RUN_KEY)? {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let wanted = run_command(&exe)?;
+            if current != wanted {
+                write(&hkcu(), RUN_KEY, &wanted)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     use super::Status;
@@ -313,7 +428,7 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 mod platform {
     use super::Status;
 
@@ -434,5 +549,41 @@ mod tests {
         assert_eq!(fourcc(b"oapp"), 0x6F61_7070); // kAEOpenApplication
         assert_eq!(fourcc(b"prop"), 0x7072_6F70); // keyAEPropData
         assert_eq!(fourcc(b"lgit"), 0x6C67_6974); // keyAELaunchedAsLogInItem
+    }
+
+    #[test]
+    fn the_run_entry_quotes_the_path_and_adds_the_quiet_argument() {
+        let exe = Path::new(r"C:\Program Files\Quorum Companion\Quorum Companion.exe");
+        assert_eq!(
+            run_command(exe).unwrap(),
+            r#""C:\Program Files\Quorum Companion\Quorum Companion.exe" --autostart"#
+        );
+        // A quote in the path would end the quoted program early and start something else.
+        assert!(run_command(Path::new(r#"C:\a"b\Quorum Companion.exe"#)).is_err());
+    }
+
+    /// The real registry plumbing, against a scratch key of the app's own rather than the Run
+    /// key, so the machine running the test keeps its real startup entry. Runs on the Windows CI
+    /// job; the quiet-launch and command-shape halves are the platform-neutral tests above.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_run_entry_round_trips_on_a_scratch_key() {
+        use winreg::RegKey;
+        use winreg::enums::HKEY_CURRENT_USER;
+
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let parent = r"Software\dev.hivecommons.quorum-companion";
+        let scratch = format!(r"{parent}\run-entry-test-{}", std::process::id());
+        let _ = hkcu.delete_subkey(&scratch); // a failed earlier run may have left it
+
+        assert_eq!(platform::command(&hkcu, &scratch).unwrap(), None);
+        let command = r#""C:\Program Files\Quorum Companion\Quorum Companion.exe" --autostart"#;
+        platform::write(&hkcu, &scratch, command).unwrap();
+        assert_eq!(platform::command(&hkcu, &scratch).unwrap().as_deref(), Some(command));
+        platform::remove(&hkcu, &scratch).unwrap();
+        assert_eq!(platform::command(&hkcu, &scratch).unwrap(), None);
+        // Removing an entry that is not there is already off, not an error.
+        platform::remove(&hkcu, &scratch).unwrap();
+        let _ = hkcu.delete_subkey(&scratch);
     }
 }

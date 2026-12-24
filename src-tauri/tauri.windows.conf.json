@@ -3,6 +3,12 @@
   "bundle": {
     "resources": {
       "smart-turn/onnxruntime.dll": "smart-turn/onnxruntime.dll"
+    },
+    "windows": {
+      "wix": {
+        "fragmentPaths": ["wix/remove-login-run-entry.wxs"],
+        "componentGroupRefs": ["QuorumLoginRunEntryCleanup"]
+      }
     }
   }
 }

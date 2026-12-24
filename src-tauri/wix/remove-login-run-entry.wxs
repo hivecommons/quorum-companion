@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Start at login on Windows (#270): the app writes its per-user Run entry at runtime
+  (src-tauri/src/autostart.rs, value name "Quorum Companion" — keep the two in step; the
+  docs-claims CI test checks it). This fragment is the installer's half of "uninstalling leaves
+  no entry behind", the step that kept Windows out of the first change: when the .msi is
+  uninstalled, the custom action deletes that value from the HKCU hive of the user doing the
+  uninstalling. It does not run while a newer .msi removes this one (Windows Installer sets
+  UPGRADINGPRODUCTCODE then), so an update in place keeps the entry — the update story the
+  design doc's "Residency decision" records. A user other than the one who uninstalls turns the
+  setting off in the app or removes the entry in Task Manager's Startup list, as the README's
+  removal checklist says; the entry is also inert once the app is gone, since it names the
+  uninstalled executable.
+
+  WiX links a fragment only when something in it is referenced, so the marker component gives
+  tauri.windows.conf.json's componentGroupRefs something to pull in; it writes one harmless
+  per-machine value recording that the cleanup is installed.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <ComponentGroup Id="QuorumLoginRunEntryCleanup">
+      <!-- Win64 because the companion ships 64-bit Windows only (scripts/build-windows.sh
+           accepts x64 and arm64 targets), and a 32-bit component in a 64-bit directory fails
+           ICE80 validation. -->
+      <Component Id="QuorumLoginRunEntryCleanup" Guid="E5B6E74B-9BDD-4294-AAFE-3007BFC7E2B6" Directory="INSTALLDIR" Win64="yes">
+        <RegistryValue Root="HKLM" Key="Software\dev.hivecommons.quorum-companion" Name="LoginRunEntryCleanup" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+    <CustomAction Id="QuorumRemoveLoginRunEntry"
+                  Directory="INSTALLDIR"
+                  ExeCommand="&quot;[SystemFolder]reg.exe&quot; delete &quot;HKCU\Software\Microsoft\Windows\CurrentVersion\Run&quot; /v &quot;Quorum Companion&quot; /f"
+                  Execute="immediate"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="QuorumRemoveLoginRunEntry" Before="RemoveFiles">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

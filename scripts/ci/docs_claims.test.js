@@ -660,3 +660,42 @@ test("front-door.md's listing claims rest on the README facts they name", () => 
     "docs/front-door.md's project card and llms.txt line name different docs URLs — keep one"
   );
 });
+
+test("the .msi's uninstall removes the same Run entry autostart.rs writes", () => {
+  // Start at login on Windows (#270) writes a per-user Run entry at runtime
+  // (src-tauri/src/autostart.rs); the design doc's "Residency decision" claims the .msi's
+  // uninstall removes it, which rests on the WiX fragment deleting the same value name from
+  // the same key — and on the Windows bundle config still pulling that fragment in. WiX
+  // drops an unreferenced fragment without a word, so a dropped reference is silently no
+  // cleanup at all.
+  const rust = read("src-tauri/src/autostart.rs");
+  const valueName = rust.match(/RUN_VALUE_NAME: &str = "([^"]+)"/);
+  const runKey = rust.match(/RUN_KEY: &str = r"([^"]+)"/);
+  assert.ok(
+    valueName !== null && runKey !== null,
+    'src-tauri/src/autostart.rs no longer names its Run entry constants — keep them greppable, ' +
+      "the .msi's uninstall step must name the same value"
+  );
+
+  const conf = read("src-tauri/tauri.windows.conf.json");
+  const fragment = conf.match(/"fragmentPaths": \[\s*"([^"]+)"/);
+  const group = conf.match(/"componentGroupRefs": \[\s*"([^"]+)"/);
+  assert.ok(
+    fragment !== null && group !== null,
+    "src-tauri/tauri.windows.conf.json no longer pulls in the login-run-entry WiX fragment — " +
+      "an unreferenced fragment is dropped from the .msi, so uninstalling would leave the Run " +
+      "entry behind (#270)"
+  );
+
+  const wxs = read(`src-tauri/${fragment[1]}`);
+  assert.ok(
+    wxs.includes(`HKCU\\${runKey[1]}`) && wxs.includes(`/v &quot;${valueName[1]}&quot;`),
+    `src-tauri/${fragment[1]} does not delete the value "${valueName[1]}" from ` +
+      `"HKCU\\${runKey[1]}" that src-tauri/src/autostart.rs writes — change the two together`
+  );
+  assert.ok(
+    wxs.includes(`Id="${group[1]}"`),
+    `src-tauri/tauri.windows.conf.json references component group "${group[1]}", which ` +
+      `src-tauri/${fragment[1]} does not define — the fragment would fail the .msi build`
+  );
+});
