@@ -241,9 +241,9 @@ fn run_command(exe: &Path) -> Result<String, String> {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use super::{RUN_KEY, RUN_VALUE_NAME, Status, run_command};
-    use winreg::RegKey;
+    use super::{run_command, Status, RUN_KEY, RUN_VALUE_NAME};
     use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::RegKey;
 
     fn hkcu() -> RegKey {
         RegKey::predef(HKEY_CURRENT_USER)
@@ -269,7 +269,8 @@ mod platform {
         // The Run key always exists; create_subkey only opens it, and creates the intermediate
         // keys when the tests point this at a scratch path of their own.
         let (run, _) = hkcu.create_subkey(key).map_err(|e| e.to_string())?;
-        run.set_value(RUN_VALUE_NAME, &command).map_err(|e| e.to_string())
+        run.set_value(RUN_VALUE_NAME, &command)
+            .map_err(|e| e.to_string())
     }
 
     pub fn remove(hkcu: &RegKey, key: &str) -> Result<(), String> {
@@ -568,8 +569,8 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn the_run_entry_round_trips_on_a_scratch_key() {
-        use winreg::RegKey;
         use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
 
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let parent = r"Software\dev.hivecommons.quorum-companion";
@@ -579,7 +580,10 @@ mod tests {
         assert_eq!(platform::command(&hkcu, &scratch).unwrap(), None);
         let command = r#""C:\Program Files\Quorum Companion\Quorum Companion.exe" --autostart"#;
         platform::write(&hkcu, &scratch, command).unwrap();
-        assert_eq!(platform::command(&hkcu, &scratch).unwrap().as_deref(), Some(command));
+        assert_eq!(
+            platform::command(&hkcu, &scratch).unwrap().as_deref(),
+            Some(command)
+        );
         platform::remove(&hkcu, &scratch).unwrap();
         assert_eq!(platform::command(&hkcu, &scratch).unwrap(), None);
         // Removing an entry that is not there is already off, not an error.
