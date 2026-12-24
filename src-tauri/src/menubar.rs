@@ -86,8 +86,8 @@ fn dot_rgba(rgb: [u8; 3]) -> Vec<u8> {
 
 /// The dot as the tray takes it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn dot(rgb: [u8; 3]) -> tauri::Image<'static> {
-    tauri::Image::new_owned(dot_rgba(rgb), SIZE, SIZE)
+fn dot(rgb: [u8; 3]) -> tauri::image::Image<'static> {
+    tauri::image::Image::new_owned(dot_rgba(rgb), SIZE, SIZE)
 }
 
 /// Turns the mode on or off: on, the app becomes a menu-bar app; off, it returns to the

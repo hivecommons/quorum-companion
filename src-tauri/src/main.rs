@@ -858,7 +858,7 @@ fn main() {
         // under the red menu-bar indicator. With the mode off, closing the window keeps
         // quitting the app, as it always did.
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let menu_bar = config_dir(window.app_handle())
                     .map(|d| settings::load(&d).settings.menu_bar_only)
                     .unwrap_or(false);
