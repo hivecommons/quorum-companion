@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "quorum-capture"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "quorum-capture-common",
  "serde_json",
@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "quorum-capture-common"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]

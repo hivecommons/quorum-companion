@@ -62,7 +62,12 @@ signal, not a gate: fix it before the next cut, not during it.
    gate, not the quality bar: the feature decisions (smart-turn
    [#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in
    [#154](https://github.com/hivecommons/quorum-companion/issues/154)) are
-   judged on their own evidence and their toggles can stay off. The one exception is a
+   judged on their own evidence and their toggles can stay off.
+   v0.3.0 was cut without the report, by the owner's one-time decision
+   recorded on [#153](https://github.com/hivecommons/quorum-companion/issues/153)
+   (2026-12-23); this gate holds the release after v0.3.0, and the report it
+   waits on is still the one tracked on
+   [#194](https://github.com/hivecommons/quorum-companion/issues/194). The one standing exception is a
    security patch — [Cut a security patch](#cut-a-security-patch) below waives this gate
    and records the waiver on the release.
 2. **The signing identity is in place.** All three `MACOS_SIGNING_*` secrets,
@@ -73,7 +78,9 @@ signal, not a gate: fix it before the next cut, not during it.
    to avoid (see [macos-signing.md](macos-signing.md); the decision is
    recorded on
    [#153](https://github.com/hivecommons/quorum-companion/issues/153)). Set
-   the secrets before tagging, not after.
+   the secrets before tagging, not after. v0.3.0 is such a deliberate ad-hoc
+   release (the owner's decision on #153, 2026-12-23). The decision covers that
+   release only: the release after v0.3.0 waits for the self-signed identity.
 3. **Nothing is half-landed.** Everything under "Unreleased" in
    [CHANGELOG.md](../CHANGELOG.md) ships in this release, so anything that
    should ride it is merged before the bump retitles the section. A security
@@ -163,7 +170,7 @@ this, as its option A, and this runbook adopts it — cut like this:
 
 1. **Branch from the last release tag, not the tip.** The patch is
    `vX.Y.(Z+1)` — one patch version above the release the fix applies to
-   (`v0.2.0`'s is `v0.2.1`) — branched from that release's tag with the fix
+   (`v0.3.0`'s is `v0.3.1`) — branched from that release's tag with the fix
    commits cherry-picked onto it. Never cut it from `main`'s tip: the tip
    carries every half-landed feature under "Unreleased" that gate 3 exists to
    hold back, and a security release that also ships feature work is a
@@ -411,7 +418,8 @@ is a signal, not a new gate: gate 1 keeps waiting on the report either way,
 and the security-patch path is unaffected.
 
 Cycle 1's item ([#194](https://github.com/hivecommons/quorum-companion/issues/194))
-also records the shared fixture, the resource-envelope stretches and the
+stayed open across the v0.3.0 cut and serves as the item for the release after
+it, so that cut opened no second one. It also records the shared fixture, the resource-envelope stretches and the
 overlap evidence, because one call served them all; a later cycle's item
 needs only the call and its report, unless a waiting decision asks for the
 fixture again. The loop stops being the only signal when the first outside

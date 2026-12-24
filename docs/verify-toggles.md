@@ -2,7 +2,7 @@
 
 The verification procedures ([macOS](verify-macos.md), [Windows](verify-windows.md), [Linux](verify-linux.md)) verify the default settings and end by saying that a report which also tries the off-by-default toggles is welcome under Notes. This page is the procedure for that: how to turn each toggle on, what success looks like, what a failure looks like, and what the hive must have first. None of it is required for a "verified on a real call" verdict — it is opt-in, on top of a run of the default-settings procedure — and what it produces feeds the decisions the toggles' defaults wait on: smart-turn and local transcription on [#148](https://github.com/hivecommons/quorum-companion/issues/148), barge-in on [#154](https://github.com/hivecommons/quorum-companion/issues/154), the macOS voice-processing experiment on [#201](https://github.com/hivecommons/quorum-companion/issues/201), the release that ships them on [#153](https://github.com/hivecommons/quorum-companion/issues/153). The echo suppression is not a further toggle: it is on with "Clean up audio on this computer before sending it" and belongs to the default-settings procedure itself, the laptop-speakers step in section D of the verify docs, whose results templates have a row for it (a headset run records n/a there).
 
-All of these toggles are unreleased (v0.2.0 has none of them): use a build of current `main` — the `release-*` artifact of a dry run of the release workflow, the same one sections D and E of the verify docs ask for. On a v0.2.0 build record them as n/a.
+All of these toggles ship, off by default, in v0.3.0, the current release: use that build. v0.2.0 and earlier have none of them.
 
 ## Before you start: what the hive needs
 

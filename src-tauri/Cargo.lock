@@ -2855,14 +2855,14 @@ dependencies = [
 
 [[package]]
 name = "quorum-capture-common"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "quorum-companion"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "keyring",
  "libc",
