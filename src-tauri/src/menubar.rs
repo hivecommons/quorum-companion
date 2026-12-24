@@ -111,7 +111,7 @@ mod platform {
     use super::{dot, tooltip, IDLE_RGB, LISTENING, LISTENING_RGB};
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
-    use tauri::{AppHandle, ActivationPolicy};
+    use tauri::{ActivationPolicy, AppHandle};
 
     /// The tray's id: the one tray the mode has, found again by Save presses and session stops.
     const TRAY_ID: &str = "quorum-companion";
@@ -177,7 +177,11 @@ mod platform {
                 _ => {}
             })
             .on_tray_icon_event(move |_tray, event| {
-                if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    ..
+                } = event
+                {
                     crate::show_main(&click);
                 }
             })
@@ -238,7 +242,10 @@ mod tests {
         let mid = SIZE / 2;
         assert_eq!(pixel(&rgba, mid, mid), [0xC9, 0x8A, 0x00, 0xFF]);
         assert_ne!(IDLE_RGB, LISTENING_RGB);
-        assert_ne!(pixel(&rgba, mid, mid), pixel(&dot_rgba(LISTENING_RGB), mid, mid));
+        assert_ne!(
+            pixel(&rgba, mid, mid),
+            pixel(&dot_rgba(LISTENING_RGB), mid, mid)
+        );
     }
 
     #[test]
