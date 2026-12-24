@@ -65,6 +65,11 @@
       <p id="start-at-login-status" class="hint" role="status"></p>
       <p class="hint">Off by default, and it takes effect at once (no Save needed). When on, the companion starts quietly at login: no window and no prompt, just call detection, and the window comes forward when a call starts or when you open the app. Turning it off removes the login entry. On macOS it is the app's login item (System Settings, General, Login Items, where macOS may ask you to allow it); on Linux it is an autostart entry in <code>~/.config/autostart</code>. Not yet available on Windows: launch the app before a call there.</p>
     </div>
+    <div id="menubar-section" hidden>
+      <h2>Menu bar</h2>
+      <label class="check"><input id="menu-bar-only" type="checkbox"> Live in the menu bar, with no Dock icon or window until opened</label>
+      <p class="hint">Off by default, macOS only; Save applies it. When on, the companion lives in the menu bar as a dot: no Dock icon, and closing the window hides it — the app keeps running, and Quit moves to the dot's menu (click the dot, or right-click it). The dot is the red "Betty is listening" indicator while Betty listens: it stays red for the whole capture, window closed included, and a call still opens the window with the consent prompt, exactly as before. Windows and Linux keep the window model: Windows' notification area can tuck an icon into its hidden overflow and many Linux desktops have no tray at all, so the always-visible indicator cannot be promised there.</p>
+    </div>
     <h2>About</h2>
     <p class="hint">Quorum Companion (Apache-2.0), from <a href="https://github.com/hivecommons/quorum-companion" target="_blank" rel="noopener">Hive Commons</a>. Speech detection by Silero VAD (MIT) and noise suppression by RNNoise (BSD-3-Clause). Local transcription, when you turn it on, uses the Parakeet TDT 0.6B v3 model (Copyright (c) NVIDIA Corporation, CC-BY-4.0, downloaded on first use) through code adapted from Meetily (MIT) and ONNX Runtime (MIT). See the NOTICE file in the repository for the full attributions.</p>
   </section>

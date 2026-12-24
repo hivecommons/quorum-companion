@@ -24,7 +24,7 @@ use crate::diagnostics::{self, Component, Kind};
 use crate::hive::{Hive, HiveError, Speech, StartRequest};
 use crate::parakeet::{self, TextSegment};
 use crate::{
-    client, config_dir, denoise, echo, fault, helper_command, hive_fault, record_fault,
+    client, config_dir, denoise, echo, fault, helper_command, hive_fault, menubar, record_fault,
     resource_dir, settings, smart_turn, spawn_helper, speech, tone, turn, AppState, SessionView,
 };
 
@@ -245,6 +245,9 @@ pub(crate) fn start_blocking(
         helper,
         helper_stdin: stdin,
     });
+    // #270: the menu-bar dot is the "Betty is listening" indicator when the menu-bar-only mode
+    // is on, so it goes red here, for the whole capture, on every path that stores a session.
+    menubar::set_listening(&app, true);
     let _ = app.emit("session-started", view.clone());
     Ok(view)
 }
@@ -1450,6 +1453,10 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
         Err(_) => None,
     };
     let Some(mut session) = session else { return };
+    // #270: the capture is over, so the menu-bar indicator leaves its listening red — the one
+    // stop path every ending funnels through (Stop, the hive ending the meeting, a helper that
+    // stopped on its own, quitting the app).
+    menubar::set_listening(app, false);
     session.stop.store(true, Ordering::SeqCst);
     drop(session.helper_stdin.take());
     let _ = session.helper.kill();

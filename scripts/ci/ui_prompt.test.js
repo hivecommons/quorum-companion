@@ -45,7 +45,12 @@ async function loadWindow(overrides = {}) {
     return elements.get(id);
   };
   const replies = {
-    get_settings: { hive_url: "https://h.example", has_token: true },
+    get_settings: {
+      hive_url: "https://h.example",
+      has_token: true,
+      menu_bar_only: false,
+      menu_bar_supported: true,
+    },
     list_outputs: [],
     list_apps: [],
     current_session: null,
@@ -446,4 +451,38 @@ test("a refused Start at login change puts the box back and says why", async () 
     $("start-at-login-status").textContent,
     "cannot write the autostart entry: permission denied",
   );
+});
+
+// #270: the menu-bar-only mode is a saved preference (unlike Start at login, which is the OS's
+// own registration), shown only where the build offers it.
+test("the menu-bar section follows the saved setting and hides where unsupported", async () => {
+  const on = await loadWindow({
+    get_settings: {
+      hive_url: "https://h.example",
+      has_token: true,
+      menu_bar_only: true,
+      menu_bar_supported: true,
+    },
+  });
+  assert.strictEqual(on.$("menubar-section").hidden, false);
+  assert.strictEqual(on.$("menu-bar-only").checked, true);
+  const elsewhere = await loadWindow({
+    get_settings: {
+      hive_url: "https://h.example",
+      has_token: true,
+      menu_bar_only: false,
+      menu_bar_supported: false,
+    },
+  });
+  assert.strictEqual(elsewhere.$("menubar-section").hidden, true);
+});
+
+test("Save sends the menu-bar toggle under the key Tauri derives from menu_bar_only", async () => {
+  const { $, click, calls } = await loadWindow();
+  $("menu-bar-only").checked = true;
+  await click("save-settings");
+  const saved = calls.find((c) => c.command === "save_settings");
+  assert.ok(saved, "save_settings was invoked");
+  assert.strictEqual(saved.args.menuBarOnly, true);
+  assert.ok(!("menu_bar_only" in saved.args));
 });

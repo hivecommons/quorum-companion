@@ -54,6 +54,12 @@ pub struct Settings {
     /// it is easy to turn off.
     #[serde(default = "default_true")]
     pub check_for_updates: bool,
+    /// Live in the macOS menu bar instead of the Dock, with no window until opened (menubar.rs,
+    /// #270). Off by default, macOS only for now; on the other platforms it is a preference
+    /// nothing reads. Unlike start at login it is stored here, because a window model is the
+    /// app's own state, not an OS registration that could be the truth of the setting.
+    #[serde(default)]
+    pub menu_bar_only: bool,
 }
 
 fn default_true() -> bool {
@@ -204,6 +210,7 @@ mod tests {
             smart_turn: true,
             transcribe_locally: true,
             check_for_updates: false,
+            menu_bar_only: true,
         };
         save(&dir, &s).unwrap();
         assert_eq!(load(&dir).settings, s);
@@ -224,12 +231,16 @@ mod tests {
         assert!(!load(&dir).settings.transcribe_locally);
         // ...and the update check stays on for settings that predate it.
         assert!(load(&dir).settings.check_for_updates);
+        // ...and the menu-bar mode stays off: it is opt-in, so settings that predate it keep
+        // the ordinary windowed app (#270).
+        assert!(!load(&dir).settings.menu_bar_only);
         // A missing file gets the same defaults.
         let fresh = std::env::temp_dir().join(format!("qc-settings-fresh-{}", std::process::id()));
         let _ = fs::remove_dir_all(&fresh);
         assert!(load(&fresh).settings.noise_suppression);
         assert!(!load(&fresh).settings.smart_turn);
         assert!(load(&fresh).settings.check_for_updates);
+        assert!(!load(&fresh).settings.menu_bar_only);
         assert_eq!(
             load(&fresh).settings.vad_threshold,
             crate::denoise::DEFAULT_VAD_THRESHOLD

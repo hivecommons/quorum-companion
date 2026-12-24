@@ -36,6 +36,10 @@ async function loadSettings() {
   $("smart-turn").checked = s.smart_turn;
   $("transcribe-locally").checked = s.transcribe_locally;
   $("check-updates").checked = s.check_for_updates;
+  // The menu-bar-only mode (#270) is an ordinary saved preference; the section stays hidden on
+  // a platform this build does not offer the mode on, like Start at login on Windows.
+  $("menubar-section").hidden = !s.menu_bar_supported;
+  $("menu-bar-only").checked = s.menu_bar_only;
   speechDevice = s.speech_device || "";
   selectOutput(speechDevice);
   $("settings").hidden = Boolean(s.hive_url && s.has_token);
@@ -65,6 +69,7 @@ async function saveSettings() {
       smartTurn: $("smart-turn").checked,
       transcribeLocally: $("transcribe-locally").checked,
       checkForUpdates: $("check-updates").checked,
+      menuBarOnly: $("menu-bar-only").checked,
       speechDevice: $("speech-device").value,
       token: token ? token : null,
     });

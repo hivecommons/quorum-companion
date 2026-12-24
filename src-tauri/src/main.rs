@@ -24,6 +24,7 @@ mod denoise;
 mod diagnostics;
 mod echo;
 mod hive;
+mod menubar;
 mod ort_runtime;
 mod parakeet;
 #[cfg(test)]
@@ -77,6 +78,12 @@ struct SettingsView {
     smart_turn: bool,
     transcribe_locally: bool,
     check_for_updates: bool,
+    /// The menu-bar-only mode (#270): off by default, macOS only for now, saved like every
+    /// other preference (unlike start at login, which is the OS's own registration).
+    menu_bar_only: bool,
+    /// Whether this build offers the menu-bar-only mode; the window hides the setting where
+    /// it does not, as it does for start at login on Windows.
+    menu_bar_supported: bool,
     has_token: bool,
     /// Why the credential store could not be read, when it could not: a locked or unavailable
     /// keyring is its own answer, not "no token saved" (#338).
@@ -286,6 +293,8 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         smart_turn: s.smart_turn,
         transcribe_locally: s.transcribe_locally,
         check_for_updates: s.check_for_updates,
+        menu_bar_only: s.menu_bar_only,
+        menu_bar_supported: menubar::SUPPORTED,
         has_token,
         token_error,
         settings_error: loaded.error,
@@ -306,6 +315,7 @@ fn save_settings(
     smart_turn: bool,
     transcribe_locally: bool,
     check_for_updates: bool,
+    menu_bar_only: bool,
     token: Option<String>,
 ) -> Result<SettingsView, String> {
     let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
@@ -323,10 +333,19 @@ fn save_settings(
             smart_turn,
             transcribe_locally,
             check_for_updates,
+            menu_bar_only,
         },
     )?;
     if let Some(t) = token {
         settings::set_token(&url, &t)?;
+    }
+    // The window model follows the setting at once: on, the app moves into the menu bar; off,
+    // it returns to the ordinary windowed app. The preference is saved either way, so a mode
+    // that cannot be applied is still retried at the next launch — but the person who pressed
+    // Save is told it did not take, and the diagnostics log records why.
+    if let Err(e) = menubar::apply(&app, menu_bar_only) {
+        fault(&app, Component::Config, Kind::Config, "menu bar mode", &e);
+        return Err(e);
     }
     get_settings(app)
 }
@@ -348,9 +367,10 @@ fn set_start_at_login(app: AppHandle, enabled: bool) -> Result<autostart::Status
     status
 }
 
-/// Brings the window forward. A launch that is not a quiet login launch (#270) and the macOS
-/// Dock reopen use it; the window starts hidden (tauri.conf.json) until one of them shows it.
-fn show_main(app: &AppHandle) {
+/// Brings the window forward. A launch that is not a quiet login launch (#270), the macOS Dock
+/// reopen, a detected call, a second launch and the menu-bar dot's open paths use it; the
+/// window starts hidden (tauri.conf.json) until one of them shows it.
+pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -833,6 +853,21 @@ fn main() {
             }
         }))
         .manage(AppState::default())
+        // #270: in the menu-bar-only mode the window's close button hides the window — the app
+        // stays in the menu bar, Quit moves to the dot's menu, and a capture keeps running
+        // under the red menu-bar indicator. With the mode off, closing the window keeps
+        // quitting the app, as it always did.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api } = event {
+                let menu_bar = config_dir(window.app_handle())
+                    .map(|d| settings::load(&d).settings.menu_bar_only)
+                    .unwrap_or(false);
+                if menu_bar {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
@@ -861,6 +896,22 @@ fn main() {
                     Component::Config,
                     Kind::Config,
                     "start at login",
+                    &e,
+                );
+            }
+            // #270: the menu-bar-only mode, when the saved setting has it on, moves the app into
+            // the menu bar during setup — before the window or the Dock icon would show — so a
+            // menu-bar launch never flashes a windowed app. A failure is recorded, not fatal:
+            // the app simply stays the ordinary windowed app it was.
+            let menu_bar = config_dir(app.handle())
+                .map(|d| settings::load(&d).settings.menu_bar_only)
+                .unwrap_or(false);
+            if let Err(e) = menubar::apply(app.handle(), menu_bar) {
+                fault(
+                    app.handle(),
+                    Component::Config,
+                    Kind::Config,
+                    "menu bar mode",
                     &e,
                 );
             }

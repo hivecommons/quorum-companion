@@ -53,8 +53,14 @@ libc = "0.2"
 # Start at login on macOS (autostart.rs, #270): SMAppService and the login-item Apple Event,
 # called through the Objective-C runtime. objc2 is already in the lockfile through Tauri, so this
 # adds no new crate.
+# The menu-bar-only mode (menubar.rs, #270) goes through Tauri's tray-icon feature, declared
+# here rather than on the dependency above so it stays macOS-only: Windows and Linux keep the
+# window model (their tray surfaces cannot promise an always-visible listening indicator), and
+# on Linux the feature would link an appindicator library the mode never uses. tray-icon and
+# muda are already in the lockfile through Tauri, so this adds no new crate either.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+tauri = { version = "2", features = ["tray-icon"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
