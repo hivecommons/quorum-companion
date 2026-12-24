@@ -71,6 +71,9 @@ pub struct LocalTranscription {
     segmenters: Vec<(Channel, Segmenter)>,
     /// Per-channel text-segment sequence numbers.
     seqs: Vec<u64>,
+    /// The session's first transcription error, until [`LocalTranscription::take_fault`].
+    fault: Option<String>,
+    faulted: bool,
 }
 
 /// Prepares local transcription at session start: downloads the model when it is not on disk
@@ -104,7 +107,15 @@ impl LocalTranscription {
             engine,
             segmenters,
             seqs: vec![0, 0],
+            fault: None,
+            faulted: false,
         })
+    }
+
+    /// The session's first transcription error, handed out once: that utterance is missing from
+    /// the record, and a model that fails on every one must not flood the diagnostics log.
+    pub fn take_fault(&mut self) -> Option<String> {
+        self.fault.take()
     }
 
     /// Feeds one channel's filtered PCM and returns the text segments it completed, in spoken
@@ -146,7 +157,10 @@ impl LocalTranscription {
             let text = match self.engine.transcribe(&samples) {
                 Ok(text) => text,
                 Err(e) => {
-                    eprintln!("parakeet: utterance dropped: {e}");
+                    if !self.faulted {
+                        self.faulted = true;
+                        self.fault = Some(e);
+                    }
                     continue;
                 }
             };
@@ -171,6 +185,33 @@ impl LocalTranscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_utterance_is_reported_once_per_session() {
+        // An engine with no model loaded fails every transcription.
+        let mut pipeline = LocalTranscription {
+            engine: Engine::new(),
+            segmenters: Vec::new(),
+            seqs: vec![0, 0],
+            fault: None,
+            faulted: false,
+        };
+        let utterance = || Utterance {
+            samples: vec![0; 16],
+            start_ms: 0,
+            end_ms: 1,
+            speech_end_ms: 1,
+        };
+        assert!(pipeline
+            .utterances(Channel::Mic, 1, vec![utterance(), utterance()])
+            .is_empty());
+        assert_eq!(
+            pipeline.take_fault().as_deref(),
+            Some("no Parakeet model loaded")
+        );
+        pipeline.utterances(Channel::Mic, 1, vec![utterance()]);
+        assert_eq!(pipeline.take_fault(), None);
+    }
 
     #[test]
     fn the_model_is_never_bundled_but_lives_under_the_app_data_dir() {

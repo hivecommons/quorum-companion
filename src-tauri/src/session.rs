@@ -60,6 +60,9 @@ const VAD_UNAVAILABLE: &str =
 const BARGE_IN_UNAVAILABLE: &str =
     "barge-in is unavailable; a person talking over Betty does not stop her clip";
 const QUEUE_FULL: &str = "the hive is not keeping up; some audio was dropped";
+/// Shown once per session when an utterance could not be transcribed on this computer.
+const UTTERANCE_DROPPED: &str =
+    "local transcription failed; some speech is missing from the record";
 /// Shown once when smart-turn cannot load, so the person knows turns end at the usual pause.
 const SMART_TURN_UNAVAILABLE: &str = "smart-turn is unavailable; turns end at the usual pause";
 /// Recorded once per session when the hive predates the turn signal, so support can tell an old
@@ -432,6 +435,7 @@ fn spawn_reader(
                             .ok()
                             .map(|mut p| p.push(channel, &filtered))
                             .unwrap_or_default();
+                        report_dropped_utterance(&app, pipeline);
                         for segment in segments {
                             let channel = segment.channel;
                             if tx.try_send(Outbound::Text(segment)).is_err() {
@@ -492,6 +496,8 @@ fn spawn_reader(
                     .ok()
                     .map(|mut p| p.flush())
                     .unwrap_or_default();
+                // Also picks up a failure from the filter tails pushed just above.
+                report_dropped_utterance(&app, pipeline);
                 for segment in segments {
                     let _ = tx.send(Outbound::Text(segment));
                 }
@@ -883,6 +889,21 @@ fn summary(channel: Channel, operation: &'static str, run: &LossRun) -> Option<L
         attempt: 0,
         status: run.key.status,
     })
+}
+
+/// Warns and records when the local pipeline has a transcription failure to report.
+fn report_dropped_utterance(app: &AppHandle, pipeline: &Mutex<parakeet::LocalTranscription>) {
+    let Some(error) = pipeline.lock().ok().and_then(|mut p| p.take_fault()) else {
+        return;
+    };
+    let _ = app.emit("capture-warning", UTTERANCE_DROPPED);
+    fault(
+        app,
+        Component::Capture,
+        Kind::Internal,
+        "transcribe utterance",
+        &error,
+    );
 }
 
 /// Notes one chunk or segment the reader dropped because the send queue was full, through
