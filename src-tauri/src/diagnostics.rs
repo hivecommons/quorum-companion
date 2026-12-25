@@ -17,7 +17,7 @@
 //! with `[url]`.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -158,15 +158,35 @@ pub fn record(dir: &Path, entry: &Record) -> Result<(), String> {
     let file = path(dir);
     let mut f = fs::OpenOptions::new()
         .create(true)
+        .read(true)
         .append(true)
         .open(&file)
         .map_err(|e| e.to_string())?;
-    writeln!(f, "{line}").map_err(|e| e.to_string())?;
+    // A crash during an earlier append can leave the file ending mid-line. Start this record on
+    // a line of its own, or it joins the torn line and is skipped with it when read (#440).
+    let mut out = String::with_capacity(line.len() + 2);
+    if ends_mid_line(&mut f).map_err(|e| e.to_string())? {
+        out.push('\n');
+    }
+    out.push_str(&line);
+    out.push('\n');
+    f.write_all(out.as_bytes()).map_err(|e| e.to_string())?;
     drop(f);
     if fs::metadata(&file).map(|m| m.len()).unwrap_or(0) > MAX_BYTES {
         compact(&file).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Whether the file is non-empty and its last byte is not a newline, as a torn append leaves it.
+fn ends_mid_line(f: &mut fs::File) -> std::io::Result<bool> {
+    if f.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    f.seek(SeekFrom::End(-1))?;
+    let mut last = [0u8; 1];
+    f.read_exact(&mut last)?;
+    Ok(last[0] != b'\n')
 }
 
 /// The newest `limit` faults, oldest first. A torn or corrupt line (for example from a crash
@@ -390,6 +410,20 @@ mod tests {
         body.push_str("{\"at\":\"2026-12-06T12:00:01Z\"\n");
         fs::write(path(&dir), body).unwrap();
         assert_eq!(recent(&dir, 10), vec![sample(1)]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_first_fault_after_a_torn_append_is_readable() {
+        let dir = temp("torn-then-record");
+        let _ = fs::remove_dir_all(&dir);
+        record(&dir, &sample(1)).unwrap();
+        // Simulate a crash mid-append: a partial line with no newline at the end of the file.
+        let mut body = fs::read(path(&dir)).unwrap();
+        body.extend_from_slice(b"{\"at\":\"2026-12-06T12:00:01Z\",\"comp");
+        fs::write(path(&dir), body).unwrap();
+        record(&dir, &sample(2)).unwrap();
+        assert_eq!(recent(&dir, 10), vec![sample(1), sample(2)]);
         let _ = fs::remove_dir_all(&dir);
     }
 
