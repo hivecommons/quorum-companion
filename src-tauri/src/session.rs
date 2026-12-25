@@ -1631,6 +1631,29 @@ mod tests {
         assert!(!code.contains("let _ = hive.end("));
     }
 
+    /// `stop_session` does nothing without a stored session, so a thread that ends the capture
+    /// before the store is ignored (#444). `start_blocking` needs a running app, so this reads
+    /// the source. `"\n}"` ends the function with either line ending.
+    #[test]
+    fn the_session_is_stored_before_any_worker_thread_starts() {
+        let source = include_str!("session.rs");
+        let body = source.split("fn start_blocking(").nth(1).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        let stored = body.find("Some(Session {").unwrap();
+        for worker in [
+            "spawn_turn(",
+            "spawn_reader(",
+            "spawn_sender(",
+            "spawn_speaker(",
+            "spawn_replies(",
+        ] {
+            assert!(body.find(worker).unwrap() > stored, "{worker}");
+        }
+        // An early return past the store would leave a session nothing ever stops.
+        let after = &body[stored..];
+        assert!(!after.contains('?') && !after.contains("return "));
+    }
+
     /// Same reason, same method (#451): the end must go through the client that started the
     /// meeting. `end_meeting` rebuilding one reads the settings and the credential store as they
     /// are when the meeting ends, so a keyring that locked during a long meeting made the end a
