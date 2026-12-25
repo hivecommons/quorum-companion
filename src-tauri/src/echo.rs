@@ -21,8 +21,10 @@
 //! always do: on Linux it carries nothing until the meeting app opens an output stream, and
 //! nothing again while the helper follows the app to a new one (#429). So when call audio
 //! resumes further behind the mic than the search reaches, and stays there, its position here is
-//! moved to just behind the mic's (`realign`, `REALIGN_BEHIND_D`). Only this matching history
-//! moves, never the audio passed on.
+//! moved to just behind the mic's (`realign_call`, `REALIGN_BEHIND_D`). The mic can have a gap
+//! too: the Linux helper restarts its recorder when that exits, and the call then stays ahead for
+//! good (#438), so the mic's position is moved forward the same way (`realign_mic`). Only the
+//! positions used for matching move, never the audio passed on.
 //!
 //! The search runs at 4 kHz (averages of four samples), where speech keeps its correlation and
 //! the search costs a few million multiply-adds a second.
@@ -52,22 +54,46 @@ const MIN_RMS: f32 = 100.0;
 pub const HOLD_WINDOWS: usize = 10;
 /// The call history kept, so a capture with no `mic` frames does not grow it without bound.
 const HISTORY_D: usize = MAX_LAG_D + MAX_LEAD_D + WINDOW_D * (HOLD_WINDOWS + 2);
-/// Call audio that must arrive with the lag holding before the call is realigned: 200 ms. Late
-/// audio delivered in a burst catches up instead, and its position was right all along.
+/// How far the call may be ahead of the mic before the mic is realigned: 200 ms. The search reaches
+/// only `MAX_LEAD_MS` plus the speaker delay that way, so this is much shorter than the call's
+/// limit, but it stays clear of the jitter between the two channels' frames.
+const MAX_CALL_AHEAD_D: usize = 200 * SAMPLES_PER_MS / DECIMATE;
+/// Audio that must arrive on a lagging channel with the lag holding before that channel is
+/// realigned: 200 ms. Late audio delivered in a burst catches up instead, and its position was
+/// right all along.
 const STEADY_D: usize = 200 * SAMPLES_PER_MS / DECIMATE;
-/// How far behind the mic a realigned call is put: 100 ms. The two channels' frames arrive with
-/// some jitter, and this keeps the echo inside the search range, whose lead side is short. It
-/// adds to every later echo's lag, so delays up to about 400 ms are matched after a move.
+/// How far behind the mic the call is after either channel is realigned: 100 ms. The two channels'
+/// frames arrive with some jitter, and this keeps the echo inside the search range, whose lead
+/// side is short. It adds to every later echo's lag, so delays up to about 400 ms are matched
+/// after a move.
 const REALIGN_BEHIND_D: usize = 100 * SAMPLES_PER_MS / DECIMATE;
 const BYTES_PER_SAMPLE: usize = 2;
 
-/// Call audio that resumed too far behind the mic to match, in 4 kHz samples.
+/// One channel's audio that resumed too far behind the other's to match, in 4 kHz samples.
 struct Lagging {
-    /// Where in the call the audio resumed.
+    /// Where in the lagging channel the audio resumed.
     resumed: usize,
-    /// The call position the lag is being timed from, and the lag there.
+    /// The position in it the lag is being timed from, and the lag there.
     since: usize,
     behind: usize,
+}
+
+impl Lagging {
+    /// Whether the lag held for `STEADY_D` of the channel's audio, which now ends at `end`,
+    /// `behind` the other channel.
+    fn is_steady(&mut self, end: usize, behind: usize) -> bool {
+        if end - self.since < STEADY_D {
+            return false;
+        }
+        if behind + STEADY_D / 2 < self.behind {
+            // Catching up: time the lag again from here. A burst closes the lag by about as much
+            // as it delivers; half of that tells it from the jitter of a steady lag.
+            self.since = end;
+            self.behind = behind;
+            return false;
+        }
+        true
+    }
 }
 
 /// One session's suppressor. Feed it every helper frame; it returns the frames to pass on.
@@ -81,10 +107,13 @@ pub struct EchoSuppressor {
     call: Vec<f32>,
     call_base: usize,
     /// Set while the call is further behind the mic than the search reaches.
-    lagging: Option<Lagging>,
+    call_lagging: Option<Lagging>,
+    /// Set while the mic is further behind the call than `MAX_CALL_AHEAD_D`.
+    mic_lagging: Option<Lagging>,
     /// Mic bytes that did not yet form a whole sample.
     mic_pending: Vec<u8>,
-    /// Mic samples that did not yet form a window, and the position of its first sample.
+    /// Mic samples that did not yet form a window, and the position of its first sample (moved
+    /// forward when the mic is realigned, so not a count of the samples received).
     mic_window: Vec<i16>,
     mic_next: usize,
     /// Whole mic windows waiting for the call audio that covers them, with their positions.
@@ -100,7 +129,8 @@ impl EchoSuppressor {
             call_acc: (0.0, 0),
             call: Vec::new(),
             call_base: 0,
-            lagging: None,
+            call_lagging: None,
+            mic_lagging: None,
             mic_pending: Vec::new(),
             mic_window: Vec::with_capacity(WINDOW),
             mic_next: 0,
@@ -119,11 +149,12 @@ impl EchoSuppressor {
                 let resumed = self.call_end();
                 self.record_call(pcm);
                 let mut out = vec![(Channel::Call, pcm.to_vec())];
-                out.extend(self.realign(resumed));
+                out.extend(self.realign_call(resumed));
                 out.extend(self.release(false));
                 out
             }
             Channel::Mic => {
+                let resumed = self.mic_end();
                 for sample in samples(&mut self.mic_pending, pcm) {
                     self.mic_window.push(sample);
                     if self.mic_window.len() == WINDOW {
@@ -132,6 +163,7 @@ impl EchoSuppressor {
                         self.mic_next += WINDOW;
                     }
                 }
+                self.realign_mic(resumed);
                 self.release(false)
             }
         }
@@ -171,30 +203,27 @@ impl EchoSuppressor {
         self.call_base + self.call.len()
     }
 
+    /// The 4 kHz position one past the last mic sample recorded.
+    fn mic_end(&self) -> usize {
+        (self.mic_next + self.mic_window.len()) / DECIMATE
+    }
+
     /// Moves the call to just behind the mic when its newest audio, a frame starting at `from`, is
     /// further behind than the search reaches and the lag holds. Returns the held mic windows from
     /// before the call resumed, judged on the call audio there was before the move.
-    fn realign(&mut self, from: usize) -> Vec<(Channel, Vec<u8>)> {
-        let mic_end = (self.mic_next + self.mic_window.len()) / DECIMATE;
+    fn realign_call(&mut self, from: usize) -> Vec<(Channel, Vec<u8>)> {
         let call_end = self.call_end();
-        let behind = mic_end.saturating_sub(call_end);
+        let behind = self.mic_end().saturating_sub(call_end);
         if behind <= MAX_LAG_D {
-            self.lagging = None;
+            self.call_lagging = None;
             return Vec::new();
         }
-        let lagging = self.lagging.get_or_insert(Lagging {
+        let lagging = self.call_lagging.get_or_insert(Lagging {
             resumed: from,
             since: call_end,
             behind,
         });
-        if call_end - lagging.since < STEADY_D {
-            return Vec::new();
-        }
-        if behind + STEADY_D / 2 < lagging.behind {
-            // Catching up: time the lag again from here. A burst closes the lag by about as much
-            // as it delivers; half of that tells it from the jitter of a steady lag.
-            lagging.since = call_end;
-            lagging.behind = behind;
+        if !lagging.is_steady(call_end, behind) {
             return Vec::new();
         }
         let resumed = lagging.resumed.max(self.call_base);
@@ -207,8 +236,47 @@ impl EchoSuppressor {
         let out = self.judge(before);
         self.call.drain(..resumed - self.call_base);
         self.call_base = moved_to;
-        self.lagging = None;
+        self.call_lagging = None;
         out
+    }
+
+    /// Moves the mic to just ahead of the call when its newest audio, a frame starting at `from`,
+    /// is further behind than `MAX_CALL_AHEAD_D` and the lag holds. The windows held since the mic
+    /// resumed (`awaits_realign`) move with it.
+    fn realign_mic(&mut self, from: usize) {
+        let mic_end = self.mic_end();
+        let behind = self.call_end().saturating_sub(mic_end);
+        if behind <= MAX_CALL_AHEAD_D {
+            self.mic_lagging = None;
+            return;
+        }
+        let lagging = self.mic_lagging.get_or_insert(Lagging {
+            resumed: from,
+            since: mic_end,
+            behind,
+        });
+        if !lagging.is_steady(mic_end, behind) {
+            return;
+        }
+        let forward = (behind + REALIGN_BEHIND_D) * DECIMATE;
+        for (start, _) in &mut self.held {
+            if *start / DECIMATE >= lagging.resumed {
+                *start += forward;
+            }
+        }
+        self.mic_next += forward;
+        self.mic_lagging = None;
+    }
+
+    /// Whether the mic window starting at `start` arrived since the mic fell behind, so that its
+    /// position may still move. Not once the call has run on without the mic for as long as a
+    /// window is held: the mic stopped again, and what it sent does not wait for it.
+    fn awaits_realign(&self, start: usize) -> bool {
+        self.mic_lagging.as_ref().is_some_and(|lagging| {
+            let behind = self.call_end().saturating_sub(self.mic_end());
+            start / DECIMATE >= lagging.resumed
+                && behind <= lagging.behind + HOLD_WINDOWS * WINDOW_D
+        })
     }
 
     /// Judges the first `count` held mic windows and returns them as one frame, copies of the
@@ -240,14 +308,15 @@ impl EchoSuppressor {
             .iter()
             .enumerate()
             .take_while(|(done, (start, _))| {
-                let covered = call_end >= (start + WINDOW) / DECIMATE + MAX_LEAD_D;
+                let covered = call_end >= (start + WINDOW) / DECIMATE + MAX_LEAD_D
+                    && !self.awaits_realign(*start);
                 all || covered || held - done > HOLD_WINDOWS
             })
             .count();
         let out = self.judge(ready);
         let oldest = self.held.first().map_or(self.mic_next, |(start, _)| *start);
         let mut needed = (oldest / DECIMATE).saturating_sub(MAX_LAG_D);
-        if let Some(lagging) = &self.lagging {
+        if let Some(lagging) = &self.call_lagging {
             // The resumed audio looks stale only until it is realigned.
             needed = needed.min(lagging.resumed);
         }
@@ -571,6 +640,132 @@ mod tests {
         let mic = noise(2, start + N, 8_000.0);
         let run = run_with_gap(&call, &mic, 0..start, false);
         assert_eq!(run.mic_out, bytes(&mic));
+    }
+
+    /// Plays a mic whose helper sends nothing during `silent`, as on Linux while the microphone
+    /// recorder restarts. With `late`, the frames from the silent span all arrive when it ends.
+    /// Returns the mic audio sent and what came out for it; the call must come out untouched.
+    fn run_with_mic_gap(
+        call: &[i16],
+        mic: &[i16],
+        silent: std::ops::Range<usize>,
+        late: bool,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let mut suppressor = EchoSuppressor::new(true);
+        let (mut mic_sent, mut queued, mut out) = (Vec::new(), Vec::new(), Vec::new());
+        for (i, (c, m)) in call.chunks(320).zip(mic.chunks(320)).enumerate() {
+            out.extend(suppressor.push(Channel::Call, &bytes(c)));
+            let is_silent = silent.contains(&(i * 320));
+            if late || !is_silent {
+                queued.push(bytes(m));
+            }
+            if !is_silent {
+                for frame in queued.drain(..) {
+                    out.extend(suppressor.push(Channel::Mic, &frame));
+                    mic_sent.extend(frame);
+                }
+            }
+        }
+        out.extend(suppressor.flush());
+        let (mut call_out, mut mic_out) = (Vec::new(), Vec::new());
+        for (channel, pcm) in out {
+            match channel {
+                Channel::Call => call_out.extend(pcm),
+                Channel::Mic => mic_out.extend(pcm),
+            }
+        }
+        assert_eq!(call_out, bytes(call), "the call passes through untouched");
+        (mic_sent, mic_out)
+    }
+
+    #[test]
+    fn a_mic_that_resumes_after_a_gap_is_still_matched() {
+        // The gap starts inside a window; 5 s is longer than the call history kept.
+        let start = N + 320;
+        for gap_ms in [340, 1_000, 2_500, 5_000] {
+            let gap = start..start + gap_ms * SAMPLES_PER_MS;
+            // The mic sent ends on a whole window: a partial one is passed on unjudged.
+            let call = noise(1, gap.end + N - 320, 8_000.0);
+            let mic = echo_of(&call, DELAY, 0.5);
+            let (sent, out) = run_with_mic_gap(&call, &mic, gap, false);
+            assert_eq!(out.len(), sent.len(), "no mic audio is dropped");
+            assert_eq!(silenced(&out[..N * 2], DELAY / WINDOW + 1), 1.0);
+            // Every window after the one that straddles the gap is a copy again.
+            assert_eq!(silenced(&out, N / WINDOW + 1), 1.0, "{gap_ms} ms gap");
+        }
+    }
+
+    #[test]
+    fn repeated_mic_gaps_are_each_corrected() {
+        let call = noise(1, N * 5, 8_000.0);
+        let mic = echo_of(&call, DELAY, 0.5);
+        let mut suppressor = EchoSuppressor::new(true);
+        let mut out = Vec::new();
+        for (i, (c, m)) in call.chunks(320).zip(mic.chunks(320)).enumerate() {
+            suppressor.push(Channel::Call, &bytes(c));
+            // The first second of every four is missing.
+            if i * 320 % N >= 16_000 {
+                for (_, pcm) in suppressor.push(Channel::Mic, &bytes(m)) {
+                    out.extend(pcm);
+                }
+            }
+        }
+        for (_, pcm) in suppressor.flush() {
+            out.extend(pcm);
+        }
+        assert_eq!(silenced(&out, 0), 1.0);
+    }
+
+    #[test]
+    fn late_mic_audio_that_catches_up_is_not_realigned() {
+        // Nothing is missing from the mic, so its positions were right and must not move.
+        let stall = N..N + 16_000 * 2;
+        let call = noise(1, stall.end + N, 8_000.0);
+        let mic = echo_of(&call, DELAY, 0.5);
+        let mut suppressor = EchoSuppressor::new(true);
+        for frame in call[..stall.end].chunks(320) {
+            suppressor.push(Channel::Call, &bytes(frame));
+        }
+        for frame in mic[..stall.end].chunks(320) {
+            suppressor.push(Channel::Mic, &bytes(frame));
+        }
+        assert_eq!(suppressor.mic_end(), stall.end / DECIMATE);
+        let (sent, out) = run_with_mic_gap(&call, &mic, stall.clone(), true);
+        assert_eq!(out.len(), sent.len());
+        assert_eq!(silenced(&out, stall.end / WINDOW + 1), 1.0);
+    }
+
+    #[test]
+    fn own_speech_is_kept_after_a_mic_gap() {
+        let gap = N..N + 16_000 * 2;
+        let call = noise(1, gap.end + N, 8_000.0);
+        let own = noise(2, gap.end + N, 8_000.0);
+        let (sent, out) = run_with_mic_gap(&call, &own, gap.clone(), false);
+        assert_eq!(out, sent);
+        let over = mix(&own, &echo_of(&call, DELAY, 0.5));
+        let (sent, out) = run_with_mic_gap(&call, &over, gap, false);
+        assert_eq!(out, sent);
+    }
+
+    #[test]
+    fn a_mic_that_stops_again_is_not_held_for_good() {
+        let call = noise(1, N, 8_000.0);
+        let mut suppressor = EchoSuppressor::new(true);
+        for frame in call[..N / 2].chunks(320) {
+            suppressor.push(Channel::Call, &bytes(frame));
+        }
+        // One window, too little to realign on, then nothing more.
+        let own = noise(2, WINDOW, 8_000.0);
+        assert!(suppressor.push(Channel::Mic, &bytes(&own)).is_empty());
+        let mut out = Vec::new();
+        for frame in call[N / 2..].chunks(320) {
+            for (channel, pcm) in suppressor.push(Channel::Call, &bytes(frame)) {
+                if channel == Channel::Mic {
+                    out.extend(pcm);
+                }
+            }
+        }
+        assert_eq!(out, bytes(&own), "released before the stream ends");
     }
 
     #[test]
