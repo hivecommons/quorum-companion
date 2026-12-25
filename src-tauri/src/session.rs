@@ -1580,7 +1580,10 @@ fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str) {
 fn end_retries(e: &HiveError) -> bool {
     match e {
         HiveError::Network(_) => true,
-        HiveError::Status { status: 502 | 503 | 504, .. } => true,
+        HiveError::Status {
+            status: 502 | 503 | 504,
+            ..
+        } => true,
         _ => false,
     }
 }
