@@ -369,7 +369,8 @@ These name the current release or call fixes unreleased, so they go stale the
 moment the tag is pushed. Update them in one pull request right after:
 
 - [README.md](../README.md), the "Unreleased features" paragraph and the
-  "not in vX.Y.Z" caveats in "How it works" and the install sections,
+  "not in vX.Y.Z" caveats in "How it works", the install sections and
+  "Language scope",
 - [docs/verify-macos.md](../docs/verify-macos.md),
   [docs/verify-windows.md](../docs/verify-windows.md),
   [docs/verify-linux.md](../docs/verify-linux.md) and
