@@ -43,7 +43,8 @@ use crate::turn;
 
 /// The soak feeds both channels in 100 ms pieces, call then mic, the order and rough size a
 /// helper delivers; smaller than a second so the echo suppressor's cross-channel timing sees
-/// the two channels in step, as they are in a capture.
+/// the two channels in step, the steady state of a call. A call channel that starts late or has a
+/// gap, as on Linux, is not exercised here; echo.rs's own tests cover its realignment.
 const STEP_MS: usize = 100;
 const STEP_SAMPLES: usize = SAMPLE_RATE_HZ * STEP_MS / 1000;
 /// One second of 16 kHz mono s16le audio.

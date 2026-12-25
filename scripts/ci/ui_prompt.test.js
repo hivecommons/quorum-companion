@@ -1,6 +1,7 @@
-// Tests for the window script (ui/main.js), run with `node --test`: the consent prompt, Settings'
-// "Test Betty's voice", "Test connection", the transcription-model pre-download and the update
-// notice. The script is loaded into a sandbox with just enough of the DOM and the Tauri bridge.
+// Tests for the window script (ui/main.js), run with `node --test`: the consent prompt, the capture
+// start and stop around it, Settings' "Test Betty's voice", "Test connection", the
+// transcription-model pre-download and the update notice. The script is loaded into a sandbox with
+// just enough of the DOM and the Tauri bridge.
 "use strict";
 
 const { test } = require("node:test");
@@ -487,4 +488,98 @@ test("Save sends the menu-bar toggle under the key Tauri derives from menu_bar_o
   assert.ok(saved, "save_settings was invoked");
   assert.strictEqual(saved.args.menuBarOnly, true);
   assert.ok(!("menu_bar_only" in saved.args));
+});
+
+// A prompt for a call in "zoom" with the consent box ticked.
+async function attestedPrompt(overrides) {
+  const w = await loadWindow(overrides);
+  await w.emit("call-started", { bundle_id: "us.zoom.xos", app: "zoom" });
+  w.$("attest").checked = true;
+  return w;
+}
+const started = (calls) => calls.filter((c) => c.command === "start_capture");
+
+test("Start captures nothing until the consent box is ticked", async () => {
+  const { emit, click, calls } = await loadWindow();
+  await emit("call-started", { bundle_id: "us.zoom.xos", app: "zoom" });
+  await click("start");
+  assert.strictEqual(started(calls).length, 0);
+});
+
+test("dismissing the prompt drops the call, so a later Start captures nothing", async () => {
+  const { $, click, calls } = await attestedPrompt();
+  await click("dismiss");
+  assert.strictEqual($("prompt").hidden, true);
+  await click("start");
+  assert.strictEqual(started(calls).length, 0);
+});
+
+test("Start sends the prompted app and the attested notice version, speech off unless ticked", async () => {
+  const settings = { hive_url: "https://h.example", has_token: true, speech_device: "vmic" };
+  const session = { app: "zoom" };
+  const quiet = await attestedPrompt({ get_settings: settings, start_capture: session });
+  await quiet.click("start");
+  const [{ args }] = started(quiet.calls);
+  assert.strictEqual(args.bundleId, "us.zoom.xos");
+  assert.strictEqual(args.appName, "zoom");
+  assert.strictEqual(args.consentVersion, "v1");
+  assert.strictEqual(args.consentAttested, true);
+  assert.strictEqual(args.speech, false);
+  assert.strictEqual(quiet.$("live").hidden, false);
+  assert.strictEqual(quiet.$("status").textContent, "Betty is listening to zoom.");
+
+  const spoken = await attestedPrompt({ get_settings: settings, start_capture: session });
+  spoken.$("speak").checked = true;
+  await spoken.click("start");
+  assert.strictEqual(started(spoken.calls)[0].args.speech, true);
+});
+
+test("speech stays off without a saved output device, even with the box ticked", async () => {
+  const { $, click, calls } = await attestedPrompt({ start_capture: { app: "zoom" } });
+  $("speak").checked = true;
+  await click("start");
+  assert.strictEqual(started(calls)[0].args.speech, false);
+});
+
+test("a refused start says why and leaves the prompt open to try again", async () => {
+  const { $, click } = await attestedPrompt({ start_capture: new Error("hive refused") });
+  await click("start");
+  assert.strictEqual($("status").textContent, "hive refused");
+  assert.strictEqual($("prompt").hidden, false);
+  assert.strictEqual($("live").hidden, true);
+  assert.strictEqual($("start").disabled, false);
+});
+
+test("Stop ends the capture and returns to idle", async () => {
+  const { $, click, calls } = await loadWindow({ current_session: { app: "zoom" } });
+  assert.strictEqual($("live").hidden, false);
+  await click("stop");
+  assert.ok(calls.some((c) => c.command === "stop_capture"));
+  assert.strictEqual($("live").hidden, true);
+  assert.strictEqual($("idle").hidden, false);
+  assert.strictEqual($("status").textContent, "Stopped. Nothing more is sent to your hive.");
+});
+
+for (const event of ["meeting-ended", "session-stopped"]) {
+  test(`${event} takes the window off the live view`, async () => {
+    const { $, emit } = await loadWindow({ current_session: { app: "zoom" } });
+    await emit(event);
+    assert.strictEqual($("live").hidden, true);
+    assert.strictEqual($("idle").hidden, false);
+  });
+}
+
+test("another call starting during a capture does not replace the live view with a prompt", async () => {
+  const { $, emit } = await loadWindow({ current_session: { app: "zoom" } });
+  await emit("call-started", { bundle_id: "slack", app: "slack" });
+  assert.strictEqual($("live").hidden, false);
+  assert.strictEqual($("prompt").hidden, true);
+});
+
+test("a hive that cannot be reached shows the error and Settings, never the consent prompt", async () => {
+  const { $, emit } = await loadWindow({ companion_info: new Error("hive unreachable") });
+  await emit("call-started", { bundle_id: "us.zoom.xos", app: "zoom" });
+  assert.strictEqual($("prompt").hidden, true);
+  assert.strictEqual($("status").textContent, "hive unreachable");
+  assert.strictEqual($("settings").hidden, false);
 });
