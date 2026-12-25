@@ -1536,10 +1536,12 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
 /// The first attempt is made here, as before — Stop and quit cannot wait on more than the
 /// request itself, so each attempt carries the short `END_TIMEOUT` deadline (hive.rs, #376)
 /// rather than the client's full 30-second timeout — and a failure is recorded but never shown.
-/// A network failure is retried in the background for up to [`OUTAGE_HOLD`] from that first
-/// attempt (#368), the same bounded-retry shape the sender gives audio: the window has already
-/// returned to idle, and the meeting still ends on the hive once it is reachable again. The
-/// diagnostics log gets one line at the retry's start and one at its final failure, not one per
+/// A network failure, or a gateway status from a proxy in front of a hive that did not process
+/// the request, is retried in the background for up to [`OUTAGE_HOLD`] from that first attempt
+/// (#368, #460), the same bounded-retry shape the sender gives audio: the window has already
+/// returned to idle, and the meeting still ends on the hive once it is reachable again or the
+/// proxy in front of it lets the request through. The diagnostics log gets one line at the
+/// retry's start and one at its final failure, not one per
 /// attempt. Quitting the app during the retry ends it with the process, and an outage that
 /// outlasts the hold still strands the meeting — both are decoded in the capture runbook's
 /// "A meeting left live on the hive" section.
@@ -1570,17 +1572,22 @@ fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str) {
     }
 }
 
-/// Whether a failed end request is retried: only a network error can be recovered from by trying
-/// again — the hive answering anything (a refusal, `ended`, a meeting it no longer knows)
-/// settles the meeting's fate, and a trust failure is the certificate, which no retry changes
-/// (#282).
+/// Whether a failed end request is retried: a network error, and a gateway status — `502`, `503`
+/// or `504`, which comes from a proxy in front of a hive that did not process the request (#460)
+/// — can be recovered from by trying again. The hive answering anything itself (a refusal,
+/// `ended`, a meeting it no longer knows) settles the meeting's fate, and a trust failure is the
+/// certificate, which no retry changes (#282).
 fn end_retries(e: &HiveError) -> bool {
-    matches!(e, HiveError::Network(_))
+    match e {
+        HiveError::Network(_) => true,
+        HiveError::Status { status: 502 | 503 | 504, .. } => true,
+        _ => false,
+    }
 }
 
 /// Retries a failed end request every `delay` until `hold` runs out from `started` (#368).
 /// Returns `None` when a retry reached the hive, or the error that ended the retrying — the
-/// hive's answer, or the last network error once the hold ran out — with the number of the
+/// hive's answer, or the last retried failure once the hold ran out — with the number of the
 /// attempt that failed, for one final diagnostics line.
 fn retry_end(
     started: Instant,
@@ -2068,15 +2075,37 @@ mod tests {
     }
 
     #[test]
-    fn only_a_network_failure_retries_the_end() {
-        // The hive answering anything settles the meeting's fate, and a trust failure is the
-        // certificate (#282): neither is retried, only an unreachable hive is.
+    fn only_a_network_failure_or_a_gateway_status_retries_the_end() {
+        // The hive answering anything itself settles the meeting's fate, and a trust failure is
+        // the certificate (#282): neither is retried. A gateway status comes from a proxy in
+        // front of a hive that did not process the request (#460), so like an unreachable hive
+        // it is retried: a hive restart or redeploy looks like connection errors followed by
+        // gateway statuses.
         assert!(end_retries(&HiveError::Network("timed out".into())));
+        for status in [502, 503, 504] {
+            assert!(
+                end_retries(&HiveError::Status {
+                    status,
+                    message: "bad gateway".into(),
+                }),
+                "a {status} from a proxy is retried"
+            );
+        }
         let ended = HiveError::Status {
             status: 409,
             message: "ended".into(),
         };
         assert!(!end_retries(&ended));
+        // A status the hive itself answered is its verdict, gateway or not.
+        for status in [401, 403, 404, 500] {
+            assert!(
+                !end_retries(&HiveError::Status {
+                    status,
+                    message: "refused".into(),
+                }),
+                "a {status} from the hive settles the meeting"
+            );
+        }
         assert!(!end_retries(&HiveError::Trust("unknown issuer".into())));
         assert!(!end_retries(&HiveError::Gap { expected: 3 }));
         assert!(!end_retries(&HiveError::Config("no token".into())));
@@ -2124,6 +2153,32 @@ mod tests {
             "the hive's answer ends the retrying, got {outcome:?}"
         );
         assert_eq!(calls, 1, "a settled meeting is not asked again");
+    }
+
+    #[test]
+    fn a_gateway_status_does_not_end_the_end_retrying() {
+        // A hive restart or redeploy looks like connection errors followed by gateway statuses
+        // (#460): a retry that started on a connection error must ride out the `502`s too.
+        let mut calls = 0;
+        let end = || {
+            calls += 1;
+            match calls {
+                1 => Err(HiveError::Network("timed out".into())),
+                2 => Err(HiveError::Status {
+                    status: 502,
+                    message: "bad gateway".into(),
+                }),
+                _ => Ok(()),
+            }
+        };
+        let outcome = retry_end(
+            Instant::now(),
+            Duration::from_secs(10),
+            Duration::from_millis(1),
+            end,
+        );
+        assert!(outcome.is_none(), "the retry rides out the gateway status");
+        assert_eq!(calls, 3);
     }
 
     #[test]

@@ -734,20 +734,21 @@ test("release-rollback.md's downgrade steps cover start at login and menu-bar mo
   );
 });
 
-test("the capture runbook says an HTTP error answer to the meeting end is not retried", () => {
-  // end_retries retries only a network failure, so a proxy's 502 while the hive restarts leaves
-  // the meeting live. A reader chasing that meeting must not be told only an outage strands one.
+test("the capture runbook says only the hive's own answer ends the meeting-end retries", () => {
+  // end_retries retries a network failure and a gateway status (502/503/504, a proxy answering
+  // for a restarting hive), so only the hive's own answer settles the meeting's fate. A reader
+  // chasing a live meeting must not be told a proxy's 502 strands one.
   const rust = read("src-tauri/src/session.rs");
   assert.match(
     rust,
-    /fn end_retries\(e: &HiveError\) -> bool \{\s*matches!\(e, HiveError::Network\(_\)\)\s*\}/,
+    /fn end_retries\(e: &HiveError\) -> bool \{\s*match e \{\s*HiveError::Network\(_\) => true,\s*HiveError::Status \{ status: 502 \| 503 \| 504, \.\. \} => true,\s*_ => false,\s*\}\s*\}/,
     "end_retries changed — update \"A meeting left live on the hive\" in the capture runbook"
   );
   const section = runbookSection(
     "runbooks/capture-not-streaming.md",
     "A meeting left live on the hive"
   );
-  for (const claim of [/any HTTP error answer ends the attempts/, /`502`, `503` or `504`/, /kind `status`/]) {
+  for (const claim of [/Only an HTTP error answer from the hive itself ends the attempts/, /`502`, `503` or `504`/, /kind `status`/]) {
     assert.match(section.replace(/\n/g, " "), claim);
   }
 });
