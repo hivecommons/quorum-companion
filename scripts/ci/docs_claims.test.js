@@ -733,3 +733,21 @@ test("release-rollback.md's downgrade steps cover start at login and menu-bar mo
     `the downgrade steps do not name the Linux autostart entry (${desktopFile[1]}) the app writes`
   );
 });
+
+test("the capture runbook says an HTTP error answer to the meeting end is not retried", () => {
+  // end_retries retries only a network failure, so a proxy's 502 while the hive restarts leaves
+  // the meeting live. A reader chasing that meeting must not be told only an outage strands one.
+  const rust = read("src-tauri/src/session.rs");
+  assert.match(
+    rust,
+    /fn end_retries\(e: &HiveError\) -> bool \{\s*matches!\(e, HiveError::Network\(_\)\)\s*\}/,
+    "end_retries changed — update \"A meeting left live on the hive\" in the capture runbook"
+  );
+  const section = runbookSection(
+    "runbooks/capture-not-streaming.md",
+    "A meeting left live on the hive"
+  );
+  for (const claim of [/any HTTP error answer ends the attempts/, /`502`, `503` or `504`/, /kind `status`/]) {
+    assert.match(section.replace(/\n/g, " "), claim);
+  }
+});

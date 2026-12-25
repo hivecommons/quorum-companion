@@ -352,6 +352,15 @@ starter (the person, as their hive user) or a hive owner ends it on the hive,
 in its meeting panel or through the same end route. Until then the hive shows
 the meeting as live.
 
+An outage is not the only way there. Only a request that could not reach the
+hive is retried: any HTTP error answer ends the attempts at once, including a
+`502`, `503` or `504` from a proxy in front of a hive that is restarting,
+whether it answers the first request or a later retry. The trail is an
+`end meeting` line of kind `status` carrying the number. A `401`, `403` or any
+`5xx` there means the hive may not have ended the meeting: check the meeting
+panel once the hive is healthy and end it there if it still shows live. No
+such line is shown in the window.
+
 ## Settings lost
 
 The status line in Settings says the settings could not be read when the
