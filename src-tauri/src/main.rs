@@ -855,14 +855,14 @@ fn main() {
         .manage(AppState::default())
         // #270: in the menu-bar-only mode the window's close button hides the window — the app
         // stays in the menu bar, Quit moves to the dot's menu, and a capture keeps running
-        // under the red menu-bar indicator. With the mode off, closing the window keeps
-        // quitting the app, as it always did.
+        // under the red menu-bar indicator. Without the dot, closing the window keeps
+        // quitting the app, as it always did: the dot is what still shows a listening capture
+        // once the window is hidden, so its existence — not the saved preference, which stays
+        // on when the mode failed to apply and can be set by hand where the mode does not
+        // exist — is what the close button follows (#458).
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let menu_bar = config_dir(window.app_handle())
-                    .map(|d| settings::load(&d).settings.menu_bar_only)
-                    .unwrap_or(false);
-                if menu_bar {
+                if menubar::active(window.app_handle()) {
                     api.prevent_close();
                     let _ = window.hide();
                 }
