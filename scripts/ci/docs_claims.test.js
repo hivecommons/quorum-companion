@@ -699,3 +699,22 @@ test("the .msi's uninstall removes the same Run entry autostart.rs writes", () =
       `src-tauri/${fragment[1]} does not define — the fragment would fail the .msi build`
   );
 });
+
+test("release-rollback.md's downgrade steps cover start at login and menu-bar mode", () => {
+  // Both outlive or block a reinstall: the login registration is kept by the OS, not the app,
+  // and a menu-bar app keeps running after its window is closed (so the bad version can still
+  // be running while someone replaces it). The steps must name the settings the window really
+  // shows and the autostart file the app really writes, or a reader following them presses a
+  // control that is not there.
+  const section = runbookSection("runbooks/release-rollback.md", "Downgrade an installed copy");
+  const ui = read("ui/index.html");
+  for (const label of ["Start the companion when I log in", "Live in the menu bar"]) {
+    assert.ok(ui.includes(label), `ui/index.html no longer has the "${label}" setting`);
+    assert.ok(section.includes(label), `the downgrade steps do not name "${label}"`);
+  }
+  const { identifier } = JSON.parse(read("src-tauri/tauri.conf.json"));
+  assert.ok(
+    section.includes(`autostart/${identifier}.desktop`),
+    "the downgrade steps do not name the Linux autostart entry"
+  );
+});

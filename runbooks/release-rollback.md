@@ -92,6 +92,27 @@ it), and [capture-not-streaming.md](capture-not-streaming.md) ("Settings
 lost") covers recovering it — including the token, which survives in the
 keyring under the old hive URL's account.
 
+Before replacing the app, on the bad version:
+
+- **Quit it.** With **Live in the menu bar** on (macOS), closing the window
+  only hides it: use **Quit** in the menu-bar dot's menu.
+- **Turn off "Start the companion when I log in"** and turn it on again after
+  the downgrade if the older version has it. The setting is an OS
+  registration, not something in the settings file — on macOS replacing the
+  app takes the login item with it, while the Linux and Windows entries
+  survive the reinstall — and v0.3.0 and earlier have no toggle for it.
+
+If the bad version cannot open, remove the registration by hand:
+
+- macOS: **System Settings, General, Login Items**.
+- Windows: disable **Quorum Companion** in Task Manager's Startup list.
+- Linux: delete `~/.config/autostart/dev.hivecommons.quorum-companion.desktop`
+  (under `$XDG_CONFIG_HOME` when set). Removing or downgrading the package
+  leaves the file, and an AppImage entry keeps starting the bad file while
+  that file exists.
+
+Then install the older version:
+
 - **macOS (Homebrew):** after the cask revert lands, `brew update` then
   `brew reinstall --cask hivecommons/hive/quorum-companion` (`brew upgrade`
   does not downgrade).
