@@ -741,7 +741,7 @@ test("the capture runbook says only the hive's own answer ends the meeting-end r
   const rust = read("src-tauri/src/session.rs");
   assert.match(
     rust,
-    /fn end_retries\(e: &HiveError\) -> bool \{\s*match e \{\s*HiveError::Network\(_\) => true,\s*HiveError::Status \{ status: 502 \| 503 \| 504, \.\. \} => true,\s*_ => false,\s*\}\s*\}/,
+    /fn end_retries\(e: &HiveError\) -> bool \{\s*matches!\(\s*e,\s*HiveError::Network\(_\)\s*\| HiveError::Status \{\s*status: 502\.\.=504,\s*\.\.\s*\}\s*\)\s*\}/,
     "end_retries changed — update \"A meeting left live on the hive\" in the capture runbook"
   );
   const section = runbookSection(

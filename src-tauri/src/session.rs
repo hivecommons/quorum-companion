@@ -1578,11 +1578,14 @@ fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str) {
 /// `ended`, a meeting it no longer knows) settles the meeting's fate, and a trust failure is the
 /// certificate, which no retry changes (#282).
 fn end_retries(e: &HiveError) -> bool {
-    match e {
-        HiveError::Network(_) => true,
-        HiveError::Status { status: 502 | 503 | 504, .. } => true,
-        _ => false,
-    }
+    matches!(
+        e,
+        HiveError::Network(_)
+            | HiveError::Status {
+                status: 502..=504,
+                ..
+            }
+    )
 }
 
 /// Retries a failed end request every `delay` until `hold` runs out from `started` (#368).
