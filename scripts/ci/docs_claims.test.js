@@ -712,9 +712,24 @@ test("release-rollback.md's downgrade steps cover start at login and menu-bar mo
     assert.ok(ui.includes(label), `ui/index.html no longer has the "${label}" setting`);
     assert.ok(section.includes(label), `the downgrade steps do not name "${label}"`);
   }
+  // The app writes the hardcoded DESKTOP_FILE constant (src-tauri/src/autostart.rs), not a name
+  // derived from tauri.conf.json's identifier, so the guard must read the constant — otherwise
+  // the two can drift and the check stays green while the steps name a file nothing writes.
+  const rust = read("src-tauri/src/autostart.rs");
+  const desktopFile = rust.match(/DESKTOP_FILE: &str = "([^"]+)"/);
+  assert.ok(
+    desktopFile !== null,
+    'src-tauri/src/autostart.rs no longer names its autostart file constant — keep it greppable, ' +
+      "the downgrade steps must name the file the app writes"
+  );
   const { identifier } = JSON.parse(read("src-tauri/tauri.conf.json"));
   assert.ok(
-    section.includes(`autostart/${identifier}.desktop`),
-    "the downgrade steps do not name the Linux autostart entry"
+    desktopFile[1] === `${identifier}.desktop`,
+    `src-tauri/src/autostart.rs writes "${desktopFile[1]}" while tauri.conf.json's identifier is ` +
+      `"${identifier}" — change the two together`
+  );
+  assert.ok(
+    section.includes(`autostart/${desktopFile[1]}`),
+    `the downgrade steps do not name the Linux autostart entry (${desktopFile[1]}) the app writes`
   );
 });

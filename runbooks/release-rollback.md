@@ -98,10 +98,12 @@ Before replacing the app, on the bad version:
   only hides it: use **Quit** in the menu-bar dot's menu.
 - **Turn off "Start the companion when I log in"** and turn it on again after
   the downgrade if the older version has it. The setting is an OS
-  registration, not something in the settings file — on macOS replacing the
-  app takes the login item with it, and the `.msi` uninstall removes the
-  Windows Run entry, while the Linux entry and the Windows portable-`.zip`
-  entry survive the reinstall — and v0.3.0 and earlier have no toggle for it.
+  registration, not something in the settings file — on macOS an update in
+  place keeps the login item (only deleting the app removes it, so replacing
+  **Quorum Companion** in Applications as below leaves it registered), the
+  `.msi` uninstall removes the Windows Run entry, and the Linux entry and the
+  Windows portable-`.zip` entry survive the reinstall — and v0.3.0 and
+  earlier have no toggle for it.
 
 If the bad version cannot open, remove the registration by hand:
 
