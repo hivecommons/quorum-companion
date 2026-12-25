@@ -2,9 +2,9 @@
 //! opens the companion meeting on the hive and runs the helper's `capture` mode; the reader,
 //! sender, smart-turn, speaker and replies threads share state only through [`Session`] and the
 //! session's stop flag. Stopping (or the hive ending the meeting, or the helper stopping on its
-//! own) ends the helper and, when asked, the meeting on the hive — an end request that cannot
-//! reach the hive is retried in the background for the outage hold (#368). The Tauri commands
-//! that drive it live in main.rs.
+//! own) ends the helper and, when asked, the meeting on the hive — through the client that
+//! started it (#451), with an end request that cannot reach the hive retried in the background
+//! for the outage hold (#368). The Tauri commands that drive it live in main.rs.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -78,6 +78,12 @@ const TEXT_SEGMENTS_UNSUPPORTED: &str =
 pub(crate) struct Session {
     pub(crate) meeting_id: String,
     pub(crate) app: String,
+    /// The client that started the meeting, so the end request goes to the hive that holds it
+    /// with the token the start already read (#451): rebuilding one at the end would read the
+    /// settings and the credential store as they are then, and a keyring that locked during a
+    /// long meeting made the end a silent no-op while a hive URL changed in Settings sent it to
+    /// a hive that never held the meeting.
+    hive: Arc<Hive>,
     stop: Arc<AtomicBool>,
     helper: Child,
     /// Held open while capturing; the helper exits when it closes.
@@ -182,8 +188,8 @@ pub(crate) fn start_blocking(
         Err(e) => {
             fault(&app, Component::Capture, Kind::Capture, "start helper", &e);
             // The meeting is already open on the hive: an end that fails is recorded and
-            // retried like any other, never discarded.
-            end_meeting(&app, &meeting.id);
+            // retried like any other, never discarded. The start client ends it (#451).
+            end_meeting(&app, hive, &meeting.id);
             return Err(e);
         }
     };
@@ -206,6 +212,7 @@ pub(crate) fn start_blocking(
     *state.session.lock().map_err(|e| e.to_string())? = Some(Session {
         meeting_id: meeting.id.clone(),
         app: app_name,
+        hive: hive.clone(),
         stop: stop.clone(),
         helper,
         helper_stdin: stdin,
@@ -1516,23 +1523,27 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
     let _ = session.helper.kill();
     let _ = session.helper.wait();
     if tell_hive {
-        end_meeting(app, &session.meeting_id);
+        end_meeting(app, session.hive.clone(), &session.meeting_id);
     }
     let _ = app.emit("session-stopped", session.meeting_id);
 }
 
-/// Ends the companion meeting on the hive. The first attempt is made here, as before — Stop and
-/// quit cannot wait on more than the request itself, so each attempt carries the short
-/// `END_TIMEOUT` deadline (hive.rs, #376) rather than the client's full 30-second timeout — and a
-/// failure is recorded but never shown. A network failure is retried in the background for up to
-/// [`OUTAGE_HOLD`] from that first attempt (#368), the same bounded-retry shape the sender gives
-/// audio: the window has already returned to idle, and the meeting still ends on the hive once it
-/// is reachable again. The diagnostics log gets one line at the retry's start and one at its
-/// final failure, not one per attempt. Quitting the app during the retry ends it with the
-/// process, and an outage that outlasts the hold still strands the meeting — both are decoded in
-/// the capture runbook's "A meeting left live on the hive" section.
-fn end_meeting(app: &AppHandle, meeting_id: &str) {
-    let Ok(hive) = client(app) else { return };
+/// Ends the companion meeting on the hive, through the client that started it (#451): a client
+/// rebuilt here would read the settings and the credential store as they are when the meeting
+/// ends, so a keyring that locked during a long meeting made the end a silent no-op — no
+/// request, no diagnostics line, nothing retried — and a hive URL changed in Settings during the
+/// meeting sent the end to the new hive while the meeting stayed live on the one that held it.
+/// The first attempt is made here, as before — Stop and quit cannot wait on more than the
+/// request itself, so each attempt carries the short `END_TIMEOUT` deadline (hive.rs, #376)
+/// rather than the client's full 30-second timeout — and a failure is recorded but never shown.
+/// A network failure is retried in the background for up to [`OUTAGE_HOLD`] from that first
+/// attempt (#368), the same bounded-retry shape the sender gives audio: the window has already
+/// returned to idle, and the meeting still ends on the hive once it is reachable again. The
+/// diagnostics log gets one line at the retry's start and one at its final failure, not one per
+/// attempt. Quitting the app during the retry ends it with the process, and an outage that
+/// outlasts the hold still strands the meeting — both are decoded in the capture runbook's
+/// "A meeting left live on the hive" section.
+fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str) {
     if let Err(e) = hive.end(meeting_id) {
         let (kind, status, error) = hive_fault(&e);
         record_fault(app, Component::Send, kind, "end meeting", &error, 0, status);
@@ -1618,6 +1629,30 @@ mod tests {
         let source = include_str!("session.rs");
         let code = source.split("mod tests {").next().unwrap();
         assert!(!code.contains("let _ = hive.end("));
+    }
+
+    /// Same reason, same method (#451): the end must go through the client that started the
+    /// meeting. `end_meeting` rebuilding one reads the settings and the credential store as they
+    /// are when the meeting ends, so a keyring that locked during a long meeting made the end a
+    /// silent no-op — no request, no `end meeting` line, nothing retried — and a hive URL changed
+    /// in Settings sent the end to the new hive, leaving the meeting live on the one that held
+    /// it. The function takes the start client as its argument, so this only has to keep it from
+    /// rebuilding one.
+    #[test]
+    fn the_end_goes_through_the_client_that_started_the_meeting() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let end = code
+            .split("fn end_meeting")
+            .nth(1)
+            .unwrap()
+            .split("\nfn ")
+            .next()
+            .unwrap();
+        assert!(
+            !end.contains("client("),
+            "end_meeting uses the client that started the meeting, not one rebuilt at the end"
+        );
     }
 
     #[test]
