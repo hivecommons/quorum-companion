@@ -97,6 +97,12 @@ pub fn apply(app: &AppHandle, enabled: bool) -> Result<(), String> {
     platform::apply(app, enabled)
 }
 
+/// Whether the menu-bar dot exists right now, whatever the saved setting says. Only then may
+/// closing the window hide it: the dot is what still shows a capture afterwards.
+pub fn active(app: &AppHandle) -> bool {
+    platform::active(app)
+}
+
 /// Moves the menu-bar indicator to the capture's state: red and naming Betty while she
 /// listens, gold and plain again once she stops. Called on every session start and stop, with
 /// or without a tray; without one it only records the state, so the tray a later Save creates
@@ -136,6 +142,10 @@ mod platform {
             drop(app.remove_tray_by_id(TRAY_ID));
             Ok(())
         }
+    }
+
+    pub fn active(app: &AppHandle) -> bool {
+        app.tray_by_id(TRAY_ID).is_some()
     }
 
     pub fn set_listening(app: &AppHandle, listening: bool) {
@@ -207,6 +217,10 @@ mod platform {
         Ok(())
     }
 
+    pub fn active(_app: &AppHandle) -> bool {
+        false
+    }
+
     pub fn set_listening(_app: &AppHandle, _listening: bool) {}
 }
 
@@ -218,6 +232,18 @@ mod tests {
     fn pixel(rgba: &[u8], x: u32, y: u32) -> [u8; 4] {
         let at = ((y * SIZE + x) * 4) as usize;
         rgba[at..at + 4].try_into().unwrap()
+    }
+
+    /// The close handler needs a running app, so this reads the source: it may hide the window
+    /// only when the dot exists, never on the saved setting alone, which stays on when the
+    /// mode failed to apply and can be set by hand where the mode does not exist.
+    #[test]
+    fn closing_the_window_hides_it_only_when_the_dot_exists() {
+        let source = include_str!("main.rs");
+        let handler = source.split(".on_window_event(").nth(1).unwrap();
+        let handler = handler.split(".invoke_handler(").next().unwrap();
+        assert!(handler.contains("if menubar::active(window.app_handle())"));
+        assert!(!handler.contains("menu_bar_only"));
     }
 
     #[test]
