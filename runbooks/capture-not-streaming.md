@@ -336,7 +336,8 @@ chosen, so the window message cannot carry them.
 
 A hive-side report of a companion meeting that shows live forever, with no
 companion polling or streaming to it, means the end request never reached the
-hive: the person pressed Stop (or the capture helper stopped, or the app quit)
+hive: the person pressed Stop (or the capture helper stopped or never started, or
+the app quit)
 during a network outage, and either the outage outlasted the end request's own
 two-minute retry ([#368](https://github.com/hivecommons/quorum-companion/issues/368))
 or the app was quit during the outage, which ends the retrying with the

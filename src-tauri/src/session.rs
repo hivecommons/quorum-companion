@@ -181,7 +181,9 @@ pub(crate) fn start_blocking(
         Ok(h) => h,
         Err(e) => {
             fault(&app, Component::Capture, Kind::Capture, "start helper", &e);
-            let _ = hive.end(&meeting.id);
+            // The meeting is already open on the hive: an end that fails is recorded and
+            // retried like any other, never discarded.
+            end_meeting(&app, &meeting.id);
             return Err(e);
         }
     };
@@ -1607,6 +1609,16 @@ mod tests {
     use std::sync::mpsc;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+
+    /// `start_blocking` needs a running app, so this reads the source: every end request goes
+    /// through `end_meeting`, which records a failure; a discarded result leaves a meeting
+    /// live on the hive with nothing in the diagnostics log.
+    #[test]
+    fn no_meeting_end_result_is_discarded() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        assert!(!code.contains("let _ = hive.end("));
+    }
 
     #[test]
     fn a_local_pipeline_that_fails_to_build_is_not_the_upload_route() {
