@@ -79,7 +79,13 @@ async function loadWindow(overrides = {}) {
         core: {
           invoke: async (command, args) => {
             calls.push({ command, args });
-            const reply = replies[command];
+            // After a start, the session it returned is the current one unless a test says
+            // otherwise.
+            const started =
+              command === "current_session" &&
+              !("current_session" in overrides) &&
+              calls.some((c) => c.command === "start_capture");
+            const reply = replies[started ? "start_capture" : command];
             // Tauri rejects a failed command with its error string.
             if (reply instanceof Error) throw reply.message;
             return reply;
@@ -149,6 +155,21 @@ test("going live announces the listening state through the status live region", 
   await click("start");
   assert.strictEqual($("live").hidden, false);
   assert.match($("status").textContent, /^Betty is listening to zoom\.$/);
+});
+
+// #444: the capture can end while the start is still returning; the window must not then show
+// a live capture that no longer exists.
+test("a capture that ended before the start returned is not shown as live", async () => {
+  const { $, emit, click } = await loadWindow({
+    start_capture: { meeting_id: "m1", app: "zoom" },
+    current_session: null,
+  });
+  await emit("call-started", { bundle_id: "zoom", app: "zoom" });
+  $("attest").checked = true;
+  await click("start");
+  assert.strictEqual($("live").hidden, true);
+  assert.strictEqual($("idle").hidden, false);
+  assert.doesNotMatch($("status").textContent ?? "", /Betty is listening/);
 });
 
 test("a capture restored at startup is announced too", async () => {

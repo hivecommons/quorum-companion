@@ -349,7 +349,10 @@ async function start() {
       consentAttested: true,
       speech: Boolean(speechDevice) && $("speak").checked,
     });
-    goLive(s);
+    // The capture can end before the start returns (#444): the session is then already gone,
+    // and the status line keeps the reason the stop gave.
+    if (await invoke("current_session")) goLive(s);
+    else show("idle");
   } catch (e) {
     status(String(e));
     $("start").disabled = false;

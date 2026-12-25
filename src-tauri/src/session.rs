@@ -193,6 +193,26 @@ pub(crate) fn start_blocking(
         .map(|e| spawn_helper_log(app.clone(), e));
     let stop = Arc::new(AtomicBool::new(false));
 
+    // The session is stored before any worker thread starts: stop_session does nothing without
+    // a stored session, so a thread that ends the capture at once would otherwise be ignored
+    // (#444). Nothing below may return early, which would leave the stored session behind.
+    let view = SessionView {
+        meeting_id: meeting.id.clone(),
+        app: app_name.clone(),
+    };
+    let state = app.state::<AppState>();
+    *state.session.lock().map_err(|e| e.to_string())? = Some(Session {
+        meeting_id: meeting.id.clone(),
+        app: app_name,
+        stop: stop.clone(),
+        helper,
+        helper_stdin: stdin,
+    });
+    // #270: the menu-bar dot is the "Betty is listening" indicator when the menu-bar-only mode
+    // is on, so it goes red here, for the whole capture, on every path that stores a session.
+    menubar::set_listening(&app, true);
+    let _ = app.emit("session-started", view.clone());
+
     // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on. The
     // default is off and the consented scorecard on quorum-companion#148 governs enabling
     // it; the worker loads the model on its own thread, so a slow or failed load never delays
@@ -252,22 +272,6 @@ pub(crate) fn start_blocking(
         barge,
     );
 
-    let view = SessionView {
-        meeting_id: meeting.id.clone(),
-        app: app_name.clone(),
-    };
-    let state = app.state::<AppState>();
-    *state.session.lock().map_err(|e| e.to_string())? = Some(Session {
-        meeting_id: meeting.id,
-        app: app_name,
-        stop,
-        helper,
-        helper_stdin: stdin,
-    });
-    // #270: the menu-bar dot is the "Betty is listening" indicator when the menu-bar-only mode
-    // is on, so it goes red here, for the whole capture, on every path that stores a session.
-    menubar::set_listening(&app, true);
-    let _ = app.emit("session-started", view.clone());
     Ok(view)
 }
 
@@ -304,6 +308,16 @@ fn spawn_helper_log(app: AppHandle, stderr: std::process::ChildStderr) -> Receiv
         }
     });
     rx
+}
+
+/// The reader's local pipeline: `Ok(None)` when the person did not ask for local transcription,
+/// so audio is uploaded, and `Err` when they did and it cannot be built. The two are kept apart
+/// so that a failure can never be taken for the upload choice (#444).
+fn local_pipeline<E, P>(
+    engine: Option<E>,
+    build: impl FnOnce(E) -> Result<P, String>,
+) -> Result<Option<P>, String> {
+    engine.map(build).transpose()
 }
 
 /// Reads helper frames into per-channel chunks for the sender; at the end of the stream (the
@@ -361,27 +375,28 @@ fn spawn_reader(
         // The segmenters are built here, on the capture thread (Silero keeps raw pointers that
         // must not cross threads); the engine was loaded before the meeting started. The
         // pipeline lives only on this thread, so it needs no Arc.
-        let local = local.and_then(|engine| {
-            let threshold = filter.vad_threshold;
-            match parakeet::LocalTranscription::new(engine, threshold) {
-                Ok(pipeline) => Some(Mutex::new(pipeline)),
-                Err(e) => {
-                    // The person asked for local transcription and it cannot run: end the
-                    // session rather than silently uploading the audio instead.
-                    let message = format!("local transcription stopped: {e}");
-                    let _ = app.emit("capture-error", &message);
-                    fault(
-                        &app,
-                        Component::Capture,
-                        Kind::Internal,
-                        "local transcription",
-                        &message,
-                    );
-                    stop_session(&app, true);
-                    None
-                }
-            }
+        let threshold = filter.vad_threshold;
+        let local = local_pipeline(local, |engine| {
+            parakeet::LocalTranscription::new(engine, threshold).map(Mutex::new)
         });
+        let local = match local {
+            Ok(local) => local,
+            Err(e) => {
+                // The person asked for local transcription and it cannot run: end the
+                // session and read no further, so no audio is uploaded instead (#444).
+                let message = format!("local transcription stopped: {e}");
+                let _ = app.emit("capture-error", &message);
+                fault(
+                    &app,
+                    Component::Capture,
+                    Kind::Internal,
+                    "local transcription",
+                    &message,
+                );
+                stop_session(&app, true);
+                return;
+            }
+        };
         // Cross-channel duplicate suppression (echo.rs, #201) runs on the raw frames, before the
         // speech filter, and is switched with it: with the filter off every byte passes through.
         let mut suppressor = echo::EchoSuppressor::new(filter.enabled);
@@ -1579,10 +1594,11 @@ fn retry_end(
 mod tests {
     use super::{
         announces_poll_failure, capture_stopped, defer_behind_debt, end_retries, helper_log_line,
-        local_model_fault, poll_applies, queue_audio, reserve_start, retry_end, route_missing,
-        segments_unsupported_note, span_seconds, stopped_on_its_own, HiveError, LossKey, LossLine,
-        LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD,
-        QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
+        local_model_fault, local_pipeline, poll_applies, queue_audio, reserve_start, retry_end,
+        route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own, HiveError,
+        LossKey, LossLine, LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED,
+        LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
+        TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
     use crate::diagnostics::{Component, Kind, Record};
@@ -1591,6 +1607,14 @@ mod tests {
     use std::sync::mpsc;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_local_pipeline_that_fails_to_build_is_not_the_upload_route() {
+        let failed = local_pipeline(Some(()), |()| Err::<(), _>("no segmenter".to_string()));
+        assert_eq!(failed, Err("no segmenter".to_string()));
+        let off = local_pipeline(None::<()>, |()| Ok::<(), String>(()));
+        assert_eq!(off, Ok(None));
+    }
 
     #[test]
     fn a_second_start_is_refused_while_one_is_in_flight() {
