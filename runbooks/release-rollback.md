@@ -99,8 +99,9 @@ Before replacing the app, on the bad version:
 - **Turn off "Start the companion when I log in"** and turn it on again after
   the downgrade if the older version has it. The setting is an OS
   registration, not something in the settings file — on macOS replacing the
-  app takes the login item with it, while the Linux and Windows entries
-  survive the reinstall — and v0.3.0 and earlier have no toggle for it.
+  app takes the login item with it, and the `.msi` uninstall removes the
+  Windows Run entry, while the Linux entry and the Windows portable-`.zip`
+  entry survive the reinstall — and v0.3.0 and earlier have no toggle for it.
 
 If the bad version cannot open, remove the registration by hand:
 
