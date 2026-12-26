@@ -752,3 +752,18 @@ test("the capture runbook says only the hive's own answer ends the meeting-end r
     assert.match(section.replace(/\n/g, " "), claim);
   }
 });
+
+test("release-cut.md has the releaser read every scheduled build rehearsal", () => {
+  // Nothing opens an issue when a scheduled release, ci or ci-linux run fails, so the "Before
+  // you cut" command is where a red rehearsal gets seen. It has to name all three, and each
+  // has to still run on a schedule, or `--event schedule` returns a stale or empty answer.
+  const before = runbookSection("runbooks/release-cut.md", "Before you cut");
+  const loop = before.match(/for w in ([^;\n]+); do/);
+  assert.ok(loop !== null, "release-cut.md's \"Before you cut\" no longer lists scheduled runs");
+  const named = loop[1].split(" ");
+  assert.deepStrictEqual(named, ["release.yml", "ci.yml", "ci-linux.yml"]);
+  assert.match(before, /--event schedule --limit 1/);
+  for (const file of named) {
+    assert.match(read(`.github/workflows/${file}`), /^  schedule:$/m, `${file} has no schedule`);
+  }
+});

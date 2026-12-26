@@ -134,6 +134,20 @@ signal, not a gate: fix it before the next cut, not during it.
    v0.7.5, but the hive route came a day later, so one item whose unpark
    condition fired on the quorum tag alone would have skipped this check for
    the feature still missing.
+5. **The last weekly rehearsals passed.** Nothing in this repository opens an
+   issue when a scheduled run of `release.yml`, `ci.yml` or `ci-linux.yml`
+   fails, so look:
+
+   ```sh
+   for w in release.yml ci.yml ci-linux.yml; do
+     gh run list --repo hivecommons/quorum-companion --workflow "$w" \
+       --event schedule --limit 1
+   done
+   ```
+
+   Fix a failed run before tagging. A workflow that lists no run has not been
+   rehearsed on schedule yet: run it by hand (Actions, the workflow, Run
+   workflow) and read that result instead.
 
 One release trigger is time-sensitive rather than gated: the hive's TLS
 certificate is validated against the public root set the app bundles at
