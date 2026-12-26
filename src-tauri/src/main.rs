@@ -438,7 +438,8 @@ fn parakeet_status(app: AppHandle) -> Result<serde_json::Value, String> {
 /// Progress reaches the window on the same `parakeet-download` event a capture start emits.
 /// Refused while Betty is listening to a call (the call's audio must not compete with 671 MB)
 /// and while another download runs; the capture-start download stays as the fallback for anyone
-/// who skips this.
+/// who skips this. A download that fails is recorded in the diagnostics log as well as shown next
+/// to the button, under its own operation so it is told apart from the capture-start failure.
 #[tauri::command]
 async fn download_parakeet(app: AppHandle) -> Result<serde_json::Value, String> {
     let guard = {
@@ -469,6 +470,15 @@ async fn download_parakeet(app: AppHandle) -> Result<serde_json::Value, String> 
         let progress_app = handle.clone();
         let fetched = parakeet::download(&dir, move |p| {
             let _ = progress_app.emit("parakeet-download", p.percent);
+        })
+        .inspect_err(|e| {
+            fault(
+                &handle,
+                Component::Capture,
+                Kind::Internal,
+                "model download",
+                e,
+            );
         })?;
         Ok(serde_json::json!({ "downloaded": true, "fetched_bytes": fetched }))
     })
@@ -960,6 +970,19 @@ mod tests {
         assert_eq!(typed_token(Some(" tok ".into())), Some("tok".into()));
         assert_eq!(typed_token(Some("   ".into())), None);
         assert_eq!(typed_token(None), None);
+    }
+
+    /// `download_parakeet` needs a running app, so this reads the source: a download that fails
+    /// after the button was pressed must leave a diagnostics line, not only a window message.
+    #[test]
+    fn a_failed_settings_model_download_is_recorded() {
+        let source = include_str!("main.rs");
+        let body = source.split("async fn download_parakeet(").nth(1).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        let download = body.split("parakeet::download(").nth(1).unwrap();
+        let handled = download.split("?;").next().unwrap();
+        assert!(handled.contains(".inspect_err("));
+        assert!(handled.contains("\"model download\""));
     }
 
     #[test]
