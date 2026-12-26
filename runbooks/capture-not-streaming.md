@@ -135,7 +135,9 @@ not a hive refusal, the `hive answered <status>: <message>` row above does
 not apply, and the Hive reachability section below is the wrong trail. A
 failure shows its raw reason — in the consent prompt when a capture start
 triggered the download, next to the Settings button otherwise — and the
-reason names the cause:
+reason names the cause. The diagnostics log keeps it too (component
+`capture`, kind `internal`): operation `local model` for a capture start,
+`model download` for the Settings button:
 
 1. `not enough space on this computer for the model: about N MB free, about
    N MB still to download` — the disk-space check that runs before any bytes
