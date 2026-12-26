@@ -754,9 +754,10 @@ test("the capture runbook says only the hive's own answer ends the meeting-end r
 });
 
 test("release-cut.md has the releaser read every scheduled build rehearsal", () => {
-  // Nothing opens an issue when a scheduled release, ci or ci-linux run fails, so the "Before
-  // you cut" command is where a red rehearsal gets seen. It has to name all three, and each
-  // has to still run on a schedule, or `--event schedule` returns a stale or empty answer.
+  // A red weekly rehearsal opens a tracking issue itself (the scheduled-run alert test below),
+  // but that issue is the between-cuts signal: the "Before you cut" command is where the
+  // releaser sees the runs at the cut. It has to name all three, and each has to still run on
+  // a schedule, or `--event schedule` returns a stale or empty answer.
   const before = runbookSection("runbooks/release-cut.md", "Before you cut");
   const loop = before.match(/for w in ([^;\n]+); do/);
   assert.ok(loop !== null, "release-cut.md's \"Before you cut\" no longer lists scheduled runs");
@@ -766,4 +767,43 @@ test("release-cut.md has the releaser read every scheduled build rehearsal", () 
   for (const file of named) {
     assert.match(read(`.github/workflows/${file}`), /^  schedule:$/m, `${file} has no schedule`);
   }
+});
+
+test("a failed scheduled run opens the tracking issue release-cut.md names", () => {
+  // A red weekly rehearsal used to notify nobody: GitHub's own failure notification for a
+  // scheduled workflow run goes only to whoever last edited the schedule, so the runbook step
+  // was the only place a red run got seen (#467). The alert workflow is the fix, and
+  // release-cut.md's "Before you cut" names it — so the claims the two rest on are guarded
+  // here like every other checkable claim: the alert watches exactly the workflows the
+  // runbook's loop lists, and only their scheduled runs, or a red rehearsal still notifies
+  // nobody while the runbook says it does not.
+  const alert = read(".github/workflows/scheduled-run-alert.yml");
+  const before = runbookSection("runbooks/release-cut.md", "Before you cut");
+  assert.match(
+    before,
+    /scheduled-run-alert\.yml/,
+    'release-cut.md\'s "Before you cut" no longer names the tracking issue a failed scheduled ' +
+      "run opens — it says the run opens one (#467); change the runbook in the same PR as the " +
+      "alert workflow"
+  );
+  const loop = before.match(/for w in ([^;\n]+); do/);
+  assert.ok(loop !== null, "release-cut.md's \"Before you cut\" no longer lists scheduled runs");
+  const watched = alert.match(/^ +workflows: \[([^\]]+)\]$/m);
+  assert.ok(
+    watched !== null,
+    ".github/workflows/scheduled-run-alert.yml no longer names the workflows it watches"
+  );
+  assert.deepStrictEqual(
+    watched[1].split(", ").map((name) => `${name}.yml`),
+    loop[1].split(" "),
+    "the scheduled-run alert and release-cut.md's \"Before you cut\" list watch different " +
+      "workflows — change the two together"
+  );
+  assert.match(
+    alert,
+    /github\.event\.workflow_run\.event == 'schedule'/,
+    "the scheduled-run alert no longer gates on the run being scheduled — a failed pull " +
+      "request or hand run would open a tracking issue too, and release-cut.md says the " +
+      "issue tracks the weekly rehearsal"
+  );
 });

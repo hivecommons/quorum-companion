@@ -136,9 +136,13 @@ holds the tag until it is fixed.
    v0.7.5, but the hive route came a day later, so one item whose unpark
    condition fired on the quorum tag alone would have skipped this check for
    the feature still missing.
-5. **The last weekly rehearsals passed.** Nothing in this repository opens an
-   issue when a scheduled run of `release.yml`, `ci.yml` or `ci-linux.yml`
-   fails, so look:
+5. **The last weekly rehearsals passed.** A failed scheduled run of
+   `release.yml`, `ci.yml` or `ci-linux.yml` opens a tracking issue itself
+   ([`.github/workflows/scheduled-run-alert.yml`](../.github/workflows/scheduled-run-alert.yml),
+   [#467](https://github.com/hivecommons/quorum-companion/issues/467)), one
+   per workflow, that the next passing scheduled run closes — a red rehearsal
+   no longer sits unread between cuts. The issue is the between-cuts signal,
+   not the check; look:
 
    ```sh
    for w in release.yml ci.yml ci-linux.yml; do

@@ -1,0 +1,43 @@
+name: Scheduled run alert
+
+# A scheduled run of release, ci or ci-linux that fails opens one tracking issue per workflow;
+# the next scheduled run that passes closes it. What to do with a red rehearsal:
+# runbooks/release-cut.md, "Before you cut".
+on:
+  workflow_run:
+    workflows: [release, ci, ci-linux]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  alert:
+    if: github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          title="Scheduled ${NAME} run is failing"
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author \
+            --jq ".[] | select(.title == \"${title}\" and .author.login == \"app/github-actions\") | .number" | head -n 1)"
+          case "$CONCLUSION" in
+            success)
+              [ -z "$number" ] || gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Passed again: ${RUN_URL}"
+              ;;
+            failure|timed_out|startup_failure)
+              body="$(printf 'The weekly scheduled run of %s ended as %s: %s\n\nFix it before the next release cut. See runbooks/release-cut.md, "Before you cut".\n' "$NAME" "$CONCLUSION" "$RUN_URL")"
+              if [ -n "$number" ]; then
+                gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+              else
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+              fi
+              ;;
+          esac
