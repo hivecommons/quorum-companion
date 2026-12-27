@@ -1,0 +1,78 @@
+name: Mutation testing (advisory)
+
+on:
+  pull_request:
+    paths: ["src-tauri/**", "capture/linux/**", "capture/common/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mutants:
+    name: Mutants in the changed Rust code (advisory)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config file patchelf libfuse2 xdg-utils \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+      - name: Rust toolchain and cargo-mutants
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install --locked --version 27.1.0 cargo-mutants
+      - name: Stage what the app crate needs to build
+        run: |
+          npm ci
+          target=x86_64-unknown-linux-gnu
+          mkdir -p src-tauri/binaries
+          cargo build --locked --release --manifest-path capture/linux/Cargo.toml --target "$target"
+          cp "capture/linux/target/$target/release/quorum-capture" "src-tauri/binaries/quorum-capture-$target"
+          scripts/fetch-smart-turn.sh "$target"
+          npx tauri icon app-icon.png --output src-tauri/icons
+      - name: Run cargo-mutants on the diff
+        id: mutants
+        timeout-minutes: 20
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          failed=0
+          for crate in capture/common capture/linux src-tauri; do
+            name="${crate//\//-}"
+            diff="$RUNNER_TEMP/$name.diff"
+            git diff --merge-base "$BASE" HEAD --relative="$crate/" > "$diff"
+            [ -s "$diff" ] || continue
+            status=0
+            cargo mutants -d "$crate" --in-place --in-diff "$diff" \
+              --output "$RUNNER_TEMP/$name" || status=$?
+            {
+              echo "### Mutants no test caught in $crate"
+              echo '```'
+              cat "$RUNNER_TEMP/$name/mutants.out/missed.txt" 2>/dev/null || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # 2: missed mutants, 3: timeouts. Both are advice, not a failure.
+            case $status in 0|2|3) ;; *) echo "$crate: cargo mutants exited $status"; failed=1 ;; esac
+          done
+          exit "$failed"
+      - name: Report unmeasured mutants
+        if: ${{ !cancelled() && steps.mutants.outcome == 'failure' }}
+        run: |
+          echo "::warning title=Mutation testing (advisory)::mutants not fully measured (error or 20 minute bound)"
+          echo "**Mutants not fully measured.** This job is advisory; see the mutation step log." >> "$GITHUB_STEP_SUMMARY"
