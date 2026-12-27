@@ -562,16 +562,11 @@ async fn list_apps(app: AppHandle) -> Result<serde_json::Value, String> {
             .stderr(Stdio::null())
             .output()
             .map_err(|e| e.to_string())?;
-        apps_listing(out.status.success(), &out.status.to_string(), &out.stdout).map_err(|error| {
-            fault(
-                &app,
-                Component::Capture,
-                Kind::Internal,
-                "list apps",
-                &error,
-            );
-            error
-        })
+        apps_listing(out.status.success(), &out.status.to_string(), &out.stdout).inspect_err(
+            |error| {
+                fault(&app, Component::Capture, Kind::Internal, "list apps", error);
+            },
+        )
     })
     .await
     .map_err(|e| e.to_string())?
