@@ -1007,6 +1007,18 @@ mod tests {
         );
     }
 
+    /// `list_apps` needs a running app, so this reads the source: a listing that fails must leave
+    /// a diagnostics line, not only a window message.
+    #[test]
+    fn a_failed_app_listing_is_recorded() {
+        let source = include_str!("main.rs");
+        let body = source.split("async fn list_apps(").nth(1).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        let listed = body.split("apps_listing(").nth(1).unwrap();
+        assert!(listed.contains(".inspect_err("));
+        assert!(listed.contains("\"list apps\""));
+    }
+
     /// `download_parakeet` needs a running app, so this reads the source: a download that fails
     /// after the button was pressed must leave a diagnostics line, not only a window message.
     #[test]
