@@ -554,16 +554,41 @@ async fn test_connection(hive_url: String, token: Option<String>) -> Result<hive
 }
 
 #[tauri::command]
-async fn list_apps() -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+async fn list_apps(app: AppHandle) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let out = helper_command()?
             .arg("list")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
             .output()
             .map_err(|e| e.to_string())?;
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("capture helper: {e}"))
+        apps_listing(out.status.success(), &out.status.to_string(), &out.stdout).map_err(|error| {
+            fault(
+                &app,
+                Component::Capture,
+                Kind::Internal,
+                "list apps",
+                &error,
+            );
+            error
+        })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The `list` output as the app picker needs it, or the error to show and record. A helper that
+/// exited non-zero is named by its status, not by the parse error its missing output causes; the
+/// window message is gone at the next status line, so the diagnostics log keeps it.
+fn apps_listing(
+    success: bool,
+    status_text: &str,
+    stdout: &[u8],
+) -> Result<serde_json::Value, String> {
+    if !success {
+        return Err(format!("the capture helper exited with {status_text}"));
+    }
+    serde_json::from_slice(stdout).map_err(|e| format!("capture helper: {e}"))
 }
 
 /// The output devices spoken replies can be played into, virtual devices first. A helper without
@@ -959,9 +984,9 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        detector_stopped_message, diagnostics_write_warning, hive_fault, outputs_listing,
-        reserve_once, settings_fault_message, should_emit, typed_token, unrecognized_app_message,
-        HiveError,
+        apps_listing, detector_stopped_message, diagnostics_write_warning, hive_fault,
+        outputs_listing, reserve_once, settings_fault_message, should_emit, typed_token,
+        unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
 
@@ -970,6 +995,21 @@ mod tests {
         assert_eq!(typed_token(Some(" tok ".into())), Some("tok".into()));
         assert_eq!(typed_token(Some("   ".into())), None);
         assert_eq!(typed_token(None), None);
+    }
+
+    #[test]
+    fn a_failed_app_listing_names_the_helper_exit_or_the_unreadable_output() {
+        assert_eq!(
+            apps_listing(false, "exit status: 101", b""),
+            Err("the capture helper exited with exit status: 101".to_string())
+        );
+        assert!(apps_listing(true, "exit status: 0", b"not json")
+            .unwrap_err()
+            .starts_with("capture helper: "));
+        assert_eq!(
+            apps_listing(true, "exit status: 0", b"[]"),
+            Ok(serde_json::json!([]))
+        );
     }
 
     /// `download_parakeet` needs a running app, so this reads the source: a download that fails
