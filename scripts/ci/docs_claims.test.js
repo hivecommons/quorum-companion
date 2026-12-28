@@ -42,6 +42,8 @@ module.exports = { root, read, designSection, runbookSection };
 require("./docs_claims.test_release.js");
 require("./docs_claims.test_readme.js");
 require("./docs_claims.test_runbooks.js");
+// Not a docs claim: the file-size ratchet rides this run so it needs no workflow step (#481).
+require("./file_size_ratchet.test.js");
 
 test("design.md names exactly the macOS entitlements in src-tauri/Entitlements.plist", () => {
   const documented = [
