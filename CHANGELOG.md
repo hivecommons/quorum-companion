@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 🐛 What the call detector logs is now shown in the window and recorded in the diagnostics log (operation `detector log`, component `detect`, kind `internal`). Its stderr went nowhere in a packaged app, so on Linux a failing `pw-dump` left the app looking ready while no call was ever offered.
 - 🐛 The weekly Homebrew cask drift check now fails when it cannot read the latest release ([#485](https://github.com/hivecommons/quorum-companion/issues/485)). Any lookup error, such as a 503 or a rate limit, was reported as "no published release", so the run passed without comparing the cask and closed the open failure alert. Only a 404 means there is no release. CI only; no app behaviour change.
 - 📖 The README install steps now give the address of the token page (`/companion/token`) and say what the hive needs before pairing: meetings turned on, a transcription service for audio upload, and an owner or read-write user. They sent people to "the dashboard", which has no link to that page. Docs only.
 - CI now has a file-size ratchet ([#481](https://github.com/hivecommons/quorum-companion/issues/481)). It counts the non-test lines of the tracked `.rs`, `.swift`, `.js` and `.py` files and flags a file that grows past its recorded baseline, or an unlisted file that passes 800 lines. It is warning-only for one release and is to be enforced after it. CI only; no app behaviour change.

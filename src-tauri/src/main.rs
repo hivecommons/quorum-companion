@@ -49,7 +49,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use diagnostics::{Component, Kind};
 use hive::{Hive, HiveError};
-use session::{reserve_start, start_blocking, stop_session, Session};
+use session::{helper_log_line, reserve_start, start_blocking, stop_session, Session};
 
 const HELPER: &str = "quorum-capture";
 
@@ -744,11 +744,22 @@ fn unrecognized_app_message(name: &str) -> String {
     }
 }
 
+/// Hands each log line on the detect helper's stderr to `report`, until it closes. A packaged
+/// app has no terminal, and a helper that cannot see the audio graph keeps running, so its log
+/// line is the only sign that no call will be offered.
+fn read_detector_log(stderr: impl BufRead, mut report: impl FnMut(&str)) {
+    for line in stderr.lines().map_while(Result::ok) {
+        if let Some(text) = helper_log_line(&line) {
+            report(text);
+        }
+    }
+}
+
 /// Runs the helper's `detect` mode and brings the window forward when a call starts. The
 /// helper's `unrecognized_app` events (a microphone-using process outside the supported
 /// tables, #257) never reach the window; each becomes one diagnostics line instead.
 fn start_detector(app: &AppHandle) {
-    let mut child = match spawn_helper(&["detect"], Stdio::inherit()) {
+    let mut child = match spawn_helper(&["detect"], Stdio::piped()) {
         Ok(c) => c,
         Err(e) => {
             fault(app, Component::Detect, Kind::Internal, "start detector", &e);
@@ -756,6 +767,21 @@ fn start_detector(app: &AppHandle) {
             return;
         }
     };
+    if let Some(stderr) = child.stderr.take() {
+        let app = app.clone();
+        thread::spawn(move || {
+            read_detector_log(BufReader::new(stderr), |text| {
+                let _ = app.emit("capture-warning", text);
+                fault(
+                    &app,
+                    Component::Detect,
+                    Kind::Internal,
+                    "detector log",
+                    text,
+                );
+            });
+        });
+    }
     let Some(stdout) = child.stdout.take() else {
         return;
     };
@@ -980,10 +1006,28 @@ fn main() {
 mod tests {
     use super::{
         apps_listing, detector_stopped_message, diagnostics_write_warning, hive_fault,
-        outputs_listing, reserve_once, settings_fault_message, should_emit, typed_token,
-        unrecognized_app_message, HiveError,
+        outputs_listing, read_detector_log, reserve_once, settings_fault_message, should_emit,
+        typed_token, unrecognized_app_message, HiveError,
     };
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn the_detect_helpers_log_lines_are_reported() {
+        let stderr = "framework noise\nquorum-capture: pw-dump failed\nquorum-capture: \n";
+        let mut lines = Vec::new();
+        read_detector_log(stderr.as_bytes(), |text| lines.push(text.to_string()));
+        assert_eq!(lines, ["pw-dump failed"]);
+    }
+
+    /// An inherited stderr goes nowhere in a packaged app, so the helper's line would be lost.
+    #[test]
+    fn the_detect_helpers_stderr_is_piped_to_the_reader() {
+        let source = include_str!("main.rs");
+        let body = source.split("fn start_detector(").nth(1).unwrap();
+        let body = body.split("\nfn ").next().unwrap();
+        assert!(body.contains(r#"spawn_helper(&["detect"], Stdio::piped())"#));
+        assert!(body.contains("read_detector_log("));
+    }
 
     #[test]
     fn a_typed_token_is_trimmed_and_an_empty_field_means_none() {

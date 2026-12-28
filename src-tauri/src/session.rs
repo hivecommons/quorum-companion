@@ -285,7 +285,7 @@ pub(crate) fn start_blocking(
 }
 
 /// The person-facing text of one helper stderr line, or `None` for a line that is not a log line.
-fn helper_log_line(line: &str) -> Option<&str> {
+pub(crate) fn helper_log_line(line: &str) -> Option<&str> {
     let text = line.trim_end().strip_prefix(HELPER_LOG_PREFIX)?.trim();
     (!text.is_empty()).then_some(text)
 }
