@@ -50,13 +50,19 @@ jobs:
           # The endpoint GitHub keeps at "latest" is the latest non-prerelease,
           # non-draft release — the same one the README's Releases link and the
           # startup update check point at, and the one the cask is meant to
-          # pin. A repository with no release yet has nothing to compare, so
-          # the run succeeds with a summary line instead of failing.
+          # pin. Only its 404 means there is no release yet: any other failure
+          # leaves the cask unchecked, so the run fails and the scheduled run
+          # alert opens its tracking issue instead of closing it.
           if ! gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name \
-              > "$RUNNER_TEMP/tag.txt" 2> /dev/null; then
-            echo "No published release to compare the cask against; nothing to do." \
-              >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+              > "$RUNNER_TEMP/tag.txt" 2> "$RUNNER_TEMP/tag.err"; then
+            if grep -qF "(HTTP 404)" "$RUNNER_TEMP/tag.err"; then
+              echo "No published release to compare the cask against; nothing to do." \
+                >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            cat "$RUNNER_TEMP/tag.err" >&2
+            echo "::warning title=cask drift check::cannot read the latest release"
+            exit 1
           fi
 
           # The cask the tap serves today, straight from the tap's default

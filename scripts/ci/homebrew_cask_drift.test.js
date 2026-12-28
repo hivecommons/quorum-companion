@@ -158,3 +158,35 @@ test("the workflow echoes the plan's detail field inside its ::warning command",
     "the cannot-compare warning no longer echoes the plan's ${detail} field",
   );
 });
+
+// Runs the step's opening release lookup with a `gh` that fails the given way, and returns the
+// spawn result.
+function lookupFailing(stderr) {
+  const lines = workflow.split("\n");
+  const start = lines.findIndex((line) => line.trim() === "run: |");
+  const end = lines.findIndex((line) => line.includes("# The cask the tap serves today"));
+  assert.ok(start !== -1 && end > start, "the workflow's release lookup changed shape");
+  const script = `gh() { echo '${stderr}' >&2; return 1; }\n${lines.slice(start + 1, end).join("\n")}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cask-drift-"));
+  try {
+    return spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_REPOSITORY: "o/r",
+        RUNNER_TEMP: dir,
+        GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+      },
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("a repository with no release yet passes", () => {
+  assert.equal(lookupFailing("gh: Not Found (HTTP 404)").status, 0);
+});
+
+test("a release lookup that fails any other way fails the run", () => {
+  assert.equal(lookupFailing("gh: Service Unavailable (HTTP 503)").status, 1);
+});
