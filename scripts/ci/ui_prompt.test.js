@@ -604,3 +604,38 @@ test("a hive that cannot be reached shows the error and Settings, never the cons
   assert.strictEqual($("status").textContent, "hive unreachable");
   assert.strictEqual($("settings").hidden, false);
 });
+
+test("starting by hand asks for consent for the picked app, captures nothing by itself", async () => {
+  const { $, click, calls } = await loadWindow();
+  await click("manual-start");
+  assert.strictEqual($("prompt").hidden, true, "nothing picked, nothing asked");
+
+  $("apps").selectedOptions = [
+    { value: "us.zoom.xos", dataset: { app: "zoom" }, textContent: "Zoom" },
+  ];
+  await click("manual-start");
+  assert.strictEqual($("prompt").hidden, false);
+  assert.strictEqual($("prompt-app").textContent, "Zoom is in a call.");
+  assert.strictEqual(started(calls).length, 0);
+});
+
+test("Start is enabled only while the consent box is ticked", async () => {
+  const { $, emit } = await loadWindow();
+  await emit("call-started", { bundle_id: "us.zoom.xos", app: "zoom" });
+  assert.strictEqual($("start").disabled, true);
+  $("attest").checked = true;
+  $("attest").on.change();
+  assert.strictEqual($("start").disabled, false);
+  $("attest").checked = false;
+  $("attest").on.change();
+  assert.strictEqual($("start").disabled, true);
+});
+
+test("Betty's replies are listed in the window, the spoken ones marked", async () => {
+  const { $, emit } = await loadWindow({ current_session: { app: "zoom" } });
+  const listed = [];
+  $("replies").appendChild = (li) => listed.push(li.textContent);
+  await emit("replies", [{ text: "Noted." }]);
+  await emit("speech", "Yes, Friday.");
+  assert.deepStrictEqual(listed, ["Noted.", "(spoken) Yes, Friday."]);
+});
