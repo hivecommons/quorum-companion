@@ -26,7 +26,7 @@ Status of the Windows build: prototype, built in CI and shipped in every release
 ## B. Zoom or new Teams desktop app (repeat per app)
 
 1. Start a call with the second participant and unmute the microphone.
-2. Within a few seconds the companion asks "Let Betty listen to this call?". Check that the prompt names the right app (`zoom.exe` or `ms-teams.exe`), not another running app.
+2. Within a few seconds the companion asks "Let Betty listen to this call?". Check that the prompt names the right app (`zoom.exe` or `ms-teams.exe`), not another running app. Time it with a stopwatch, from the call starting with the microphone on to the prompt appearing, and record the seconds in the template's prompt-latency row — the detection-to-prompt path's proposed bar ([#496](https://github.com/hivecommons/quorum-companion/issues/496); [design.md](design.md), "Detection-to-prompt latency") is five seconds on the dogfood machine, amendable by the owners.
 3. Press Let Betty listen without ticking the consent box: nothing must be captured. Then, in the prompt's optional **Title** field, type a distinctive title (a capture with the field empty starts the same way — try that once in a later capture), tick the box and press Let Betty listen: the red "Betty is listening" indicator appears, and the hive's meeting panel shows the meeting under the title you typed.
 4. Mid-call arrival: with the capture still running, have the second participant leave and rejoin the call. The capture continues and the indicator stays on — and telling the rejoiner is on you: the tick at the start covers the whole call, not the moment you pressed it, so tell them Betty is listening (**Copy notice** stays in the window beside Stop for exactly that; chat scrollback does not count). Record in the template's mid-call row that someone joined and was told ([#260](https://github.com/hivecommons/quorum-companion/issues/260)).
 5. Both channels: the other person speaks (call channel) and you speak (mic channel). Both appear in the hive transcript as the right speaker. Play a sound in another app (a browser video): it must NOT appear in the transcript.
@@ -103,6 +103,7 @@ Zoom:  prompt names zoom.exe pass/fail | consent gate pass/fail | call channel p
 Teams: (same fields, ms-teams.exe)
 Meet in Chrome: (same fields, chrome.exe)
 Meet in Edge: (same fields, msedge.exe)
+Prompt latency (step B2, one timed prompt): seconds from the call starting (microphone on) to the consent prompt appearing: (e.g. 2) | within the proposed bar (design.md, "Detection-to-prompt latency") yes/no
 Reply latency (step B6, one timed question): seconds from the end of the spoken question to the reply in the window: (e.g. 4) | within the proposed bar (design.md, "Live reply latency") yes/no
 Mid-call arrival (consent): did anyone join after the capture started yes/no | were they told Betty is listening yes/no/n.a. (see step B4)
 Title (optional prompt field, step B3): typed title named the meeting in the hive's meeting panel pass/fail | capture with the field empty pass/fail
