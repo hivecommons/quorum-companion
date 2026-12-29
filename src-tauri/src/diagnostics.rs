@@ -139,9 +139,12 @@ pub fn begin_capture() -> u32 {
     n
 }
 
-/// Marks the capture as over: later faults carry no ordinal.
-pub fn end_capture() {
-    CURRENT_CAPTURE.store(0, Ordering::SeqCst);
+/// Marks capture `n` as over: later faults carry no ordinal. A no-op when a newer capture has
+/// already begun, since stop_session frees the session slot before its slow teardown (killing
+/// the helper, the hive's end request) and a new call can start meanwhile; clearing then would
+/// strip the new call's ordinal from its faults.
+pub fn end_capture(n: u32) {
+    let _ = CURRENT_CAPTURE.compare_exchange(n, 0, Ordering::SeqCst, Ordering::SeqCst);
 }
 
 /// The ordinal of the live capture, if any.
@@ -332,6 +335,20 @@ fn timestamp(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The only test that touches the capture ordinal, so the shared statics see no other writer.
+    #[test]
+    fn a_late_stop_leaves_the_next_capture_attributed() {
+        let first = begin_capture();
+        assert_eq!(current_capture(), Some(first));
+        // The next call begins while the first one's stop is still tearing down.
+        let second = begin_capture();
+        assert_eq!(second, first + 1);
+        end_capture(first);
+        assert_eq!(current_capture(), Some(second));
+        end_capture(second);
+        assert_eq!(current_capture(), None);
+    }
 
     fn temp(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("qc-diagnostics-{name}-{}", std::process::id()))

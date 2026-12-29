@@ -88,6 +88,8 @@ pub(crate) struct Session {
     helper: Child,
     /// Held open while capturing; the helper exits when it closes.
     helper_stdin: Option<ChildStdin>,
+    /// This capture's diagnostics ordinal, so its stop clears only its own (#518).
+    capture: u32,
 }
 
 /// Holds the start slot; releases it when dropped, on every exit from a start.
@@ -209,18 +211,20 @@ pub(crate) fn start_blocking(
         app: app_name.clone(),
     };
     let state = app.state::<AppState>();
-    *state.session.lock().map_err(|e| e.to_string())? = Some(Session {
+    let mut slot = state.session.lock().map_err(|e| e.to_string())?;
+    *slot = Some(Session {
         meeting_id: meeting.id.clone(),
         app: app_name,
         hive: hive.clone(),
         stop: stop.clone(),
         helper,
         helper_stdin: stdin,
+        capture: diagnostics::begin_capture(),
     });
+    drop(slot);
     // #270: the menu-bar dot is the "Betty is listening" indicator when the menu-bar-only mode
     // is on, so it goes red here, for the whole capture, on every path that stores a session.
     menubar::set_listening(&app, true);
-    diagnostics::begin_capture();
     let _ = app.emit("session-started", view.clone());
 
     // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on. The
@@ -1526,7 +1530,7 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
     if tell_hive {
         end_meeting(app, session.hive.clone(), &session.meeting_id);
     }
-    diagnostics::end_capture();
+    diagnostics::end_capture(session.capture);
     let _ = app.emit("session-stopped", session.meeting_id);
 }
 
