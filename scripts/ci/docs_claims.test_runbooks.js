@@ -1,5 +1,6 @@
 // The doc-claims checks for the runbooks and the contributor docs — CONTRIBUTING's toolchain
-// line, the PR template's doc checklist, release-cut.md's version-bump list and scheduled-run
+// line, its pull-request check inventory and advisory-mutation paragraph, the PR template's
+// doc checklist, release-cut.md's version-bump list and scheduled-run
 // sweep, release-rollback.md's downgrade steps and capture-not-streaming.md's retry claims —
 // split out of docs_claims.test.js (#472) so pull requests that guard different claims stop
 // editing one file. Required by docs_claims.test.js: `node --test scripts/ci/docs_claims.test.js`
@@ -39,6 +40,109 @@ test("CONTRIBUTING's toolchain line names the rust-version every Cargo.toml requ
         "requires it — change the docs in the same PR as the Cargo.toml"
     );
   }
+});
+
+test("CONTRIBUTING's PR-check inventory names every workflow that runs on a pull request", () => {
+  // "Building locally" ends its inventory with the checks CI runs on a pull request beyond the
+  // ones named above. The inventory went stale once: the advisory mutation run (#479) landed as
+  // a fifth PR check no contributor doc named, while the section still said "four checks"
+  // (#490). Guarded here like every other checkable claim (#169): every workflow under
+  // .github/workflows/ that triggers on pull_request must be named in the section, so another
+  // PR check cannot land with the inventory stale again. The workflows named only in
+  // passing (a test to run when one changes) do not count as described; naming the file is what
+  // the inventory claims.
+  const building = read("CONTRIBUTING.md").split("## Building locally\n")[1];
+  assert.ok(building !== undefined, 'CONTRIBUTING.md has no "Building locally" section');
+  const section = building.split("\n## ")[0];
+  const onPullRequest = [];
+  for (const file of fs.readdirSync(path.join(root, ".github/workflows"))) {
+    if (!file.endsWith(".yml")) continue;
+    const source = read(`.github/workflows/${file}`);
+    // The `on:` block: everything indented under the top-level key, up to the next key at
+    // column 0. A workflow written with the array form (`on: [push, pull_request]`) or without
+    // an `on:` line would silently count as not pull-request-triggered, so it fails here
+    // instead and this guard learns the form.
+    const block = source.split(/^on:\n/m)[1];
+    assert.ok(
+      block !== undefined,
+      `.github/workflows/${file} has no \`on:\` trigger block — update this test if the trigger ` +
+        "is written in a form it does not read"
+    );
+    const triggers = block.split(/^(?=\S)/m)[0];
+    if (/^ {2}pull_request:/m.test(triggers)) onPullRequest.push(file);
+  }
+  assert.ok(
+    onPullRequest.length > 0,
+    "no workflow under .github/workflows/ triggers on pull_request any more — the PR-check " +
+      'inventory in CONTRIBUTING.md "Building locally" and this guard both need rethinking'
+  );
+  for (const file of onPullRequest) {
+    assert.ok(
+      section.includes(`\`${file}\``),
+      `.github/workflows/${file} runs on pull requests, but CONTRIBUTING.md "Building ` +
+        'locally" does not name it — the PR-check inventory is the list a contributor reads to ' +
+        "know what CI will do with their change; change the docs in the same PR as the workflow"
+    );
+  }
+});
+
+test("CONTRIBUTING's advisory-mutation paragraph matches what mutation-advisory.yml does", () => {
+  // The paragraph tells a contributor the mutation run is advice only and never blocks a
+  // merge, which crates' Rust changes trigger it, and the job's name. Each claim rests on the
+  // workflow: the paths filter decides which pull requests get the run, the mutation step's
+  // continue-on-error is what keeps a missed mutant from failing the job, and the job name is
+  // what the contributor sees on their pull request. #490 filed the inventory stale; these keep
+  // the paragraph itself from going stale the same way.
+  const workflow = read(".github/workflows/mutation-advisory.yml");
+  const building = read("CONTRIBUTING.md").split("## Building locally\n")[1];
+  assert.ok(building !== undefined, 'CONTRIBUTING.md has no "Building locally" section');
+  const paragraph = building.split("The advisory mutation run")[1];
+  assert.ok(
+    paragraph !== undefined,
+    'CONTRIBUTING.md "Building locally" no longer describes the advisory mutation run — it is ' +
+      "a pull-request check since #479; name it in the PR-check inventory"
+  );
+  const body = paragraph.split("\n\n")[0];
+
+  const paths = workflow.match(/^\s+paths: \[([^\]]+)\]$/m);
+  assert.ok(
+    paths !== null,
+    ".github/workflows/mutation-advisory.yml no longer filters its pull_request trigger by " +
+      "paths — update CONTRIBUTING's mutation-run paragraph in the same PR"
+  );
+  for (const entry of paths[1].split(",")) {
+    const crate = entry.trim().replace(/"/g, "").replace(/\/\*\*$/, "");
+    assert.ok(
+      body.includes(`\`${crate}\``),
+      `CONTRIBUTING's mutation-run paragraph does not name \`${crate}\`, but ` +
+        "mutation-advisory.yml runs on its changes — change the docs in the same PR as the workflow"
+    );
+  }
+
+  const job = workflow.match(/^\s+name: (.+)$/m);
+  assert.ok(
+    job !== null,
+    ".github/workflows/mutation-advisory.yml declares no job name — keep it greppable, " +
+      "CONTRIBUTING's mutation-run paragraph names it"
+  );
+  assert.ok(
+    body.includes(`\`${job[1].trim()}\``),
+    `CONTRIBUTING's mutation-run paragraph does not name the job \`${job[1].trim()}\` the ` +
+      "contributor sees on their pull request — change the docs in the same PR as the workflow"
+  );
+
+  assert.match(
+    body,
+    /never blocks a merge/,
+    "CONTRIBUTING's mutation-run paragraph no longer says the run never blocks a merge — it " +
+      "must, or a contributor cannot know what to do with a missed mutant"
+  );
+  assert.match(
+    workflow,
+    /continue-on-error: true/,
+    ".github/workflows/mutation-advisory.yml no longer carries continue-on-error on its " +
+      "mutation step, but CONTRIBUTING says the run never blocks a merge — change the two together"
+  );
 });
 
 test("release-cut.md's version bump names exactly the files that carry the app version", () => {
