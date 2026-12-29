@@ -44,6 +44,8 @@ require("./docs_claims.test_readme.js");
 require("./docs_claims.test_runbooks.js");
 // Not a docs claim: the file-size ratchet rides this run so it needs no workflow step (#481).
 require("./file_size_ratchet.test.js");
+// Not a docs claim either: the shared helper logic gate (#524) rides the same run.
+require("./shared_helper_types.test.js");
 
 test("design.md names exactly the macOS entitlements in src-tauri/Entitlements.plist", () => {
   const documented = [

@@ -7,7 +7,6 @@
 //! [`crate::apps`] maps to a meeting app. Output devices are `Audio/Sink` nodes, which
 //! `outputs` lists and `play` targets.
 
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -306,129 +305,6 @@ pub fn sink_input_index(json: &str, serial: u64, app_id: &str) -> Option<u64> {
         .map(|(_, index)| index)
 }
 
-/// A change `detect` reports.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Event {
-    Started {
-        id: String,
-        app: String,
-    },
-    Ended {
-        id: String,
-        app: String,
-    },
-    /// A process is using the microphone but matches no table entry (#257): `name` is its
-    /// binary. Reported once per episode of use and never ended.
-    Unrecognized {
-        name: String,
-    },
-}
-
-impl Event {
-    /// The JSON line the app reads (same keys as the macOS helper).
-    pub fn to_json(&self) -> Value {
-        match self {
-            Event::Started { id, app } => {
-                json!({ "event": "call_started", "bundle_id": id, "app": app })
-            }
-            Event::Ended { id, app } => {
-                json!({ "event": "call_ended", "bundle_id": id, "app": app })
-            }
-            Event::Unrecognized { name } => {
-                json!({ "event": "unrecognized_app", "bundle_id": name })
-            }
-        }
-    }
-}
-
-/// Turns polls of the apps in a call into started / ended events. A call ends only after
-/// `misses_to_end` polls in a row without the app recording, so a short mute or a device
-/// switch does not end it.
-pub struct Detector {
-    misses_to_end: u32,
-    /// App id to (hive app name, polls missed so far).
-    active: BTreeMap<String, (String, u32)>,
-}
-
-impl Detector {
-    pub fn new(misses_to_end: u32) -> Detector {
-        Detector {
-            misses_to_end: misses_to_end.max(1),
-            active: BTreeMap::new(),
-        }
-    }
-
-    pub fn step(&mut self, now: &BTreeMap<String, String>) -> Vec<Event> {
-        let mut events = Vec::new();
-        let mut ended = Vec::new();
-        for (id, (_, misses)) in self.active.iter_mut() {
-            if now.contains_key(id) {
-                *misses = 0;
-            } else {
-                *misses += 1;
-                if *misses >= self.misses_to_end {
-                    ended.push(id.clone());
-                }
-            }
-        }
-        for id in ended {
-            if let Some((app, _)) = self.active.remove(&id) {
-                events.push(Event::Ended { id, app });
-            }
-        }
-        for (id, app) in now {
-            if let Entry::Vacant(slot) = self.active.entry(id.clone()) {
-                slot.insert((app.clone(), 0));
-                events.push(Event::Started {
-                    id: id.clone(),
-                    app: app.clone(),
-                });
-            }
-        }
-        events
-    }
-}
-
-/// Reports microphone-using binaries that match no table entry (#257): one report per binary
-/// per episode of microphone use, with the same two-poll grace as call detection, so a short
-/// mute does not re-report.
-pub struct Unrecognized {
-    misses_to_end: u32,
-    /// Binary name to polls missed so far.
-    seen: BTreeMap<String, u32>,
-}
-
-impl Unrecognized {
-    pub fn new(misses_to_end: u32) -> Unrecognized {
-        Unrecognized {
-            misses_to_end: misses_to_end.max(1),
-            seen: BTreeMap::new(),
-        }
-    }
-
-    /// The events to report this poll: each binary in `now` that was not reported yet (a
-    /// binary stays reported until `misses_to_end` polls in a row without it).
-    pub fn step(&mut self, now: &BTreeSet<String>) -> Vec<Event> {
-        let mut reports = Vec::new();
-        let misses_to_end = self.misses_to_end;
-        self.seen.retain(|name, misses| {
-            if now.contains(name) {
-                *misses = 0;
-                return true;
-            }
-            *misses += 1;
-            *misses < misses_to_end
-        });
-        for name in now {
-            if !self.seen.contains_key(name) {
-                self.seen.insert(name.clone(), 0);
-                reports.push(Event::Unrecognized { name: name.clone() });
-            }
-        }
-        reports
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,73 +542,6 @@ mod tests {
         assert_eq!(outputs_json(&[]).to_string(), "[]");
     }
 
-    fn calls(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
-        entries
-            .iter()
-            .map(|(id, app)| (id.to_string(), app.to_string()))
-            .collect()
-    }
-
-    fn started(id: &str, app: &str) -> Event {
-        Event::Started {
-            id: id.into(),
-            app: app.into(),
-        }
-    }
-
-    fn ended(id: &str, app: &str) -> Event {
-        Event::Ended {
-            id: id.into(),
-            app: app.into(),
-        }
-    }
-
-    #[test]
-    fn detection_has_a_one_poll_grace() {
-        let mut d = Detector::new(2);
-        let zoom = calls(&[("zoom", "zoom")]);
-        let none = calls(&[]);
-        assert_eq!(d.step(&zoom), [started("zoom", "zoom")]);
-        assert!(d.step(&zoom).is_empty());
-        // One poll without the microphone (a mute, a device switch) is not the end.
-        assert!(d.step(&none).is_empty());
-        assert!(d.step(&zoom).is_empty());
-        assert!(d.step(&none).is_empty());
-        assert_eq!(d.step(&none), [ended("zoom", "zoom")]);
-        assert!(d.step(&none).is_empty());
-        // A new call of the same app starts again.
-        assert_eq!(d.step(&zoom), [started("zoom", "zoom")]);
-    }
-
-    #[test]
-    fn detection_tracks_apps_separately() {
-        let mut d = Detector::new(1);
-        let both = calls(&[("chrome", "browser"), ("slack", "slack")]);
-        let events = d.step(&both);
-        assert_eq!(
-            events,
-            [started("chrome", "browser"), started("slack", "slack")]
-        );
-        let chrome = calls(&[("chrome", "browser")]);
-        assert_eq!(d.step(&chrome), [ended("slack", "slack")]);
-    }
-
-    #[test]
-    fn events_are_the_macos_json_lines() {
-        let line = started("zoom", "zoom").to_json().to_string();
-        let expected = r#"{"app":"zoom","bundle_id":"zoom","event":"call_started"}"#;
-        assert_eq!(line, expected);
-        let line = ended("chrome", "browser").to_json();
-        assert_eq!(line["event"], "call_ended");
-        assert_eq!(line["bundle_id"], "chrome");
-        let line = Event::Unrecognized {
-            name: "skype".into(),
-        }
-        .to_json();
-        assert_eq!(line["event"], "unrecognized_app");
-        assert_eq!(line["bundle_id"], "skype");
-    }
-
     #[test]
     fn unrecognized_recording_binaries_are_the_running_inputs_outside_the_table() {
         // #257: detection already observes which binaries record; the ones no table entry
@@ -766,40 +575,5 @@ mod tests {
         assert_eq!(unrecognized_inputs(dump), expected);
         assert!(unrecognized_inputs("").is_empty());
         assert!(unrecognized_inputs("not json").is_empty());
-    }
-
-    #[test]
-    fn unrecognized_binaries_are_reported_once_per_episode() {
-        let mut u = Unrecognized::new(2);
-        let skype = BTreeSet::from(["skype".to_string()]);
-        let none = BTreeSet::new();
-        assert_eq!(
-            u.step(&skype),
-            vec![Event::Unrecognized {
-                name: "skype".into()
-            }]
-        );
-        // Still recording: no re-report.
-        assert!(u.step(&skype).is_empty());
-        // One poll without the microphone (a mute) is not a new episode.
-        assert!(u.step(&none).is_empty());
-        assert!(u.step(&skype).is_empty());
-        // Two polls without it end the episode, so the next use reports again.
-        assert!(u.step(&none).is_empty());
-        assert!(u.step(&none).is_empty());
-        assert_eq!(
-            u.step(&skype),
-            vec![Event::Unrecognized {
-                name: "skype".into()
-            }]
-        );
-        // A second unrecognized binary alongside is its own report.
-        let both = BTreeSet::from(["skype".to_string(), "discord".to_string()]);
-        assert_eq!(
-            u.step(&both),
-            vec![Event::Unrecognized {
-                name: "discord".into()
-            }]
-        );
     }
 }

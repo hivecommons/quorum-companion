@@ -45,14 +45,13 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
 
-use crate::apps::{self, Detector, Process, Unrecognized};
+use crate::apps::{self, Process};
 use crate::log;
 use crate::pcm::{self, Format, Resampler, SampleKind, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE};
 use crate::playback;
+use quorum_capture_common::detect::{self, Detector, Unrecognized, MISSES_TO_END, POLL};
 use quorum_capture_common::stdio::{emit_json, write_frame};
 
-const POLL: Duration = Duration::from_secs(2);
-const MISSES_TO_END: u32 = 2;
 /// The shared-mode buffer WASAPI keeps for us, in 100 ns units (200 ms).
 const BUFFER_HNS: i64 = 2_000_000;
 /// How long a capture thread waits for WASAPI's "data ready" event before checking anyway.
@@ -177,17 +176,13 @@ pub fn run_detect() -> ! {
         let pids = microphone_pids();
         let procs = processes();
         let now = apps::apps_in_call(&pids, &procs);
-        for event in detector.poll(&now) {
-            let (kind, exe, app) = match event {
-                apps::CallEvent::Started { exe, app } => ("call_started", exe, app),
-                apps::CallEvent::Ended { exe, app } => ("call_ended", exe, app),
-            };
-            emit_json(&json!({"event": kind, "bundle_id": exe, "app": app}));
+        for event in detector.step(&now) {
+            emit_json(&event.to_json());
         }
         // #257: a microphone-using process outside the table is reported once per episode of
         // use, for the app to record as one diagnostics line.
         for name in unrecognized.step(&apps::unrecognized_exes(&pids, &procs, &own_exe())) {
-            emit_json(&json!({"event": "unrecognized_app", "bundle_id": name}));
+            emit_json(&detect::unrecognized_json(&name));
         }
         thread::sleep(POLL);
     }

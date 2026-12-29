@@ -16,19 +16,16 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use crate::graph::{self, Detector, StreamNode};
+use crate::graph::{self, StreamNode};
 use crate::pcm::{self, Converter};
 use crate::{apps, log, shutdown};
+use quorum_capture_common::detect::{self, Detector, Unrecognized, MISSES_TO_END, POLL};
 use quorum_capture_common::stdio::{emit_json, write_frame};
 
-/// How often the graph is polled (detection, and the capture's choice of stream).
-const POLL: Duration = Duration::from_secs(2);
-/// A call ends after this many polls without the app recording (as on macOS).
-const MISSES_TO_END: u32 = 2;
 /// The capture exits after this many polls without the meeting app (it quit).
 const MISSES_TO_QUIT: u32 = 3;
 /// The rate the recorders deliver; the PipeWire graph usually runs at it.
@@ -132,7 +129,7 @@ fn app_running(app_id: &str, nodes: &[StreamNode]) -> bool {
 
 pub fn run_detect() -> ! {
     let mut detector = Detector::new(MISSES_TO_END);
-    let mut unrecognized = graph::Unrecognized::new(MISSES_TO_END);
+    let mut unrecognized = Unrecognized::new(MISSES_TO_END);
     loop {
         // One dump feeds both tables: the meeting apps in a call and the recording binaries
         // no table entry matches (#257).
@@ -149,8 +146,8 @@ pub fn run_detect() -> ! {
             .as_deref()
             .map(graph::unrecognized_inputs)
             .unwrap_or_default();
-        for event in unrecognized.step(&now) {
-            emit_json(&event.to_json());
+        for name in unrecognized.step(&now) {
+            emit_json(&detect::unrecognized_json(&name));
         }
         thread::sleep(POLL);
     }
