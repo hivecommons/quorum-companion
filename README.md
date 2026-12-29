@@ -149,6 +149,15 @@ The companion's shape is one listener per call: one person runs it, and it captu
 
 Making two runners work together — one meeting per call on a shared hive, or one Betty per call — is deliberately not built: it is demand-gated like every other scope question, and the first report of a two-runner call, which lands as a [platform verification issue](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml) like every other report, is what would reopen that decision.
 
+## Reporting problems
+
+Pick the issue form that matches what you have:
+
+- A crash or misbehavior, or something the docs say should work: the [bug report form](https://github.com/hivecommons/quorum-companion/issues/new?template=bug_report.yml). It asks for the version, platform, OS version, meeting app and the newest lines of the diagnostics log below, which are safe to paste.
+- An idea or a missing feature: the [feature request form](https://github.com/hivecommons/quorum-companion/issues/new?template=feature_request.yml).
+- A new platform or meeting app, or a real-call verification result: the [platform verification form](https://github.com/hivecommons/quorum-companion/issues/new?template=platform-verification.yml).
+- A vulnerability: never a public issue; report it privately as [SECURITY.md](SECURITY.md) describes.
+
 ## Diagnostics
 
 Runtime faults (a capture helper that stopped, audio the hive refused or the companion could not send, a replies poll or a spoken reply that failed) are written as one JSON object per line to a local file, so they can still be read after the window is closed or the app restarted (and until the app's data folder is deleted; see [Removing the companion](#removing-the-companion)):
@@ -273,7 +282,7 @@ Deleting the app removes the app and nothing else: the companion keeps a token, 
    - Linux: `~/.config/dev.hivecommons.quorum-companion/` (settings) and `~/.local/share/dev.hivecommons.quorum-companion/` (the log and the model).
 5. **macOS only: reset the two privacy grants**, which persist with the bundle id after the app is deleted: `tccutil reset ScreenCapture dev.hivecommons.quorum-companion` and `tccutil reset Microphone dev.hivecommons.quorum-companion` (the same repair [docs/design.md](docs/design.md#signing-and-permissions) uses for a stale grant).
 
-That is everything. Nothing is left that phones home — with the app gone there is no update check, and the companion collects no telemetry — and an in-app "remove all local data" action is deliberately not built (see the design doc's [Removal decision](docs/design.md#removal-decision)); ask for it on an issue if you want one.
+That is everything. Nothing is left that phones home — with the app gone there is no update check, and the companion collects no telemetry — and an in-app "remove all local data" action is deliberately not built (see the design doc's [Removal decision](docs/design.md#removal-decision)); ask for it in a [feature request](https://github.com/hivecommons/quorum-companion/issues/new?template=feature_request.yml) if you want one.
 
 ## License
 
