@@ -307,10 +307,14 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
     watched !== null,
     ".github/workflows/scheduled-run-alert.yml no longer names the workflows it watches"
   );
-  // Besides the rehearsals, the alert watches the other two scheduled checks: their own issues
+  // Besides the rehearsals, the alert watches the other scheduled checks: their own issues
   // report what they find, not that they failed to run. workflow_run matches a workflow's
   // `name:`, so a rename there would silently drop it from the watch list.
-  const checks = ["homebrew-cask-drift.yml", "dogfood-cycle-overdue.yml"].map((file) => {
+  const checks = [
+    "homebrew-cask-drift.yml",
+    "dogfood-cycle-overdue.yml",
+    "hive-certificate-check.yml",
+  ].map((file) => {
     const name = read(`.github/workflows/${file}`).match(/^name: (.+)$/m);
     assert.ok(name !== null, `${file} declares no name`);
     return name[1];
@@ -318,7 +322,7 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
   assert.deepStrictEqual(
     watched[1].split(", "),
     [...loop[1].split(" ").map((file) => file.replace(/\.yml$/, "")), ...checks],
-    "the scheduled-run alert must watch release-cut.md's \"Before you cut\" list and the two " +
+    "the scheduled-run alert must watch release-cut.md's \"Before you cut\" list and the " +
       "scheduled checks"
   );
   assert.match(

@@ -1,0 +1,150 @@
+name: Hive certificate chain check
+
+# An installed copy validates a hive's certificate against the webpki-roots set frozen at its
+# build (#282), so a hive re-issuing its certificate under a newer root strands released copies
+# while the hive stays healthy: the time-sensitive release trigger in runbooks/release-cut.md,
+# "Before you cut" (#337), which nothing watched (#506). This weekly check fetches the chain of
+# the hive named by the `HIVE_TLS_PROBE_URL` repository variable and validates it against the set
+# at the last release's lockfile pin and at main's (scripts/ci/hive_cert_probe.js). While the
+# last release's set does not know the issuer it keeps one tracking issue labelled
+# `tls/stranded`, closed by the check itself once a release's set validates the chain again. It
+# is a signal, not a gate. No TLS answer, or a certificate that fails for another reason (expired,
+# wrong name), fails the run and leaves the tracking issue alone.
+
+on:
+  schedule:
+    # Weekly, Tuesdays 06:43 UTC — a slot of its own, off the hour.
+    - cron: "43 6 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: hive-certificate-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Validate the hive's chain against the bundled root sets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Probe the hive and keep the tracking issue true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HIVE_TLS_PROBE_URL: ${{ vars.HIVE_TLS_PROBE_URL }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$HIVE_TLS_PROBE_URL" ]; then
+            echo "::warning title=hive certificate check::nothing is checked until the repository variable HIVE_TLS_PROBE_URL holds a hive's https URL"
+            echo "- Not checked: the repository variable \`HIVE_TLS_PROBE_URL\` is not set." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Installed copies carry the last release's lockfile. Only a 404 means there is no
+          # release yet; any other failure leaves the chain unchecked and fails the run.
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name \
+              > "$RUNNER_TEMP/tag.txt" 2> "$RUNNER_TEMP/tag.err"; then
+            if grep -qF "(HTTP 404)" "$RUNNER_TEMP/tag.err"; then
+              echo "No published release, so no installed copy to strand; nothing to do." \
+                >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            cat "$RUNNER_TEMP/tag.err" >&2
+            echo "::warning title=hive certificate check::cannot read the latest release"
+            exit 1
+          fi
+          tag=$(<"$RUNNER_TEMP/tag.txt")
+          # The tag reaches a URL and the issue body: a `v` and a dotted number, nothing else.
+          if ! [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::warning title=hive certificate check::the latest release tag is not a v-prefixed dotted number"
+            exit 1
+          fi
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/src-tauri/Cargo.lock?ref=$tag" \
+            > "$RUNNER_TEMP/release.lock"
+
+          node scripts/ci/hive_cert_probe.js "$RUNNER_TEMP/release.lock" src-tauri/Cargo.lock \
+            > "$RUNNER_TEMP/plan.tsv"
+          IFS=$'\t' read -r action released next detail < "$RUNNER_TEMP/plan.tsv"
+
+          case "$action" in
+            trusted | stranded | unrepaired) ;;
+            invalid)
+              echo "::warning title=hive certificate check::the hive's certificate fails for a reason no release repairs (${detail}): fix it on the hive"
+              exit 1
+              ;;
+            *)
+              echo "::warning title=hive certificate check::cannot check: no TLS answer from the hive (${detail}). This says nothing about its certificate"
+              exit 1
+              ;;
+          esac
+
+          if ! gh label view tls/stranded --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh label create tls/stranded --repo "$GITHUB_REPOSITORY" \
+              --description "The last release does not trust the hive's certificate chain" \
+              --color b60205
+          fi
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --label tls/stranded --json number --jq '.[0].number // ""')
+
+          if [ "$action" = trusted ]; then
+            if [ "$detail" != - ]; then
+              echo "::warning title=hive certificate check::${tag} trusts the hive's chain but main's webpki-roots ${next} does not (${detail}): check before cutting a release"
+            fi
+            if [ -n "$number" ]; then
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" \
+                --body "$tag (webpki-roots $released) validates the hive's chain — closing. The check opens a new issue if it stops doing so."
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY"
+              echo "- $tag trusts the hive's chain again — closed #$number." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $tag (webpki-roots $released) trusts the hive's chain." >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+
+          runbooks="https://github.com/$GITHUB_REPOSITORY/blob/main/runbooks"
+          if [ "$action" = stranded ]; then
+            finding="Installed copies of **$tag** cannot trust the hive's certificate, while the root set on \`main\` validates it: this is the time-sensitive release trigger in [release-cut.md]($runbooks/release-cut.md), \"Before you cut\". Cut a release from \`main\`."
+          else
+            finding="Neither **$tag** nor \`main\` can trust the hive's certificate, so **no release repairs it** until \`webpki-roots\` in \`src-tauri/Cargo.lock\` is bumped to a set that does. First check that the chain validates against a current public root set ([capture-not-streaming.md]($runbooks/capture-not-streaming.md), step 7): a private CA or an incomplete chain fails the same way and is fixed on the hive. If it does validate, bump \`webpki-roots\` and follow the time-sensitive trigger in [release-cut.md]($runbooks/release-cut.md), \"Before you cut\"."
+          fi
+          # The first three lines are the state the update path greps for, so they stay put.
+          cat > "$RUNNER_TEMP/issue-body.md" <<EOF
+          Verdict: $action
+          Last release: $tag, webpki-roots $released
+          Main: webpki-roots $next
+
+          $finding
+
+          The hive probed is the one the \`HIVE_TLS_PROBE_URL\` repository variable names (error: \`$detail\`). This issue is kept by the weekly [certificate chain check](https://github.com/$GITHUB_REPOSITORY/blob/main/.github/workflows/hive-certificate-check.yml) and closes itself once the last release's root set validates the chain.
+          EOF
+
+          if [ -z "$number" ]; then
+            url=$(gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "The last release does not trust the hive's certificate" \
+              --label tls/stranded --body-file "$RUNNER_TEMP/issue-body.md")
+            echo "- $action: opened the tracking issue: $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            body=$(gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            state=$(head -n 3 "$RUNNER_TEMP/issue-body.md")
+            if [ "$(printf '%s\n' "$body" | tr -d '\r' | head -n 3)" = "$state" ]; then
+              echo "- $action: already recorded in #$number; no edit." >> "$GITHUB_STEP_SUMMARY"
+            else
+              gh issue edit "$number" --repo "$GITHUB_REPOSITORY" \
+                --body-file "$RUNNER_TEMP/issue-body.md"
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" \
+                --body "The finding changed: $action ($tag with webpki-roots $released, main with $next)."
+              echo "- $action: updated #$number." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi

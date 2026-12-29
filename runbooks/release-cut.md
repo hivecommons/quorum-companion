@@ -142,9 +142,9 @@ holds the tag until it is fixed.
    [#467](https://github.com/hivecommons/quorum-companion/issues/467)), one
    per workflow, that the next passing scheduled run closes — a red rehearsal
    no longer sits unread between cuts. The same workflow opens one when the
-   cask drift check or the dogfood overdue check fails on schedule; those two
-   do not hold a cut. The issue is the between-cuts signal, not the check;
-   look:
+   cask drift check, the dogfood overdue check or the hive certificate chain
+   check fails on schedule; those three do not hold a cut. The issue is the
+   between-cuts signal, not the check; look:
 
    ```sh
    for w in release.yml ci.yml ci-linux.yml; do
@@ -190,6 +190,12 @@ one-train posture's reopen trigger names (gate 1 above,
 installed base large enough that holding fixes strands someone measurable);
 until then the bump rides the next train, cut promptly once the cycle's
 report is filed.
+The trigger's signal is the weekly
+[hive certificate chain check](../.github/workflows/hive-certificate-check.yml)
+([#506](https://github.com/hivecommons/quorum-companion/issues/506)): it
+keeps an issue labelled `tls/stranded` while the last release's root set does
+not trust the chain of the hive named by the `HIVE_TLS_PROBE_URL` repository
+variable, and checks nothing while that variable is unset.
 
 ## Cut a security patch
 
