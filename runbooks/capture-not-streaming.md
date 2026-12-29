@@ -20,6 +20,8 @@ faults from the durable local log described in the README, "Diagnostics"
 - Windows: `%APPDATA%\dev.hivecommons.quorum-companion\diagnostics.log`
 - Linux: `~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`
 
+A line from a call carries `"capture": N`, the call's number since the app launched (1 for the first; it restarts at 1 on every launch, and a fault outside a call has no field). Lines with the same number are one call, and a number change marks a new call, so you can tell one bad call from several.
+
 It is bounded (at most 256 KiB; compacted to the newest 500 entries when it
 passes that) and holds no meeting ids,
 transcripts, audio, URLs or tokens. Each line names the component

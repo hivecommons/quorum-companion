@@ -220,6 +220,7 @@ pub(crate) fn start_blocking(
     // #270: the menu-bar dot is the "Betty is listening" indicator when the menu-bar-only mode
     // is on, so it goes red here, for the whole capture, on every path that stores a session.
     menubar::set_listening(&app, true);
+    diagnostics::begin_capture();
     let _ = app.emit("session-started", view.clone());
 
     // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on. The
@@ -1525,6 +1526,7 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
     if tell_hive {
         end_meeting(app, session.hive.clone(), &session.meeting_id);
     }
+    diagnostics::end_capture();
     let _ = app.emit("session-stopped", session.meeting_id);
 }
 
