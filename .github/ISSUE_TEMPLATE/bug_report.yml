@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in the companion did not work as the README says it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Do not report a security vulnerability here: [SECURITY.md](https://github.com/hivecommons/quorum-companion/blob/main/SECURITY.md) describes the private channels.
+        Never paste a companion token, live meeting audio or a transcript. To report the result of a real call on Windows or Linux, or to ask for a meeting app, use the platform verification form instead.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Companion version
+      description: "The release you installed, or the commit if you built `main`."
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS version and meeting app
+      description: "For example: macOS 15.2 and Zoom; or Ubuntu 24.04, PipeWire 1.0.5 and Zoom."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened, and what did you expect?
+      description: The steps you took, what you saw, and what the README or a runbook led you to expect.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (newest lines)
+      description: "The newest lines of your diagnostics.log (the paths are in the README's \"Diagnostics\" section). It holds no meeting ids, participant names, transcript or reply text, audio, URLs or tokens, so pasting it is safe. If the file does not exist, write \"no file\"."
+      render: text

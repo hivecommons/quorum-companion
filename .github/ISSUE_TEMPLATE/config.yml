@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/hivecommons/quorum-companion/security/advisories/new
+    about: Please do not file vulnerabilities as public issues. SECURITY.md describes the private channels.
+  - name: Join our Discord
+    url: https://hivecommons.dev/discord
+    about: Ask setup, contributor and community questions in the Hive Commons Discord. Never post security reports, tokens or meeting content there.

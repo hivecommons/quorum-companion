@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a change or new capability for the companion.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a change. To ask for a meeting app or to say you want to use the companion on Windows or Linux, use the platform verification form instead: that is where the README asks for those requests.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task you want to accomplish, what makes it hard or impossible today, and any workaround you use.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What should the companion do instead?
+      description: The behaviour you want, as concretely as you can.
+    validations:
+      required: true
