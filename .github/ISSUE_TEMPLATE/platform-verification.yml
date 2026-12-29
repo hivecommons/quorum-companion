@@ -15,6 +15,7 @@ body:
         For a verification result it also asks whether anyone joined the call after the capture started and whether they were told: the consent confirmation covers the whole call (the README's "How it works"), so a report carries the answer rather than an ambiguous consent claim.
         It also asks about a mid-call network outage: audio an outage longer than the two-minute hold loses is sent as digital silence so the record's timeline stays true (the verify doc's outage step checks it), and a report is how the project learns whether that worked on a real call.
         It also asks for one stopwatch timing of the live reply loop — from the end of a spoken question to Betty's reply appearing in the companion window — whose proposed bar is recorded in design.md, "Live reply latency": with no telemetry, a report is the only way a responsiveness regression becomes visible.
+        If you let Betty speak, it also asks for one stopwatch timing of her spoken answer — from the end of a spoken question to the other participant hearing her start to answer in the call — whose proposed bar is recorded in design.md, "Spoken reply latency": Betty can answer in the window and still be slow or quiet in the meeting, and with no telemetry a report is the only way that slowdown becomes visible.
         It also asks for one stopwatch timing of the front door — from a meeting app starting to use the microphone to the consent prompt appearing — whose proposed bar is recorded in design.md, "Detection-to-prompt latency": a late prompt means the call's start passes uncaptured, and with no telemetry a report is the only way that slowdown becomes visible either.
         It also asks for one stopwatch timing of the accept step — from pressing Let Betty listen to the red "Betty is listening" indicator appearing — whose proposed bar is recorded in design.md, "Accept-to-listening latency": a slow start silently shortens the record's beginning (nothing is recorded before the capture helper's first frame), and with no telemetry a report is the only way that slowdown becomes visible either.
         It also asks for one stopwatch timing of the Stop step — from pressing Stop to the window returning to idle — whose proposed bar is recorded in design.md, "Stop-to-idle latency": a slow stop leaves the person on the listening screen after the press (and an app that refuses to quit), and with no telemetry a report is the only way that slowdown becomes visible either.
@@ -107,11 +108,18 @@ body:
       description: "Time one Stop with a stopwatch: from pressing Stop to the window returning to idle, in seconds (the verify doc's Stop step asks for it). The stop-to-idle path's proposed bar is recorded in design.md, \"Stop-to-idle latency\" (five seconds on the dogfood machine, amendable by the owners) — the window waits on the hive's meeting-end request, bounded by its own short deadline, so with no telemetry a report is the only way the project sees the number on a real call and notices the stop slowing across cycles. If you are only requesting the platform or an app, leave this empty."
     validations:
       required: false
+  - type: input
+    id: spoken_latency
+    attributes:
+      label: Spoken reply latency (verification results)
+      description: "Time one spoken answer with a stopwatch: the other participant asks a question after Betty's first spoken answer has finished, and times from finishing it to hearing the first words of her answer in the call, in seconds (the verify doc's spoken-reply step asks for it). The spoken leg's proposed bar is recorded in design.md, \"Spoken reply latency\" (eight seconds on the dogfood machine, amendable by the owners) — with no telemetry, a report is the only way the project sees the number on a real call. If you did not let Betty speak or wired no device, write n/a. If you are only requesting the platform or an app, leave this empty."
+    validations:
+      required: false
   - type: textarea
     id: results
     attributes:
       label: Results template
-      description: For a verification result, paste the filled-in template from the end of the verify doc, including the consent, prompt-latency, start-latency, reply-latency, stop-latency, chime, speech filter, Betty's voice and diagnostics rows. Otherwise leave this empty or describe your use.
+      description: For a verification result, paste the filled-in template from the end of the verify doc, including the consent, prompt-latency, start-latency, reply-latency, stop-latency, spoken-latency, chime, speech filter, Betty's voice and diagnostics rows. Otherwise leave this empty or describe your use.
       render: text
   - type: textarea
     id: diagnostics
