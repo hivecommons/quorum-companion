@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           title="Scheduled ${NAME} run is failing"
           number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author \
-            --jq ".[] | select(.title == \"${title}\" and .author.login == \"app/github-actions\") | .number" | head -n 1)"
+            | jq -r --arg title "$title" '.[] | select(.title == $title and .author.login == "app/github-actions") | .number' | head -n 1)"
           case "$CONCLUSION" in
             success)
               [ -z "$number" ] || gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Passed again: ${RUN_URL}"
@@ -119,7 +119,7 @@ jobs:
           while IFS=$'\t' read -r name status detail; do
             title="Scheduled ${name} runs have stopped"
             number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author \
-              --jq ".[] | select(.title == \"${title}\" and .author.login == \"app/github-actions\") | .number" | head -n 1)"
+              | jq -r --arg title "$title" '.[] | select(.title == $title and .author.login == "app/github-actions") | .number' | head -n 1)"
             if [ "$status" = ok ]; then
               [ -z "$number" ] || gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "A scheduled run is recent again."
               continue

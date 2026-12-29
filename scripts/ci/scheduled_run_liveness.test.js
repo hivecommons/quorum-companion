@@ -130,3 +130,39 @@ test("the liveness job runs on a schedule, and the completed-run alert still gat
   assert.match(workflow, /liveness:\n    if: github\.event_name != 'workflow_run'/);
   assert.match(workflow, /if: github\.event_name == 'workflow_run' && /);
 });
+
+// The jq program each issue lookup runs, taken from the workflow text. The title reaches jq as
+// data through `--arg title`, never by shell interpolation into the program (a title with quotes
+// or jq syntax must neither break nor change the filter).
+function lookupPrograms() {
+  const found = [...workflow.matchAll(/jq -r --arg title "\$title" '([^']+)'/g)].map((m) => m[1]);
+  assert.equal(found.length, 2, "expected the alert and liveness lookups to both use jq --arg title");
+  return found;
+}
+
+test("no jq program in the workflow has a shell variable spliced into it", () => {
+  assert.doesNotMatch(workflow, /--jq "/, "gh --jq with a double-quoted, interpolated program");
+  assert.doesNotMatch(workflow, /select\(\.title == \\"/);
+});
+
+test("issue lookups match a title holding quotes and jq syntax as plain data", () => {
+  const hostile = 'Scheduled x" or true) | .number #\\"}] runs have stopped';
+  const issues = [
+    { number: 1, title: "Scheduled other runs have stopped", author: { login: "app/github-actions" } },
+    { number: 2, title: hostile, author: { login: "app/github-actions" } },
+    { number: 3, title: hostile, author: { login: "someone-else" } },
+  ];
+  for (const program of lookupPrograms()) {
+    const run = (title) =>
+      spawnSync("jq", ["-r", "--arg", "title", title, program], {
+        input: JSON.stringify(issues),
+        encoding: "utf8",
+      });
+    const hit = run(hostile);
+    assert.equal(hit.status, 0, hit.stderr);
+    assert.equal(hit.stdout.trim(), "2", "only the bot-authored issue with the exact title matches");
+    const miss = run('no such title" or true');
+    assert.equal(miss.status, 0, miss.stderr);
+    assert.equal(miss.stdout.trim(), "", "jq syntax in the title must not widen the match");
+  }
+});
