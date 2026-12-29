@@ -329,3 +329,25 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
       "issue tracks the weekly rehearsal"
   );
 });
+
+// The microphone-unavailable degradation is exercised by every platform's verify procedure, with
+// a matching results-template row (#497). The runbook documents the warning on all three
+// platforms, and #414's step first landed in verify-macos.md only — the asymmetry that left a
+// Windows or Linux report unable to say whether that platform's mic path degrades as documented.
+test("each verify procedure exercises the microphone-unavailable degradation", () => {
+  for (const platform of ["macos", "windows", "linux"]) {
+    const doc = read(`docs/verify-${platform}.md`);
+    assert.match(
+      doc,
+      /^\d+\. Microphone (denied|unavailable) \(once is enough/m,
+      `docs/verify-${platform}.md has no microphone-denied or microphone-unavailable step — ` +
+        "the runbook documents the degradation on every platform, so the procedure must exercise it"
+    );
+    assert.match(
+      doc,
+      /^Microphone (denied|unavailable) \(step [BC]\d+\)/m,
+      `docs/verify-${platform}.md's results template has no microphone row, so a report cannot ` +
+        "record the platform's most likely degraded mode"
+    );
+  }
+});
