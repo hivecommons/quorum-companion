@@ -19,6 +19,7 @@ body:
         It also asks for one stopwatch timing of the front door — from a meeting app starting to use the microphone to the consent prompt appearing — whose proposed bar is recorded in design.md, "Detection-to-prompt latency": a late prompt means the call's start passes uncaptured, and with no telemetry a report is the only way that slowdown becomes visible either.
         It also asks for one stopwatch timing of the accept step — from pressing Let Betty listen to the red "Betty is listening" indicator appearing — whose proposed bar is recorded in design.md, "Accept-to-listening latency": a slow start silently shortens the record's beginning (nothing is recorded before the capture helper's first frame), and with no telemetry a report is the only way that slowdown becomes visible either.
         It also asks for one stopwatch timing of the Stop step — from pressing Stop to the window returning to idle — whose proposed bar is recorded in design.md, "Stop-to-idle latency": a slow stop leaves the person on the listening screen after the press (and an app that refuses to quit), and with no telemetry a report is the only way that slowdown becomes visible either.
+        If you turned the barge-in toggle on (the opt-in toggles procedure), it also asks for one stopwatch timing of the cancel — from you starting to talk over Betty's spoken answer to her clip stopping — whose proposed bar is recorded in design.md, "Barge-in cancel latency": the trigger is the companion's own and entirely local, and with no telemetry a report is the only way a slower cancel becomes visible.
         It also asks the machine's CPU architecture: the companion ships for Apple-silicon macOS, x64 Windows and x86_64 Linux, and Intel Macs, Windows on Arm and Linux on aarch64 are its recorded non-shipping architectures (design.md, "Not in v1") — a request from one of them is what would reopen that decision.
         Never paste a companion token.
   - type: dropdown
@@ -113,6 +114,13 @@ body:
     attributes:
       label: Spoken reply latency (verification results)
       description: "Time one spoken answer with a stopwatch: the other participant asks a question after Betty's first spoken answer has finished, and times from finishing it to hearing the first words of her answer in the call, in seconds (the verify doc's spoken-reply step asks for it). The spoken leg's proposed bar is recorded in design.md, \"Spoken reply latency\" (eight seconds on the dogfood machine, amendable by the owners) — with no telemetry, a report is the only way the project sees the number on a real call. If you did not let Betty speak or wired no device, write n/a. If you are only requesting the platform or an app, leave this empty."
+    validations:
+      required: false
+  - type: input
+    id: barge_latency
+    attributes:
+      label: Barge-in cancel latency (verification results)
+      description: "Time one cancel with a stopwatch: with the barge-in toggle on (QUORUM_BARGE_IN, the opt-in toggles procedure), start talking over one of Betty's spoken answers and time from starting to speak to her clip stopping, in seconds (the verify-toggles doc's barge-in step asks for it). The cancel leg's proposed bar is recorded in design.md, \"Barge-in cancel latency\" (one second on the dogfood machine, amendable by the owners) — the confirmation window, a quarter second of speech, is inside the timing because the moment it completes cannot be observed, and with no telemetry a report is the only way the project sees the number on a real call. If you did not turn the toggle on, write n/a. If you are only requesting the platform or an app, leave this empty."
     validations:
       required: false
   - type: textarea
