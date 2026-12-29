@@ -1262,4 +1262,30 @@ mod tests {
             "add these to the Parts block in docs/design.md: {missing:?}"
         );
     }
+
+    #[test]
+    fn the_design_parts_map_names_the_settings_file_for_settings_rs() {
+        // #492: the Parts line for settings.rs said only "hive URL and token" long after the
+        // module became the whole persisted settings model, because the map guard above checks
+        // only that a line exists for every file, not what the line says. A reader navigating by
+        // the map concluded there was no central settings model. Pin the claim the issue's
+        // recommendation names: the line must say where the settings live (settings.json), so a
+        // setting added without the map following fails here instead of drifting silently.
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let design = std::fs::read_to_string(crate_dir.join("../docs/design.md")).unwrap();
+        let parts = design
+            .split("## Parts")
+            .nth(1)
+            .and_then(|rest| rest.split("```").nth(1))
+            .expect("docs/design.md has a fenced Parts block");
+        let line = parts
+            .lines()
+            .find(|line| line.starts_with("src-tauri/src/settings.rs"))
+            .expect("the Parts block has a settings.rs line");
+        assert!(
+            line.contains("settings.json"),
+            "the Parts map's settings.rs line must name settings.json — the module is the whole \
+             persisted settings model, not just the hive URL and token (see #492)"
+        );
+    }
 }

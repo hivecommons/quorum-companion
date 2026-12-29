@@ -27,7 +27,7 @@ src-tauri/src/echo.rs        cross-channel duplicate suppression: `mic` windows 
 src-tauri/src/diagnostics.rs bounded local diagnostics log (ring buffer) for runtime faults, absent hive capabilities and unrecognized microphone users (#257)
 src-tauri/src/hive.rs        hive companion API client
 src-tauri/src/session.rs     capture session: start, reader/sender/turn/speaker/replies threads, stop
-src-tauri/src/settings.rs    hive URL (file) and companion token (keychain)
+src-tauri/src/settings.rs    the persisted settings model — settings.json in the app's config directory: the hive URL, the display name and every Settings toggle and threshold, saved by write-and-rename with a damaged file reported (#360) — and the companion token in the OS credential store
 src-tauri/src/ort_runtime.rs the process's one ONNX Runtime environment, shared by smart_turn.rs and parakeet/
 src-tauri/src/smart_turn.rs  Smart-turn v3.2: log-mel front end and ONNX inference for turn-completion probability, and the bundled ONNX Runtime location
 src-tauri/src/turn.rs        early end-of-turn hook: pause rule per channel, scored by smart_turn.rs (behind the `smart_turn` setting)
