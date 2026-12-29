@@ -143,8 +143,9 @@ holds the tag until it is fixed.
    per workflow, that the next passing scheduled run closes — a red rehearsal
    no longer sits unread between cuts. The same workflow opens one when the
    cask drift check, the dogfood overdue check or the hive certificate chain
-   check fails on schedule; those three do not hold a cut. The issue is the
-   between-cuts signal, not the check; look:
+   check fails on schedule; those three do not hold a cut, except
+   a certificate check that failed because `main`'s root set does not trust the
+   hive (below). The issue is the between-cuts signal, not the check; look:
 
    ```sh
    for w in release.yml ci.yml ci-linux.yml; do
@@ -159,7 +160,7 @@ holds the tag until it is fixed.
    ([#494](https://github.com/hivecommons/quorum-companion/issues/494)). For
    the three workflows listed above, treat that issue, or an empty listing,
    like a red run; for the cask drift, dogfood overdue and hive certificate
-   chain checks it does not hold a cut either.
+   chain checks it does not hold a cut.
 
    Fix a failed run before tagging. A workflow that lists no run has not been
    rehearsed on schedule yet. Of the three, only `release.yml` can be run by
