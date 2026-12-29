@@ -156,16 +156,19 @@ holds the tag until it is fixed.
    A weekly liveness job in the same workflow also opens a "Scheduled … runs
    have stopped" issue when a watched workflow is disabled or its newest
    scheduled run is more than 14 days old
-   ([#494](https://github.com/hivecommons/quorum-companion/issues/494)); treat
-   that issue, or an empty listing, like a red run.
+   ([#494](https://github.com/hivecommons/quorum-companion/issues/494)). For
+   the three workflows listed above, treat that issue, or an empty listing,
+   like a red run; for the cask drift and dogfood overdue checks it does not
+   hold a cut either.
 
    Fix a failed run before tagging. A workflow that lists no run has not been
-   rehearsed on schedule yet. Only `release.yml` can be run by hand (Actions,
-   the workflow, Run workflow — it alone declares `workflow_dispatch`), so
-   read that run's result instead. `ci.yml` and `ci-linux.yml` declare no
-   `workflow_dispatch`, so GitHub offers them no Run workflow button: read
-   their latest run of any event — every pull request and every push to
-   `main` runs both — and hold the cut on a workflow with no run at all.
+   rehearsed on schedule yet. Of the three, only `release.yml` can be run by
+   hand (Actions, the workflow, Run workflow — it alone of them declares
+   `workflow_dispatch`), so read that run's result instead. `ci.yml` and
+   `ci-linux.yml` declare no `workflow_dispatch`, so GitHub offers them no
+   Run workflow button: read their latest run of any event — every pull
+   request and every push to `main` runs both — and hold the cut on a
+   workflow with no run at all.
 
 One release trigger is time-sensitive rather than gated: the hive's TLS
 certificate is validated against the public root set the app bundles at

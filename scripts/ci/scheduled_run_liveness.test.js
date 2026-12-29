@@ -3,7 +3,7 @@
 // firing opens nothing; the weekly liveness job reports it. The test extracts the job's planning
 // script and runs it on fixture API answers, so it exercises the code the runner executes. Run
 // with `node --test scripts/ci/scheduled_run_liveness.test.js` from the repository root; it needs
-// only Node and python3, no build.
+// only Node, python3 and jq, no build.
 "use strict";
 
 const { test } = require("node:test");
