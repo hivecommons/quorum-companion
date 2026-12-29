@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest a change or new capability for the companion.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a change to the companion.
+        To ask for a new platform or meeting app, use the platform verification form instead: additions wait for a request made there.
+        Setup and contributor questions are better asked in the [Hive Commons Discord](https://hivecommons.dev/discord).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task you want to accomplish, and what makes it hard or impossible today. Say what you do now as a workaround, if you have one.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What should the companion do instead?
+      description: The behaviour you want, as concretely as you can.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
+      description: Other ways to get the same result, and why they fall short.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Which platforms does this touch?
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - All of them
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links, related issues, or examples from other tools. Never paste a companion token.

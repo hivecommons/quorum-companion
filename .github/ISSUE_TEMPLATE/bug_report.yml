@@ -1,0 +1,77 @@
+name: Bug report
+description: The companion crashes, misbehaves, or does something its docs say it should not.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug in the companion.
+        **Do not file security vulnerabilities as public issues.** Report them privately as [SECURITY.md](https://github.com/hivecommons/quorum-companion/blob/main/SECURITY.md) describes.
+        To ask for a new platform or meeting app, or to paste a real-call verification result, use the platform verification form instead.
+        The diagnostics log (the README's "Diagnostics") holds no tokens, transcripts, reply text, audio, meeting ids, participant names or URLs, so its lines are safe to paste here. Never paste a companion token.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear, short description of the bug. If the window showed a message, quote it here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, in order, from starting the companion to the problem.
+      placeholder: |
+        1. Open the companion
+        2. Join a call in the meeting app
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      description: What the docs promised, or what the companion should have done instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Companion version
+      description: "The version shown in the companion's window or its release page, for example 0.3.0. If you built from source, give the commit."
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS version
+      description: "For example: macOS 15.2, Apple silicon; or Windows 11 23H2; or Ubuntu 24.04, GNOME Wayland, PipeWire 1.0.5."
+    validations:
+      required: true
+  - type: input
+    id: meeting-app
+    attributes:
+      label: Meeting app
+      description: "The meeting app (and browser, for a web meeting) the call was in, for example: Zoom; or Google Meet in Chrome."
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Newest diagnostics.log lines
+      description: |
+        The last 10 to 20 lines of `diagnostics.log`, pasted as text. It is local only and holds no tokens or transcripts.
+        macOS: `~/Library/Application Support/dev.hivecommons.quorum-companion/diagnostics.log`
+        Windows: `%APPDATA%\dev.hivecommons.quorum-companion\diagnostics.log`
+        Linux: `~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`
+      render: json
