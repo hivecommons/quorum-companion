@@ -142,9 +142,10 @@ holds the tag until it is fixed.
    [#467](https://github.com/hivecommons/quorum-companion/issues/467)), one
    per workflow, that the next passing scheduled run closes — a red rehearsal
    no longer sits unread between cuts. The same workflow opens one when the
-   cask drift check or the dogfood overdue check fails on schedule; those two
-   do not hold a cut. The issue is the between-cuts signal, not the check;
-   look:
+   cask drift check, the dogfood overdue check or the hive certificate chain
+   check fails on schedule; those three do not hold a cut, except
+   a certificate check that failed because `main`'s root set does not trust the
+   hive (below). The issue is the between-cuts signal, not the check; look:
 
    ```sh
    for w in release.yml ci.yml ci-linux.yml; do
@@ -158,8 +159,8 @@ holds the tag until it is fixed.
    scheduled run is more than 14 days old
    ([#494](https://github.com/hivecommons/quorum-companion/issues/494)). For
    the three workflows listed above, treat that issue, or an empty listing,
-   like a red run; for the cask drift and dogfood overdue checks it does not
-   hold a cut either.
+   like a red run; for the cask drift, dogfood overdue and hive certificate
+   chain checks it does not hold a cut.
 
    Fix a failed run before tagging. A workflow that lists no run has not been
    rehearsed on schedule yet. Of the three, only `release.yml` can be run by
@@ -190,6 +191,16 @@ one-train posture's reopen trigger names (gate 1 above,
 installed base large enough that holding fixes strands someone measurable);
 until then the bump rides the next train, cut promptly once the cycle's
 report is filed.
+The trigger's signal is the weekly
+[hive certificate chain check](../.github/workflows/hive-certificate-check.yml)
+([#506](https://github.com/hivecommons/quorum-companion/issues/506)): it
+keeps an issue labelled `tls/stranded` while the last release's root set does
+not trust the chain of the hive named by the `HIVE_TLS_PROBE_URL` repository
+variable, and checks nothing while that variable is unset. When only `main`'s
+root set does not trust that chain, the run fails instead and the
+scheduled-run alert opens its issue: do not cut a release from `main` until
+its `webpki-roots` validates the chain, or the release strands the copies that
+take it.
 
 ## Cut a security patch
 

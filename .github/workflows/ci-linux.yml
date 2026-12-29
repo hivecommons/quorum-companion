@@ -45,6 +45,8 @@ jobs:
         run: node --test scripts/ci/scheduled_run_liveness.test.js
       - name: Homebrew cask drift-check tests
         run: node --test scripts/ci/homebrew_cask_drift.test.js
+      - name: Hive certificate chain-check tests
+        run: node --test scripts/ci/hive_cert_probe.test.js
       - name: Workflow applier approval-step pin
         run: node --test scripts/ci/hive_workflow_applier.test.js
       - name: Parakeet pin probe tests
