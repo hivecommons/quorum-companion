@@ -4,16 +4,29 @@ name: Scheduled run alert
 # fails opens one tracking issue per workflow; the next scheduled run that passes closes it. What
 # to do with a red rehearsal:
 # runbooks/release-cut.md, "Before you cut".
+#
+# A workflow that never runs completes nothing, so the alert above cannot see it: GitHub disables
+# a schedule after 60 days without repository activity, a maintainer can mute a workflow in the
+# Actions UI, and an edit can drop its `schedule` trigger. The weekly liveness job below covers
+# that shape (#494): for each watched workflow it asserts the workflow is active and that its
+# newest scheduled run on the default branch is at most 14 days old (two weekly slots), and keeps
+# one "runs have stopped" issue per workflow while that is false. A signal, not a gate: nothing
+# is blocked and nobody is pinged.
 on:
   workflow_run:
     workflows: [release, ci, ci-linux, Homebrew cask drift check, Dogfood cycle overdue check]
     types: [completed]
+  schedule:
+    # Weekly, Wednesdays 05:17 UTC: off the Monday slot the CI workflows and the dogfood check
+    # occupy and off the Thursday cask check, so the runner queue stays light.
+    - cron: "17 5 * * 3"
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   alert:
-    if: github.event.workflow_run.event == 'schedule'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'schedule'
     runs-on: ubuntu-24.04
     permissions:
       issues: write
@@ -42,3 +55,79 @@ jobs:
               fi
               ;;
           esac
+
+  liveness:
+    if: github.event_name != 'workflow_run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Check each watched workflow still runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The names of the watched workflows, one per line: the `workflows:` list above.
+          WATCHED: |
+            release
+            ci
+            ci-linux
+            Homebrew cask drift check
+            Dogfood cycle overdue check
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/liveness"
+          mkdir -p "$dir"
+          branch="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows" --jq '.workflows[]' \
+            | jq -s '.' > "$dir/workflows.json"
+          for id in $(jq -r --arg w "$WATCHED" '.[] | select(.name as $n | ($w | split("\n")) | index($n)) | .id' "$dir/workflows.json"); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${id}/runs?branch=${branch}&event=schedule&per_page=1" \
+              > "$dir/runs-${id}.json"
+          done
+          python3 -I - "$dir" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/plan.tsv" <<'PY'
+          import datetime, json, os, sys
+
+          directory, now = sys.argv[1], sys.argv[2]
+          stamp = "%Y-%m-%dT%H:%M:%SZ"
+          limit = datetime.timedelta(days=14)
+          now = datetime.datetime.strptime(now, stamp)
+          with open(os.path.join(directory, "workflows.json")) as f:
+              workflows = {w["name"]: w for w in json.load(f)}
+          for name in [n for n in os.environ["WATCHED"].split("\n") if n]:
+              workflow = workflows.get(name)
+              if workflow is None:
+                  print(f"{name}\tstopped\tno workflow of that name exists on the repository")
+                  continue
+              if workflow["state"] != "active":
+                  print(f"{name}\tstopped\tthe workflow's state is {workflow['state']}")
+                  continue
+              try:
+                  with open(os.path.join(directory, f"runs-{workflow['id']}.json")) as f:
+                      runs = json.load(f)["workflow_runs"]
+              except FileNotFoundError:
+                  runs = []
+              if not runs:
+                  print(f"{name}\tstopped\tit has no scheduled run on the default branch")
+                  continue
+              last = datetime.datetime.strptime(runs[0]["created_at"], stamp)
+              if now - last > limit:
+                  print(f"{name}\tstopped\tits last scheduled run was {runs[0]['created_at']}: {runs[0]['html_url']}")
+              else:
+                  print(f"{name}\tok\t")
+          PY
+          while IFS=$'\t' read -r name status detail; do
+            title="Scheduled ${name} runs have stopped"
+            number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author \
+              --jq ".[] | select(.title == \"${title}\" and .author.login == \"app/github-actions\") | .number" | head -n 1)"
+            if [ "$status" = ok ]; then
+              [ -z "$number" ] || gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "A scheduled run is recent again."
+              continue
+            fi
+            body="$(printf 'The weekly scheduled run of %s has stopped: %s.\n\nNo scheduled run means whatever it checks each week is unchecked, and no failed run exists to alert on. Check that the workflow is enabled in the Actions tab and still has a `schedule` trigger. See runbooks/release-cut.md, "Before you cut".\n' "$name" "$detail")"
+            if [ -n "$number" ]; then
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+            fi
+          done < "$dir/plan.tsv"

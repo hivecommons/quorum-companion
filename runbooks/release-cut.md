@@ -153,6 +153,12 @@ holds the tag until it is fixed.
    done
    ```
 
+   A weekly liveness job in the same workflow also opens a "Scheduled … runs
+   have stopped" issue when a watched workflow is disabled or its newest
+   scheduled run is more than 14 days old
+   ([#494](https://github.com/hivecommons/quorum-companion/issues/494)); treat
+   that issue, or an empty listing, like a red run.
+
    Fix a failed run before tagging. A workflow that lists no run has not been
    rehearsed on schedule yet. Only `release.yml` can be run by hand (Actions,
    the workflow, Run workflow — it alone declares `workflow_dispatch`), so
