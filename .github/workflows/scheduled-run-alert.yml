@@ -74,6 +74,7 @@ jobs:
             ci-linux
             Homebrew cask drift check
             Dogfood cycle overdue check
+            Hive certificate chain check
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/liveness"

@@ -158,8 +158,8 @@ holds the tag until it is fixed.
    scheduled run is more than 14 days old
    ([#494](https://github.com/hivecommons/quorum-companion/issues/494)). For
    the three workflows listed above, treat that issue, or an empty listing,
-   like a red run; for the cask drift and dogfood overdue checks it does not
-   hold a cut either.
+   like a red run; for the cask drift, dogfood overdue and hive certificate
+   chain checks it does not hold a cut either.
 
    Fix a failed run before tagging. A workflow that lists no run has not been
    rehearsed on schedule yet. Of the three, only `release.yml` can be run by
@@ -195,7 +195,11 @@ The trigger's signal is the weekly
 ([#506](https://github.com/hivecommons/quorum-companion/issues/506)): it
 keeps an issue labelled `tls/stranded` while the last release's root set does
 not trust the chain of the hive named by the `HIVE_TLS_PROBE_URL` repository
-variable, and checks nothing while that variable is unset.
+variable, and checks nothing while that variable is unset. When only `main`'s
+root set does not trust that chain, the run fails instead and the
+scheduled-run alert opens its issue: do not cut a release from `main` until
+its `webpki-roots` validates the chain, or the release strands the copies that
+take it.
 
 ## Cut a security patch
 

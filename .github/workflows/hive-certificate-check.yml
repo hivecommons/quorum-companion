@@ -9,7 +9,8 @@ name: Hive certificate chain check
 # last release's set does not know the issuer it keeps one tracking issue labelled
 # `tls/stranded`, closed by the check itself once a release's set validates the chain again. It
 # is a signal, not a gate. No TLS answer, or a certificate that fails for another reason (expired,
-# wrong name), fails the run and leaves the tracking issue alone.
+# wrong name), fails the run and leaves the tracking issue alone. The run also fails when only
+# main's set does not validate the chain: the next release would strand the copies that take it.
 
 on:
   schedule:
@@ -99,9 +100,6 @@ jobs:
             --label tls/stranded --json number --jq '.[0].number // ""')
 
           if [ "$action" = trusted ]; then
-            if [ "$detail" != - ]; then
-              echo "::warning title=hive certificate check::${tag} trusts the hive's chain but main's webpki-roots ${next} does not (${detail}): check before cutting a release"
-            fi
             if [ -n "$number" ]; then
               gh issue comment "$number" --repo "$GITHUB_REPOSITORY" \
                 --body "$tag (webpki-roots $released) validates the hive's chain — closing. The check opens a new issue if it stops doing so."
@@ -109,6 +107,12 @@ jobs:
               echo "- $tag trusts the hive's chain again — closed #$number." >> "$GITHUB_STEP_SUMMARY"
             else
               echo "- $tag (webpki-roots $released) trusts the hive's chain." >> "$GITHUB_STEP_SUMMARY"
+            fi
+            # The next release would strand every copy that takes it. A warning on a passing run
+            # reaches nobody, so this fails the run and the scheduled-run alert reports it.
+            if [ "$detail" != - ]; then
+              echo "::error title=hive certificate check::${tag} trusts the hive's chain but main's webpki-roots ${next} does not (${detail}): do not cut a release until main's set validates it"
+              exit 1
             fi
             exit 0
           fi

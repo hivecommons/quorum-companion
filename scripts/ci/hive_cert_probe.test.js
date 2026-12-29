@@ -194,6 +194,18 @@ test("a trusted chain closes the tracking issue", (t) => {
   assert.deepStrictEqual(writes, ["issue comment", "issue close"]);
 });
 
+test("a chain only main's set refuses fails the run, so the scheduled-run alert reports it", (t) => {
+  const quiet = step(t, plan("trusted"));
+  assert.equal(quiet.status, 1);
+  assert.deepStrictEqual(quiet.writes, []);
+
+  const recovered = step(t, plan("trusted"), { number: "7" });
+  assert.equal(recovered.status, 1);
+  assert.deepStrictEqual(recovered.writes, ["issue comment", "issue close"]);
+
+  assert.equal(step(t, plan("trusted", "-")).status, 0);
+});
+
 test("an unchecked or unrepairable certificate fails the run and leaves the issue alone", (t) => {
   for (const action of ["unreachable", "invalid"]) {
     for (const number of ["", "7"]) {
