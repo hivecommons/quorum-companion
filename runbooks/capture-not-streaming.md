@@ -177,7 +177,11 @@ reason names the cause. The diagnostics log keeps it too (component
    untick the setting (the default path, uploading audio, is unaffected)
    or wait for the fix. A model already on disk — downloaded before the
    revision died — still loads and transcribes; only the fetch is
-   affected.
+   affected. The weekly scheduled `ci-linux` run asks for every artifact
+   at the pinned revision (`scripts/ci/parakeet_pin_probe.js`,
+   [#504](https://github.com/hivecommons/quorum-companion/issues/504)), so
+   a dead pin also turns that run red; the same script, run from the
+   repository root with `node`, checks the pin at any time.
 
 ## Hive reachability
 

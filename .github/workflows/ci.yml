@@ -8,7 +8,8 @@ on:
     # Weekly, Mondays 06:31 UTC — off the hour to keep the runner queue light. Between PRs and
     # release cuts nothing else re-verifies that main still builds on all three platforms:
     # runner images retire on GitHub's clock, toolchains and apt packages move, and a pinned
-    # download can die (#370). A red scheduled run is the signal (#372).
+    # download can die (#370). A red scheduled run is the signal (#372). The transcription model
+    # is downloaded at runtime, not by a build: ci-linux.yml's scheduled run probes its pin (#504).
     - cron: "31 6 * * 1"
 
 permissions:

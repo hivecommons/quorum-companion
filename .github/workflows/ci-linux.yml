@@ -47,6 +47,8 @@ jobs:
         run: node --test scripts/ci/homebrew_cask_drift.test.js
       - name: Workflow applier approval-step pin
         run: node --test scripts/ci/hive_workflow_applier.test.js
+      - name: Parakeet pin probe tests
+        run: node --test scripts/ci/parakeet_pin_probe.test.js
       - name: System libraries (WebKitGTK for Tauri, D-Bus for the Secret Service keyring)
         run: |
           sudo apt-get update
@@ -122,6 +124,24 @@ jobs:
             src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
             src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
           retention-days: 14
+
+  parakeet-pin:
+    # The transcription model is downloaded on people's computers and by no build, so a dead
+    # pinned revision would leave every other job green (#504). Scheduled runs only: a pull
+    # request must not turn red because Hugging Face is down.
+    name: Parakeet model pin resolves
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Request every artifact at the pinned Hugging Face revision
+        run: node scripts/ci/parakeet_pin_probe.js
 
   capture-smoke:
     # Real capture against a live headless PipeWire on two PipeWire generations: 22.04 has 0.3.48
