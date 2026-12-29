@@ -329,3 +329,19 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
       "issue tracks the weekly rehearsal"
   );
 });
+
+// The microphone-unavailable degradation is exercised on every platform's verify procedure, with
+// a matching results-template row, so a Windows or Linux report can say whether the mic path
+// degrades as capture-not-streaming.md documents (#497).
+test("each verify procedure has a microphone-unavailable step and results row", () => {
+  for (const file of ["macos", "windows", "linux"]) {
+    const doc = read(`docs/verify-${file}.md`);
+    const stepRe = /^\d+\. Microphone (denied|unavailable)/m;
+    assert.match(doc, stepRe, `docs/verify-${file}.md has no microphone step in section B or C`);
+    assert.match(
+      doc,
+      /^Microphone (denied|unavailable) \(step [BC]\d+\)/m,
+      `docs/verify-${file}.md results template has no microphone row`
+    );
+  }
+});
