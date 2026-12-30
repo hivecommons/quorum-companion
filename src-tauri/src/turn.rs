@@ -27,6 +27,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::SyncSender;
 
 use crate::audio::Channel;
+use crate::diagnostics::{Component, Kind};
 use crate::smart_turn;
 
 /// One gate frame, quorum's `FRAME_MS`.
@@ -52,7 +53,8 @@ const SAMPLES_PER_CHUNK: usize = crate::audio::CHUNK_BYTES / 2;
 /// tools/smart-turn/server.py). The consented scorecard on quorum-companion#148 sets the
 /// operating threshold; until it does, this stays the sidecar's default.
 pub const COMPLETE_THRESHOLD: f32 = 0.5;
-/// Overrides COMPLETE_THRESHOLD for a run, 0..=1; anything unreadable keeps the default.
+/// Overrides COMPLETE_THRESHOLD for a run, 0..=1; anything unreadable keeps the default (and
+/// `threshold_note` says so in the diagnostics log).
 pub const THRESHOLD_ENV: &str = "QUORUM_COMPANION_SMART_TURN_THRESHOLD";
 /// Hints waiting for the scorer: at one hint per pause this outlasts a busy meeting, and a full
 /// queue drops the hint (it would be stale by the time the scorer took it anyway).
@@ -112,6 +114,36 @@ impl ScoringFaults {
 /// it parses, clamped to 0..=1.
 pub fn complete_threshold() -> f32 {
     parse_threshold(std::env::var(THRESHOLD_ENV).ok().as_deref())
+}
+
+/// The diagnostics line for a THRESHOLD_ENV value that is not in effect as set (it does not parse,
+/// or is clamped), naming the variable, the value as set and the value in effect; `None` when the
+/// variable is unset or honored.
+pub fn threshold_note() -> Option<String> {
+    threshold_note_for(std::env::var(THRESHOLD_ENV).ok().as_deref())
+}
+
+/// `complete_threshold`, first recording `threshold_note` as a configuration fault when there is one.
+pub fn reported_threshold(app: &tauri::AppHandle) -> f32 {
+    if let Some(note) = threshold_note() {
+        crate::fault(
+            app,
+            Component::Capture,
+            Kind::Config,
+            "read smart-turn override",
+            &note,
+        );
+    }
+    complete_threshold()
+}
+
+fn threshold_note_for(value: Option<&str>) -> Option<String> {
+    let raw = value?;
+    let effective = parse_threshold(Some(raw));
+    let honored = raw.trim().parse::<f32>().is_ok_and(|v| v == effective);
+    (!honored).then(|| {
+        format!("{THRESHOLD_ENV} is {raw:?}, which cannot be used as set; running with {effective}")
+    })
 }
 
 /// Whether a THRESHOLD_ENV value overrides the default, and with what.
@@ -513,6 +545,19 @@ mod tests {
         assert_eq!(parse_threshold(Some(" 0.7 ")), 0.7);
         assert_eq!(parse_threshold(Some("1.5")), 1.0);
         assert_eq!(parse_threshold(Some("-3")), 0.0);
+    }
+
+    #[test]
+    fn an_override_that_is_not_in_effect_as_set_is_named() {
+        assert_eq!(threshold_note_for(None), None);
+        assert_eq!(threshold_note_for(Some(" 0.7 ")), None);
+        let note = threshold_note_for(Some("0,5")).unwrap();
+        assert!(note.contains(THRESHOLD_ENV) && note.contains("\"0,5\""));
+        assert!(note.contains("running with 0.5"));
+        let empty = threshold_note_for(Some("")).unwrap();
+        assert!(empty.contains("running with 0.5"));
+        let clamped = threshold_note_for(Some("1.5")).unwrap();
+        assert!(clamped.contains("running with 1"));
     }
 
     #[test]

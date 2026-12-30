@@ -380,7 +380,7 @@ fn spawn_reader(
         // Built here like the filters, because Silero keeps state that must not cross threads.
         // A model that cannot load leaves the trigger silent for the whole meeting: a clip is
         // never cut short on a guess.
-        let mut barge_gate = barge.map(Gate::new);
+        let mut barge_gate = barge.map(|barge| Gate::reporting(barge, &app));
         if barge_gate.as_ref().is_some_and(|gate| !gate.vad_active()) {
             let _ = app.emit("capture-warning", BARGE_IN_UNAVAILABLE);
             fault(
@@ -1379,7 +1379,7 @@ fn spawn_turn(
                 return;
             }
         };
-        let threshold = turn::complete_threshold();
+        let threshold = turn::reported_threshold(&app);
         let mut scoring_faults = turn::ScoringFaults::default();
         for hint in rx {
             if stop.load(Ordering::SeqCst) {

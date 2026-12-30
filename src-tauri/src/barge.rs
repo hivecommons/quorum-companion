@@ -42,6 +42,7 @@ use silero_vad_crs::SileroVad;
 
 use crate::audio::Channel;
 use crate::denoise::{self, DEFAULT_VAD_THRESHOLD, SPEECH_HANGOVER_WINDOWS, VAD_WINDOW};
+use crate::diagnostics::{Component, Kind};
 use crate::speech::Barge;
 
 /// How much speech (with the hangover bridging gaps) the trigger needs while a clip is playing
@@ -50,7 +51,10 @@ use crate::speech::Barge;
 pub const MIN_SPEECH_MS: usize = 256;
 /// One Silero window in milliseconds (512 samples at 16 kHz).
 const WINDOW_MS: usize = VAD_WINDOW * 1000 / denoise::SAMPLE_RATE_HZ;
-/// `QUORUM_COMPANION_BARGE_IN_MS`: overrides `MIN_SPEECH_MS` for a run, in whole milliseconds.
+/// `QUORUM_COMPANION_BARGE_IN_MS`: overrides `MIN_SPEECH_MS` for a run, in milliseconds. The
+/// window is whole 32 ms Silero windows with a floor of one, so the value is rounded up to the
+/// next multiple of 32 (`100` runs as 128); `override_notes` logs any value that is not in effect
+/// as set.
 pub const MS_ENV: &str = "QUORUM_COMPANION_BARGE_IN_MS";
 /// `QUORUM_COMPANION_BARGE_IN_THRESHOLD`: overrides the Silero speech threshold for a run,
 /// 0..=1 (the speech filter's default 0.5 when unset or unreadable).
@@ -80,6 +84,21 @@ pub struct Gate {
 }
 
 impl Gate {
+    /// `new`, first recording each `override_notes` line as a configuration fault so a report's
+    /// "overrides:" row can be checked against what the run used.
+    pub fn reporting(barge: Arc<Barge>, app: &tauri::AppHandle) -> Gate {
+        for note in override_notes() {
+            crate::fault(
+                app,
+                Component::Capture,
+                Kind::Config,
+                "read barge-in override",
+                &note,
+            );
+        }
+        Gate::new(barge)
+    }
+
     /// Builds the gate with this run's `MS_ENV` and `THRESHOLD_ENV` overrides.
     pub fn new(barge: Arc<Barge>) -> Gate {
         Gate::with(barge, threshold(), min_speech_windows())
@@ -181,6 +200,37 @@ impl Gate {
 /// `QUORUM_COMPANION_BARGE_IN_MS` when it parses, at least one window.
 fn min_speech_windows() -> usize {
     parse_ms(std::env::var(MS_ENV).ok().as_deref())
+}
+
+/// Diagnostics lines for `MS_ENV` and `THRESHOLD_ENV` values that are not in effect as set (they
+/// do not parse, are rounded to whole windows, or are clamped): each names the variable, the value
+/// as set and the value in effect. Empty when neither is set or both are honored.
+pub fn override_notes() -> Vec<String> {
+    override_notes_for(
+        std::env::var(MS_ENV).ok().as_deref(),
+        std::env::var(THRESHOLD_ENV).ok().as_deref(),
+    )
+}
+
+fn override_notes_for(ms: Option<&str>, threshold: Option<&str>) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(raw) = ms {
+        let effective = parse_ms(Some(raw)) * WINDOW_MS;
+        if raw.trim().parse::<usize>().ok() != Some(effective) {
+            notes.push(format!(
+                "{MS_ENV} is {raw:?}, which cannot be used as set; running with {effective} ms"
+            ));
+        }
+    }
+    if let Some(raw) = threshold {
+        let effective = parse_threshold(Some(raw));
+        if !raw.trim().parse::<f32>().is_ok_and(|v| v == effective) {
+            notes.push(format!(
+                "{THRESHOLD_ENV} is {raw:?}, which cannot be used as set; running with {effective}"
+            ));
+        }
+    }
+    notes
 }
 
 fn parse_ms(value: Option<&str>) -> usize {
@@ -362,6 +412,20 @@ mod tests {
         assert_eq!(parse_ms(Some(" 64 ")), 2);
         assert_eq!(parse_ms(Some("1")), 1);
         assert_eq!(parse_ms(Some("0")), 1, "at least one window");
+    }
+
+    #[test]
+    fn overrides_not_in_effect_as_set_are_named() {
+        assert!(override_notes_for(None, None).is_empty());
+        assert!(override_notes_for(Some(" 64 "), Some("0.7")).is_empty());
+        let notes = override_notes_for(Some("100"), None);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains(MS_ENV) && notes[0].contains("\"100\""));
+        assert!(notes[0].contains("128 ms"));
+        let notes = override_notes_for(Some("junk"), Some("0,5"));
+        assert_eq!(notes.len(), 2);
+        assert!(notes[0].contains("256 ms"));
+        assert!(notes[1].contains(THRESHOLD_ENV) && notes[1].contains("\"0,5\""));
     }
 
     #[test]

@@ -48,6 +48,8 @@ require("./file_size_ratchet.test.js");
 require("./shared_helper_types.test.js");
 // Nor is this: the copies of quorum's segmentation rule agree with each other (#570).
 require("./segmentation_rule.test.js");
+// Nor is that: the macOS helper's mirror of capture/common's shared rules agrees with it (#598).
+require("./macos_shared_rules.test.js");
 
 test("design.md names exactly the macOS entitlements in src-tauri/Entitlements.plist", () => {
   const documented = [
