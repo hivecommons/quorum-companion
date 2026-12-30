@@ -37,6 +37,16 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
           rustup target add aarch64-apple-darwin
+      # Caches the compiled dependency tree keyed on the lockfiles, so a run that changes no
+      # dependency pays only the workspace crates' rebuild (#532). Comes after the toolchain
+      # step on purpose: the cache key includes the rustc version just installed. Two target
+      # dirs are built here — the app (src-tauri, via scripts/build-macos.sh) and the Windows
+      # helper's platform-independent parts, which this job tests too.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            capture/windows
       - run: npm ci
       - name: macOS capture helper logic tests (capture/macos/core.swift, platform-independent parts)
         run: scripts/test-macos-core.sh
@@ -109,6 +119,14 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
           rustup target add x86_64-pc-windows-msvc
+      # Same as the macos job's cache (#532): the app and the Windows helper are both built
+      # here, each into its own target dir, and the cache key follows the lockfiles, so only a
+      # dependency bump rebuilds the ~770-crate tree.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            capture/windows
       - run: npm ci
       - name: Capture helper, icons and app bundle (unsigned .msi)
         run: scripts/build-windows.sh

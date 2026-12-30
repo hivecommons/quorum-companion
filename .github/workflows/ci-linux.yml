@@ -62,6 +62,19 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
           rustup target add x86_64-unknown-linux-gnu
+      # Caches the compiled dependency tree keyed on the lockfiles (#532): the ~950-crate
+      # WebKitGTK/Tauri stack and the helpers' deps are recompiled on every run otherwise.
+      # Three target dirs are built here — the app (src-tauri, via scripts/build-linux.sh),
+      # the Linux helper and the shared capture crate (capture/common has no lockfile of its
+      # own, so its slot in the key follows its Cargo.toml; its deps are pinned by the
+      # consumers' lockfiles). After the toolchain step on purpose: the key includes the
+      # rustc version just installed.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            capture/linux
+            capture/common
       - run: npm ci
       - name: Capture helper, icons and app bundles (.deb, AppImage)
         run: scripts/build-linux.sh
@@ -168,6 +181,14 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      # The helper is built cold on both PipeWire generations otherwise (#532). Built without
+      # --target here, so its artifacts land in capture/linux/target on the host triple — the
+      # same target dir the linux job caches, and the job-based part of the cache key keeps
+      # the two apart.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            capture/linux
       - name: Build the capture helper
         run: cargo build --locked --release --manifest-path capture/linux/Cargo.toml
       - name: Capture smoke test (headless PipeWire, null sink, tones from zoom and slack)
