@@ -374,10 +374,12 @@ fn capture_soak() {
         }
     );
 
-    // The early-turn hook and its worker, as a session with smart-turn on builds them; the
-    // model loads before the window starts, so the measurement does not include it.
+    // The early-turn hook and its worker, as a session with smart-turn on and audio upload
+    // builds them (the soak runs the audio route; #540 keeps the hook off in
+    // local-transcription sessions); the model loads before the window starts, so the
+    // measurement does not include it.
     let (turn_tx, turn_rx) = mpsc::sync_channel(turn::QUEUE);
-    let early = turn::hook(config.smart_turn, turn_tx);
+    let early = turn::hook(config.smart_turn, false, turn_tx);
     let scorer_thread = config.smart_turn.then(|| {
         let (ready_tx, ready_rx) = mpsc::channel();
         let handle = thread::spawn(move || scorer(turn_rx, ready_tx));
@@ -444,13 +446,15 @@ fn capture_soak() {
 /// The synthetic audio keeps the reader's invariants in every configuration — every byte in
 /// comes back out per channel, and the audio chunks at one second — and, with the gate on and
 /// the filter off, its pauses hand windows to the scorer at the rate the soak's smart-turn
-/// cost rests on.
+/// cost rests on. "Every configuration" spans the filter and smart-turn toggles only: the
+/// hook below passes `transcribe_locally` as `false` because the soak runs the audio route,
+/// the only route that arms the hook at all (#540).
 #[test]
 fn every_configuration_keeps_the_capture_invariants() {
     for filter in [false, true] {
         for smart_turn in [false, true] {
             let (tx, rx) = mpsc::sync_channel(turn::QUEUE);
-            let early = turn::hook(smart_turn, tx);
+            let early = turn::hook(smart_turn, false, tx);
             let mut path = SoakPath::new(
                 FilterConfig::from_settings(filter, DEFAULT_VAD_THRESHOLD),
                 early,
@@ -496,7 +500,7 @@ fn every_configuration_keeps_the_capture_invariants() {
 #[test]
 fn the_smart_turn_configuration_scores_pauses() {
     let (tx, rx) = mpsc::sync_channel(turn::QUEUE);
-    let early = turn::hook(true, tx);
+    let early = turn::hook(true, false, tx);
     let (ready_tx, ready_rx) = mpsc::channel();
     let worker = thread::spawn(move || scorer(rx, ready_tx));
     ready_rx

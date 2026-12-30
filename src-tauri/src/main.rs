@@ -9,8 +9,10 @@
 //! for this meeting and chose an output device, her spoken replies are played into that device
 //! (speech.rs) and reported back; anything not played falls back to chat. When the person turned
 //! smart-turn on in Settings (off by default), each speaker pause is also scored on this computer
-//! (turn.rs) and a confident end of turn is reported to the hive as an additive hint; whenever the
-//! model cannot load or a score fails, the turn ends at the usual pause, as with it off. Stopping
+//! (turn.rs) and a confident end of turn is reported to the hive as an additive hint, and only in
+//! a session that uploads audio: with local transcription on, the companion cuts its own
+//! utterances and posts no signal (#540). Whenever the model cannot load or a score fails, the
+//! turn ends at the usual pause, as with it off. Stopping
 //! (or the hive ending the meeting, e.g. "betty leave") stops the helper. A helper that stops on
 //! its own (the meeting app quit, capture was refused, the helper crashed) ends the session like
 //! Stop, so the meeting is ended on the hive too. Nothing is captured without that confirmation.

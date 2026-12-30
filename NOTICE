@@ -35,9 +35,10 @@ RNNoise (BSD-3-Clause)
 
 Smart-turn (src-tauri/src/smart_turn.rs, behind the off-by-default `smart_turn` Settings
 toggle: the capture session loads the model and scores the trailing audio of each pause
-(src-tauri/src/turn.rs), posting an additive turn signal to the hive; with the toggle off,
-or when the model or its runtime cannot load, turns end at the usual pause) uses the
-components below. The library and the model are downloaded at build time by
+(src-tauri/src/turn.rs), posting an additive turn signal to the hive, and only in a session
+that uploads audio — a local-transcription session sends text and no chunks, and posts no
+signal; with the toggle off, or when the model or its runtime cannot load, turns end at the
+usual pause) uses the components below. The library and the model are downloaded at build time by
 scripts/fetch-smart-turn.sh, pinned by SHA-256, and shipped in the app bundle.
 
 ONNX Runtime (MIT)

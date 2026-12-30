@@ -16,7 +16,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -34,6 +34,16 @@ const CALL_CHANNELS: u16 = 2;
 const MIC_CHANNELS: u16 = 1;
 /// One read from a recorder: 50 ms of 48 kHz stereo s16.
 const READ_BYTES: usize = 9_600;
+/// The line the helper logs the first time the microphone recorder stopped and it restarts it;
+/// the repeats a run of restarts counts instead are summarized by [`MicRestarts`] (#530).
+const MIC_RESTART_LINE: &str = "microphone recorder stopped; restarting it";
+/// How many counted restarts one [`MicRestarts`] summary covers: about a minute of a flapping
+/// microphone at the 2 s poll, so a still-flapping microphone stays visible at one line a minute
+/// instead of one per tick (#530).
+const MIC_RESTART_SUMMARY_EVERY: u32 = 30;
+/// How long the microphone recorder must stay up for a run of restarts to be over: past it the
+/// next stop is a run of its own, logged like a first again (#530).
+const MIC_RESTARTS_OVER_AFTER: Duration = Duration::from_secs(60);
 
 /// The recorders the helper started, so it can stop them before it exits.
 static RECORDERS: Mutex<Vec<Child>> = Mutex::new(Vec::new());
@@ -303,9 +313,73 @@ fn start_recorder(mut command: Command, channel: u8, channels: u16) -> Option<Re
     })
 }
 
+/// Coalesces the microphone recorder's restart lines (#530), the way the host coalesces the
+/// sender's per-chunk losses (#345) and the replies poll its failed polls (#375): `run_mic`
+/// restarts the recorder for as long as the helper runs, and a microphone that keeps starting,
+/// delivering audio and exiting — a USB mic that drops and returns, a source that errors
+/// intermittently — restarts about once per 2 s poll, so one identical fault record per tick
+/// reached the app and evicted every other line from the bounded diagnostics log within a
+/// quarter hour. The first restart of a run is logged as it always was, the repeats are counted,
+/// and one counted summary line names them when the run ends or at every
+/// [`MIC_RESTART_SUMMARY_EVERY`] repeats. The restart behaviour itself is unchanged: no cap, no
+/// backoff, the recorder is restarted every time.
+#[derive(Debug, Default)]
+struct MicRestarts {
+    /// Restarts counted since the run's first line (or its last checkpoint); no run while `None`.
+    repeats: Option<u32>,
+}
+
+impl MicRestarts {
+    /// Notes that the recorder stopped and is being restarted; the line to log, if any.
+    fn stopped(&mut self) -> Option<String> {
+        // `Option<u32>` is copied out, so the run can start in the `else` branch without
+        // borrowing the count it replaces.
+        let Some(count) = self.repeats else {
+            self.repeats = Some(0);
+            return Some(MIC_RESTART_LINE.to_string());
+        };
+        let count = count + 1;
+        self.repeats = Some(count);
+        if count < MIC_RESTART_SUMMARY_EVERY {
+            return None;
+        }
+        self.checkpoint()
+    }
+
+    /// Ends the run — the recorder stayed up past [`MIC_RESTARTS_OVER_AFTER`], the microphone
+    /// became unavailable, or the backend fell back — so the next stop is a run of its own; the
+    /// counted summary, if any repeats were pending.
+    fn finish(&mut self) -> Option<String> {
+        let count = self.repeats.take().filter(|count| *count > 0)?;
+        Some(mic_restart_summary(count))
+    }
+
+    /// Writes the pending count and keeps the run going, so a still-flapping microphone stays
+    /// visible at one line a minute; the counted summary.
+    fn checkpoint(&mut self) -> Option<String> {
+        let count = self.repeats.replace(0).filter(|count| *count > 0)?;
+        Some(mic_restart_summary(count))
+    }
+}
+
+/// The counted summary of a run of microphone restarts (#530), in the shape of the sender's loss
+/// summaries (#345).
+fn mic_restart_summary(count: u32) -> String {
+    let times = if count == 1 { "time" } else { "times" };
+    format!("microphone recorder stopped {count} more {times}; restarting it")
+}
+
+/// Logs what a [`MicRestarts`] method asked for, if anything.
+fn log_restart_line(line: Option<String>) {
+    if let Some(line) = line {
+        log(&line);
+    }
+}
+
 /// Records the default source as the `mic` channel for as long as the helper runs.
 fn run_mic() {
     let mut backend = Backend::PipeWire;
+    let mut restarts = MicRestarts::default();
     loop {
         let command = match backend {
             Backend::PipeWire => pw_record(None, MIC_CHANNELS, "quorum-capture-mic"),
@@ -313,6 +387,7 @@ fn run_mic() {
         };
         let Some(recorder) = start_recorder(command, pcm::CHANNEL_MIC, MIC_CHANNELS) else {
             if backend == Backend::Pulse {
+                log_restart_line(restarts.finish());
                 log("microphone unavailable: capturing the call audio only");
                 return;
             }
@@ -326,6 +401,8 @@ fn run_mic() {
             let bytes = recorder.bytes();
             let pipewire = backend == Backend::PipeWire;
             if pipewire && graph::should_fall_back(bytes, elapsed, exited, true) {
+                // A different fault now: the run of restarts is summarized, not carried into it.
+                log_restart_line(restarts.finish());
                 log("pw-record gave no microphone audio; recording with parec (pipewire-pulse)");
                 stop_recorder(recorder.pid);
                 backend = Backend::Pulse;
@@ -334,11 +411,17 @@ fn run_mic() {
             if exited {
                 stop_recorder(recorder.pid);
                 if backend == Backend::Pulse && bytes == 0 {
+                    log_restart_line(restarts.finish());
                     log("microphone unavailable: capturing the call audio only");
                     return;
                 }
-                log("microphone recorder stopped; restarting it");
+                log_restart_line(restarts.stopped());
                 break;
+            }
+            // Still running: once the recorder outlasted a flap, the run of restarts is over and
+            // the next stop is logged like a first again.
+            if elapsed >= MIC_RESTARTS_OVER_AFTER {
+                log_restart_line(restarts.finish());
             }
         }
     }
@@ -644,5 +727,57 @@ mod tests {
         assert!(args.contains(&format!("--rate={CAPTURE_RATE}")));
         assert!(args.contains(&"--channels=2".to_string()));
         assert_eq!(args.last().map(String::as_str), Some("--monitor-stream=7"));
+    }
+
+    #[test]
+    fn mic_restarts_are_logged_once_and_then_counted() {
+        let mut restarts = MicRestarts::default();
+        // The first restart of a run is logged as it always was (#530).
+        assert_eq!(
+            restarts.stopped(),
+            Some("microphone recorder stopped; restarting it".to_string())
+        );
+        // The repeats name no new fact: they are counted, not logged.
+        for _ in 1..MIC_RESTART_SUMMARY_EVERY {
+            assert_eq!(restarts.stopped(), None);
+        }
+        // The checkpoint keeps a still-flapping microphone visible at one line a minute, then
+        // the count starts over.
+        assert_eq!(
+            restarts.stopped(),
+            Some(format!(
+                "microphone recorder stopped {MIC_RESTART_SUMMARY_EVERY} more times; restarting it"
+            ))
+        );
+        assert_eq!(restarts.stopped(), None);
+    }
+
+    #[test]
+    fn a_recorder_that_stays_up_ends_the_run_of_restarts() {
+        let mut restarts = MicRestarts::default();
+        restarts.stopped();
+        restarts.stopped();
+        // The recorder stayed up past MIC_RESTARTS_OVER_AFTER: the run ends with its count, and
+        // the next stop is logged like a first again.
+        assert_eq!(
+            restarts.finish(),
+            Some("microphone recorder stopped 1 more time; restarting it".to_string())
+        );
+        assert_eq!(restarts.finish(), None);
+        assert_eq!(
+            restarts.stopped(),
+            Some("microphone recorder stopped; restarting it".to_string())
+        );
+    }
+
+    #[test]
+    fn a_run_of_one_restart_ends_without_a_summary() {
+        let mut restarts = MicRestarts::default();
+        assert_eq!(
+            restarts.stopped(),
+            Some("microphone recorder stopped; restarting it".to_string())
+        );
+        // Only the first line was logged: there is nothing to summarize.
+        assert_eq!(restarts.finish(), None);
     }
 }
