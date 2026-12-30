@@ -21,8 +21,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 # Linux: the Secret Service (GNOME Keyring, KWallet, KeePassXC) over D-Bus, encrypted on the
-# bus; it persists across reboots, unlike the kernel keyutils store.
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# bus; it persists across reboots, unlike the kernel keyutils store. keyring 4's default "v1"
+# feature picks that same platform store on every OS (Keychain on macOS, Credential Manager on
+# Windows, the Secret Service through its zbus backend on Linux, still crypto-rust); 3.x is
+# stuck on the end-of-life zbus 4 (#535).
+keyring = "4"
 url = "2"
 # The helper frame protocol (channel bytes, frame writer) shared with the capture helpers, so the
 # reader in audio.rs is built and tested against the same definitions.

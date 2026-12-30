@@ -325,8 +325,9 @@ mod tests {
         assert_eq!(classified(Ok("  ".into())), Ok(None));
         // A missing entry is "no token saved".
         assert_eq!(classified(Err(keyring::Error::NoEntry)), Ok(None));
-        // The locked-store shape (keyring 3's NoStorageAccess) and any other store failure read
-        // as an error (#338), so the read path cannot flatten into "no token saved".
+        // The locked-store shape (the keyring crate's NoStorageAccess, in keyring 3 and
+        // keyring 4 alike) and any other store failure read as an error (#338), so the read
+        // path cannot flatten into "no token saved".
         assert!(classified(Err(keyring::Error::NoStorageAccess(
             "keyring is locked".into()
         )))
