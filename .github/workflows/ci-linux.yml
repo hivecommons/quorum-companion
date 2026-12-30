@@ -51,6 +51,8 @@ jobs:
         run: node --test scripts/ci/hive_workflow_applier.test.js
       - name: Parakeet pin probe tests
         run: node --test scripts/ci/parakeet_pin_probe.test.js
+      - name: AppImage tools pin tests
+        run: node --test scripts/ci/appimage_tools.test.js
       - name: System libraries (WebKitGTK for Tauri, D-Bus for the Secret Service keyring)
         run: |
           sudo apt-get update
