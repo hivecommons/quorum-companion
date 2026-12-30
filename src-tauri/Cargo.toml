@@ -24,9 +24,12 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 # bus; it persists across reboots, unlike the kernel keyutils store. keyring 4's default `v1`
 # feature set is the same shape keyring 3's explicit list was (Keychain on macOS, Credential
 # Manager on Windows, the synchronous zbus-backed Secret Service store on Linux with the
-# `crypto-rust` backend keyring itself turns on), and its 4.x line is the only maintained one:
-# keyring 3 pins secret-service 4/zbus 4, and zbus 4 is end-of-life with no fixed release for
-# RUSTSEC-2026-0724/-0740 (#535).
+# `crypto-rust` backend), and its 4.x line is the only maintained one: keyring 3 pins
+# secret-service 4/zbus 4, and zbus 4 is end-of-life with no fixed release for
+# RUSTSEC-2026-0724/-0740 (#535). The bus encryption needs no feature named here: keyring 4's
+# own manifest pins `crypto-rust` on its `zbus-secret-service-keyring-store` dependency (the
+# Linux store under `v1`); the lockfile records no feature resolution, so that manifest is
+# where the claim is checkable.
 keyring = "4"
 url = "2"
 # The helper frame protocol (channel bytes, frame writer) shared with the capture helpers, so the
