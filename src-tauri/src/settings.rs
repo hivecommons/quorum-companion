@@ -1,7 +1,7 @@
 //! Where the companion keeps its settings: the hive URL in a small JSON file in the app's config
 //! directory, the companion token in the OS credential store (never in the file): the macOS
 //! keychain, or Windows Credential Manager (generic credential, the `keyring` crate's
-//! `windows-native` backend). The file is saved by writing a temporary file and renaming it
+//! `v1` Windows backend). The file is saved by writing a temporary file and renaming it
 //! over the old one, so a crash mid-save cannot leave a half file; a file that exists but
 //! cannot be read or parsed is reported by [`load`], never silently read as defaults (#360).
 
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(classified(Ok("  ".into())), Ok(None));
         // A missing entry is "no token saved".
         assert_eq!(classified(Err(keyring::Error::NoEntry)), Ok(None));
-        // The locked-store shape (keyring 3's NoStorageAccess) and any other store failure read
+        // The locked-store shape (keyring's NoStorageAccess) and any other store failure read
         // as an error (#338), so the read path cannot flatten into "no token saved".
         assert!(classified(Err(keyring::Error::NoStorageAccess(
             "keyring is locked".into()
