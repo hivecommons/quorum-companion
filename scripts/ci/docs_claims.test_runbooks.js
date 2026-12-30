@@ -1,6 +1,6 @@
 // The doc-claims checks for the runbooks and the contributor docs — CONTRIBUTING's toolchain
-// line, its pull-request check inventory and advisory-mutation paragraph, the PR template's
-// doc checklist, release-cut.md's version-bump list and scheduled-run
+// line, its pull-request check inventory, advisory-mutation paragraph and cargo-audit
+// paragraph, the PR template's doc checklist, release-cut.md's version-bump list and scheduled-run
 // sweep, release-rollback.md's downgrade steps and capture-not-streaming.md's retry claims —
 // split out of docs_claims.test.js (#472) so pull requests that guard different claims stop
 // editing one file. Required by docs_claims.test.js: `node --test scripts/ci/docs_claims.test.js`
@@ -142,6 +142,117 @@ test("CONTRIBUTING's advisory-mutation paragraph matches what mutation-advisory.
     /continue-on-error: true/,
     ".github/workflows/mutation-advisory.yml no longer carries continue-on-error on its " +
       "mutation step, but CONTRIBUTING says the run never blocks a merge — change the two together"
+  );
+});
+
+test("CONTRIBUTING's cargo-audit paragraph matches what cargo-audit.yml does", () => {
+  // The paragraph tells a contributor the audit is advice only and never fails a pull request,
+  // which crate roots' lockfiles it reads, and that the weekly scheduled run is the verdict a
+  // red advisory turns into. Each claim rests on the workflow: the paths filter decides which
+  // pull requests get the run, the audit step's loop names the lockfiles read, the
+  // continue-on-error keyed on the pull_request event is what keeps a reported advisory from
+  // failing a pull request (#548 left a required check to the maintainers), and the schedule
+  // trigger is what makes a red run on `main` a signal the scheduled-run alert can see (#467).
+  // Guarded like the mutation-run paragraph above so the paragraph cannot go stale the way the
+  // PR-check inventory once did (#490).
+  const workflow = read(".github/workflows/cargo-audit.yml");
+  const building = read("CONTRIBUTING.md").split("## Building locally\n")[1];
+  assert.ok(building !== undefined, 'CONTRIBUTING.md has no "Building locally" section');
+  const paragraph = building.split("The cargo audit run")[1];
+  assert.ok(
+    paragraph !== undefined,
+    'CONTRIBUTING.md "Building locally" no longer describes the cargo audit run — it is a ' +
+      "pull-request check; name it in the PR-check inventory"
+  );
+  const body = paragraph.split("\n\n")[0];
+
+  const paths = workflow.match(/^\s+paths: \[([^\]]+)\]$/m);
+  assert.ok(
+    paths !== null,
+    ".github/workflows/cargo-audit.yml no longer filters its pull_request trigger by paths — " +
+      "update CONTRIBUTING's cargo-audit paragraph in the same PR"
+  );
+  const crateRoots = [];
+  for (const entry of paths[1].split(",")) {
+    const path = entry.trim().replace(/"/g, "");
+    // The workflow's own file is in the filter so a pull request changing the check runs it;
+    // it names no crate root.
+    if (path.startsWith(".github/")) continue;
+    assert.ok(
+      path.endsWith("/Cargo.lock"),
+      `.github/workflows/cargo-audit.yml triggers on ${path}, which is no committed lockfile — ` +
+        "the audit reads lockfiles (a manifest change that moves a resolved version moves a " +
+        "lockfile too, or CI's --locked fails first); update this test together with the trigger"
+    );
+    const crate = path.replace("/Cargo.lock", "");
+    crateRoots.push(crate);
+    assert.ok(
+      body.includes(`\`${crate}\``),
+      `CONTRIBUTING's cargo-audit paragraph does not name \`${crate}\`, but ` +
+        "cargo-audit.yml runs on its lockfile — change the docs in the same PR as the workflow"
+    );
+  }
+
+  // The lockfiles the trigger names are the lockfiles the audit reads: the loop in the audit
+  // step must audit exactly them, or a crate root could gain a lockfile the trigger reacts to
+  // while the audit never reads it, or the other way round.
+  const loop = workflow.match(/^ {10}for lock in ([^;]+); do$/m);
+  assert.ok(
+    loop !== null,
+    ".github/workflows/cargo-audit.yml no longer loops `for lock in …` over the lockfiles — " +
+      "update CONTRIBUTING's cargo-audit paragraph in the same PR"
+  );
+  assert.deepStrictEqual(
+    loop[1].trim().split(/\s+/),
+    crateRoots.map((crate) => `${crate}/Cargo.lock`),
+    "the lockfiles cargo-audit.yml audits must be exactly the ones its paths filter names"
+  );
+
+  const job = workflow.match(/^\s+name: (.+)$/m);
+  assert.ok(
+    job !== null,
+    ".github/workflows/cargo-audit.yml declares no job name — keep it greppable, " +
+      "CONTRIBUTING's cargo-audit paragraph names it"
+  );
+  assert.ok(
+    body.includes(`\`${job[1].trim()}\``),
+    `CONTRIBUTING's cargo-audit paragraph does not name the job \`${job[1].trim()}\` the ` +
+      "contributor sees on their pull request — change the docs in the same PR as the workflow"
+  );
+
+  assert.match(
+    body,
+    /never fails a pull request/,
+    "CONTRIBUTING's cargo-audit paragraph no longer says the run never fails a pull request — " +
+      "it must, or a contributor cannot know what to do with a reported advisory"
+  );
+  assert.match(
+    workflow,
+    /continue-on-error: \$\{\{ github\.event_name == 'pull_request' \}\}/,
+    ".github/workflows/cargo-audit.yml no longer carries continue-on-error on its audit step " +
+      "for pull requests, but CONTRIBUTING says the run never fails a pull request — change " +
+      "the two together"
+  );
+
+  assert.match(
+    body,
+    /scheduled-run alert/,
+    "CONTRIBUTING's cargo-audit paragraph no longer names the scheduled-run alert — a red " +
+      "weekly run opening its tracking issue is the only thing that turns a finding nobody " +
+      "caused into a signal somebody sees (#467)"
+  );
+  const triggers = workflow.split("\njobs:")[0];
+  const schedule = triggers.match(/^  schedule:\n((?:    [^\n]*\n)*)/m);
+  assert.ok(
+    schedule !== null,
+    ".github/workflows/cargo-audit.yml has no schedule trigger — the weekly run is the " +
+      "verdict CONTRIBUTING's cargo-audit paragraph describes; change the two together"
+  );
+  assert.match(
+    schedule[1],
+    /^ {4}- cron: "/m,
+    ".github/workflows/cargo-audit.yml's schedule trigger carries no cron — a schedule " +
+      "without one never fires, and the weekly verdict would silently not exist"
   );
 });
 
@@ -314,6 +425,7 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
     "homebrew-cask-drift.yml",
     "dogfood-cycle-overdue.yml",
     "hive-certificate-check.yml",
+    "cargo-audit.yml",
   ].map((file) => {
     const name = read(`.github/workflows/${file}`).match(/^name: (.+)$/m);
     assert.ok(name !== null, `${file} declares no name`);

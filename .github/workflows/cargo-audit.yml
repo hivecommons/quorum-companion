@@ -1,0 +1,71 @@
+name: Cargo audit
+
+# RustSec advisories against the committed lockfiles (#535, the ask #548 left out and #551
+# carried forward): Dependabot's cargo ecosystem bumps direct Cargo.toml dependencies only, so
+# a transitive crate — the two zbus copies #548 cleared — never gets a vulnerability PR of its
+# own. cargo-audit reads the three lockfiles CI builds against the RustSec advisory database;
+# the spike harnesses' lockfiles stay out, because nothing builds or ships them. Two legs with
+# deliberately different verdicts:
+#
+# - a pull request that changes a lockfile (or this workflow, so a change to the check runs it)
+#   gets the run as advice only: an advisory it reports may predate the PR, which did not cause
+#   it, and a new required check is a maintainer decision (#548);
+# - the weekly schedule is the verdict, like every other scheduled check (#372): a red run is
+#   the signal, and the scheduled-run alert opens its tracking issue (#467). This is the leg
+#   that catches a new advisory against an already-pinned version, the shape #535 filed — no
+#   pull request changed anything, so only a run on `main` can see it.
+on:
+  pull_request:
+    paths: ["src-tauri/Cargo.lock", "capture/linux/Cargo.lock", "capture/windows/Cargo.lock", ".github/workflows/cargo-audit.yml"]
+  schedule:
+    # Weekly, Fridays 06:47 UTC — a slot of its own, off the Monday slot the CI workflows, the
+    # release dry run and the dogfood check occupy, and off the Tuesday certificate check, the
+    # Wednesday alert and the Thursday cask check, so the runner queue stays light.
+    - cron: "47 6 * * 5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cargo-audit-${{ github.event.pull_request.number || github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: RustSec advisories in the committed lockfiles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: cargo-audit
+        run: cargo install --locked --version 0.23.0 cargo-audit
+      - name: Audit the three committed lockfiles
+        id: audit
+        # Advice only on a pull request (see the header comment); the weekly schedule and a
+        # hand dispatch are the verdict.
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -uo pipefail
+          : > "$RUNNER_TEMP/audit.txt"
+          status=0
+          for lock in src-tauri/Cargo.lock capture/linux/Cargo.lock capture/windows/Cargo.lock; do
+            echo "::group::cargo audit --file $lock"
+            cargo audit --file "$lock" 2>&1 | tee -a "$RUNNER_TEMP/audit.txt" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+      - name: Report the advisories the audit found
+        if: ${{ !cancelled() && steps.audit.outcome == 'failure' }}
+        run: |
+          echo "### RustSec advisories in the committed lockfiles" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/audit.txt" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Cargo audit::RustSec advisories were reported — see the step summary and log"

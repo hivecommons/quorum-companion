@@ -1,8 +1,8 @@
 name: Scheduled run alert
 
-# A scheduled run of release, ci, ci-linux, the cask drift check, the dogfood overdue check or the
-# hive certificate chain check that fails opens one tracking issue per workflow; the next scheduled
-# run that passes closes it. What to do with a red rehearsal:
+# A scheduled run of release, ci, ci-linux, the cask drift check, the dogfood overdue check, the
+# hive certificate chain check or the cargo audit that fails opens one tracking issue per
+# workflow; the next scheduled run that passes closes it. What to do with a red rehearsal:
 # runbooks/release-cut.md, "Before you cut".
 #
 # A workflow that never runs completes nothing, so the alert above cannot see it: GitHub disables
@@ -14,7 +14,7 @@ name: Scheduled run alert
 # is blocked and nobody is pinged.
 on:
   workflow_run:
-    workflows: [release, ci, ci-linux, Homebrew cask drift check, Dogfood cycle overdue check, Hive certificate chain check]
+    workflows: [release, ci, ci-linux, Homebrew cask drift check, Dogfood cycle overdue check, Hive certificate chain check, Cargo audit]
     types: [completed]
   schedule:
     # Weekly, Wednesdays 05:17 UTC: off the Monday slot the CI workflows and the dogfood check
@@ -77,6 +77,7 @@ jobs:
             Homebrew cask drift check
             Dogfood cycle overdue check
             Hive certificate chain check
+            Cargo audit
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/liveness"
