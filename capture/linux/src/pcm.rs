@@ -6,7 +6,7 @@
 //! The helper downmixes to mono, resamples to 16 kHz and writes each read as one frame.
 
 pub use quorum_capture_common::{
-    parse_play_wav, PLAY_RATE, to_s16le, Resampler, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE,
+    parse_play_wav, to_s16le, Resampler, CHANNEL_CALL, CHANNEL_MIC, PLAY_RATE, TARGET_RATE,
 };
 
 const SAMPLE_BYTES: usize = 2;
