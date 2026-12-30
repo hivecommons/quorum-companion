@@ -69,7 +69,7 @@ struct AppState {
     detector: Mutex<Option<(Child, Option<ChildStdin>)>>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Default, Serialize)]
 struct SettingsView {
     hive_url: String,
     host_name: String,
@@ -1201,6 +1201,47 @@ mod tests {
         assert!(message.contains("left in place"));
         assert!(message.contains("damaged"));
         assert!(!message.contains("https://"));
+    }
+
+    /// The view mapping is half of what the compiler never checks for a new setting: the
+    /// `Settings` literal in `save_settings` is exhaustive, but a field added to the model
+    /// without its `SettingsView` field is a toggle that silently never reaches the window,
+    /// and a view field the model does not have is a control with nothing behind it. This
+    /// ties the two together by their serialized field names (#566), so both directions of
+    /// the drift fail here instead of in the window. The view's `Default` derive exists for
+    /// this test: any instance serializes every field, so the default one's keys are the
+    /// view's keys.
+    #[test]
+    fn the_settings_view_carries_every_settings_field_and_nothing_else() {
+        let keys = |value: serde_json::Value| -> std::collections::BTreeSet<String> {
+            value
+                .as_object()
+                .expect("a struct serializes to a JSON object")
+                .keys()
+                .cloned()
+                .collect()
+        };
+        let settings = keys(serde_json::to_value(super::settings::Settings::default()).unwrap());
+        let view = keys(serde_json::to_value(super::SettingsView::default()).unwrap());
+        let missing: Vec<&String> = settings.difference(&view).collect();
+        assert!(
+            missing.is_empty(),
+            "Settings fields with no SettingsView field never reach the window: {missing:?}"
+        );
+        // What the view carries beyond the settings model is its status half — the parts
+        // that report the credential store, the platform and the settings file rather than
+        // a saved preference. A new one is fine; it belongs in this list, named, so adding
+        // it stays a deliberate act rather than drift.
+        let status: Vec<&str> = view.difference(&settings).map(String::as_str).collect();
+        assert_eq!(
+            status,
+            [
+                "has_token",
+                "menu_bar_supported",
+                "settings_error",
+                "token_error"
+            ]
+        );
     }
 
     #[test]

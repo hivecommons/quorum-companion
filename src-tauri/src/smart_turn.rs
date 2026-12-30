@@ -44,6 +44,13 @@ use std::f64::consts::PI;
 
 /// The model's sample rate.
 pub const SAMPLE_RATE_HZ: usize = 16_000;
+/// The model scores the capture stream's PCM — `turn.rs` sizes its windows from this rate and
+/// feeds the filtered stream into them — so the model's rate must equal the stream's
+/// (`capture/common`'s `TARGET_RATE`). Checked at compile time rather than left coincidental.
+const _: () = assert!(
+    SAMPLE_RATE_HZ == quorum_capture_common::TARGET_RATE as usize,
+    "smart-turn's model rate must match the companion's stream rate"
+);
 /// The model's window: the last 8 s of the turn.
 pub const WINDOW_SAMPLES: usize = 8 * SAMPLE_RATE_HZ;
 /// Mel bins per frame.
