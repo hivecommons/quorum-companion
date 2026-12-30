@@ -17,8 +17,9 @@ name: Homebrew cask drift check
 # body updated when the drift moves, closed by the check itself when the cask
 # catches up. It is a signal, not a gate: nobody is pinged, and the release-cut
 # runbook keeps owning the bump. As #347 scoped it, the check compares the
-# version pin only; a moved `depends_on macos` floor or stale caveats are
-# reported into the tracking issue by hand when noticed.
+# version pin only; a moved macOS floor (the cask's `preflight_steps` guard
+# literal) or stale caveats are reported into the tracking issue by hand
+# when noticed.
 
 on:
   schedule:
@@ -153,9 +154,9 @@ jobs:
           Cask version: $cask
           Latest release: $tag
 
-          To catch up, run the "Update the Homebrew cask" section of [runbooks/release-cut.md](https://github.com/hivecommons/quorum-companion/blob/main/runbooks/release-cut.md) — one pull request in homebrew-hive changing the \`version\`, its \`sha256\`, the \`depends_on macos\` floor and the caveats together, then \`brew info --cask hivecommons/hive/quorum-companion\` to check.
+          To catch up, run the "Update the Homebrew cask" section of [runbooks/release-cut.md](https://github.com/hivecommons/quorum-companion/blob/main/runbooks/release-cut.md) — one pull request in homebrew-hive changing the \`version\`, its \`sha256\`, the macOS floor (the \`14.2\` literal in the cask's \`preflight_steps\` guard) and the caveats together, then \`brew info --cask hivecommons/hive/quorum-companion\` to check.
 
-          This issue is kept by the weekly drift check ([.github/workflows/homebrew-cask-drift.yml](https://github.com/hivecommons/quorum-companion/blob/main/.github/workflows/homebrew-cask-drift.yml), [#347](https://github.com/hivecommons/quorum-companion/issues/347)): its body is updated while the drift continues and it closes itself when the cask catches up. A moved \`depends_on macos\` floor or stale caveats — drift the check does not compare — can be reported here by hand when noticed.
+          This issue is kept by the weekly drift check ([.github/workflows/homebrew-cask-drift.yml](https://github.com/hivecommons/quorum-companion/blob/main/.github/workflows/homebrew-cask-drift.yml), [#347](https://github.com/hivecommons/quorum-companion/issues/347)): its body is updated while the drift continues and it closes itself when the cask catches up. A moved macOS floor (the \`preflight_steps\` guard's \`14.2\` literal) or stale caveats — drift the check does not compare — can be reported here by hand when noticed.
           EOF
           }
 

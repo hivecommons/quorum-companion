@@ -402,13 +402,15 @@ bumped. Open a pull request in `hivecommons/homebrew-hive` changing, together:
   the floor; set it to the new minimum, and keep it in sync with the caveats
   text. `:sonoma` is macOS 14.0, so a floor below the app's own minimum hands
   a 14.0 or 14.1 machine an app macOS refuses to open, and `brew audit`
-  cannot see an app's `LSMinimumSystemVersion` to catch the gap (decided on
+  cannot see an app's `LSMinimumSystemVersion` to catch the gap (that the
+  floor moves with the app's minimum was decided on
   [#298](https://github.com/hivecommons/quorum-companion/issues/298), its
   option A; the cask the v0.2.0 release shipped drifted exactly this way, and
   the fix on the tap side is
   [hivecommons/homebrew-hive#512](https://github.com/hivecommons/homebrew-hive/pull/512),
-  which replaced the exact-string approach proposed in
-  [#498](https://github.com/hivecommons/homebrew-hive/issues/498)), and
+  which replaced the exact-string approach that option A and
+  [#498](https://github.com/hivecommons/homebrew-hive/issues/498) both
+  proposed), and
 - the caveats, if the signing state changed: they say "ad-hoc signed" while
   that is true, and must say signed with the project's stable self-signed
   certificate (still not notarized; Open Anyway once per install) when it is
@@ -426,8 +428,9 @@ the cask's `version` pin with the latest release and keeps one tracking issue
 labelled `cask/drifted` while they differ — its body says which version the
 cask pins and which release is current, and the check closes the issue by
 itself once the bump lands. It compares the version pin only; a moved
-`depends_on macos` floor or stale caveats, the drifts this section's list
-above guards against, are reported into that issue by hand when noticed.
+macOS floor (the guard's `14.2` literal) or stale caveats, the drifts this
+section's list above guards against, are reported into that issue by hand
+when noticed.
 
 ## Say which release is current
 
