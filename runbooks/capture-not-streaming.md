@@ -101,8 +101,9 @@ sending it**, save, and start a new capture.
 7. If the window says `call detection stopped`, quit and reopen the companion:
    that restarts the detect helper. If it recurs, note the exit code in the
    message and the time of the `detector stopped` diagnostics line, and report
-   it through the platform-verification form with what the computer was doing
-   then (sleep, an OS update, the meeting app updating). A missing helper shows
+   it through the [bug-report form](https://github.com/hivecommons/quorum-companion/issues/new?template=bug_report.yml)
+   (not the platform-verification form, which takes real-call reports) with what
+   the computer was doing then (sleep, an OS update, the meeting app updating). A missing helper shows
    at launch as `cannot start the capture helper` with a `start detector` line
    instead (step 6).
 8. If the window showed `capture helper: <error>`, the helper's stdout broke
