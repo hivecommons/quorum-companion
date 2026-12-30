@@ -1,11 +1,12 @@
 //! The `detect` mode's state machines, shared by the Linux and Windows helpers so call detection
 //! cannot drift between them (#524): when a call starts and ends (`Detector`, with its two-poll
 //! grace), the once-per-episode report of a microphone user outside the meeting-app table
-//! (`Unrecognized`, #257), the poll cadence, and the JSON lines `detect` prints. What each helper
-//! keeps is how it finds the apps using the microphone (`capture/linux/src/graph.rs` reads the
-//! PipeWire graph, `capture/windows/src/apps.rs` a WASAPI session and process snapshot). The macOS
-//! helper's `CallTracker` (`capture/macos/core.swift`) follows these rules; Swift cannot link this
-//! crate (#274).
+//! (`Unrecognized`, #257), the poll cadence, and the JSON lines `detect` prints — which the host
+//! parses back as [`DetectLine`] (#564), so the two sides share one declaration of the keys. What
+//! each helper keeps is how it finds the apps using the microphone (`capture/linux/src/graph.rs`
+//! reads the PipeWire graph, `capture/windows/src/apps.rs` a WASAPI session and process snapshot).
+//! The macOS helper's `CallTracker` (`capture/macos/core.swift`) follows these rules; Swift
+//! cannot link this crate (#274).
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,18 +31,104 @@ pub enum CallEvent<K, A> {
 impl<K: AsRef<str>, A: AsRef<str>> CallEvent<K, A> {
     /// The JSON line the app reads (same keys as the macOS helper).
     pub fn to_json(&self) -> Value {
-        let (event, key, app) = match self {
-            CallEvent::Started { key, app } => ("call_started", key, app),
-            CallEvent::Ended { key, app } => ("call_ended", key, app),
+        let (kind, key, app) = match self {
+            CallEvent::Started { key, app } => (EventKind::CallStarted, key, app),
+            CallEvent::Ended { key, app } => (EventKind::CallEnded, key, app),
         };
-        json!({ "event": event, "bundle_id": key.as_ref(), "app": app.as_ref() })
+        json!({ "event": kind.wire_name(), "bundle_id": key.as_ref(), "app": app.as_ref() })
     }
 }
 
 /// The JSON line for a microphone user that matches no table entry (#257): `name` is its binary
 /// or executable.
 pub fn unrecognized_json(name: &str) -> Value {
-    json!({ "event": "unrecognized_app", "bundle_id": name })
+    json!({ "event": EventKind::UnrecognizedApp.wire_name(), "bundle_id": name })
+}
+
+/// The kind of a `detect` line. The wire name is the `event` key's value the helpers print and
+/// the host matches on, so both sides take it from here (#564); the UI name is the kebab-case
+/// event name the window listens for, derived in this one place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+    CallStarted,
+    CallEnded,
+    UnrecognizedApp,
+}
+
+impl EventKind {
+    /// The `event` key's value on the line.
+    pub fn wire_name(self) -> &'static str {
+        match self {
+            EventKind::CallStarted => "call_started",
+            EventKind::CallEnded => "call_ended",
+            EventKind::UnrecognizedApp => "unrecognized_app",
+        }
+    }
+
+    /// The kebab-case event name the window listens for (`call-started`, `ui/main.js`).
+    pub fn ui_name(self) -> &'static str {
+        match self {
+            EventKind::CallStarted => "call-started",
+            EventKind::CallEnded => "call-ended",
+            EventKind::UnrecognizedApp => "unrecognized-app",
+        }
+    }
+
+    /// The kind a wire name names, or `None` for an event this version does not know.
+    fn from_wire_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "call_started" => EventKind::CallStarted,
+            "call_ended" => EventKind::CallEnded,
+            "unrecognized_app" => EventKind::UnrecognizedApp,
+            _ => return None,
+        })
+    }
+}
+
+/// One line of the helper's `detect` stdout: the host's counterpart of [`CallEvent::to_json`] and
+/// [`unrecognized_json`] (`src-tauri/src/main.rs`), so the keys and the event names are declared
+/// once, on both sides of the crate boundary, instead of the host reading them by string key
+/// (#564). `app` is absent from an [`EventKind::UnrecognizedApp`] line, which carries only the
+/// name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DetectLine {
+    pub kind: EventKind,
+    /// The app id the helper passes around (the `bundle_id` key); empty when the line carries
+    /// none, as the host's unnamed diagnostics message already handles (#257).
+    pub bundle_id: String,
+    /// The name hive records (the `app` key).
+    pub app: Option<String>,
+}
+
+/// The string at `key`, or `None` when the key is absent or not a string.
+fn str_field(value: &Value, key: &str) -> Option<&str> {
+    value.get(key).and_then(|v| v.as_str())
+}
+
+impl DetectLine {
+    /// Parses one `detect` stdout line, or `None` when it is not JSON or names no event this
+    /// version knows; the host skips those, as it already skips a line that is not JSON. A
+    /// missing `bundle_id` parses as empty rather than refusing the line, so a nameless
+    /// unrecognized-app event still reaches the diagnostics log.
+    pub fn parse(line: &str) -> Option<DetectLine> {
+        let value = serde_json::from_str::<Value>(line).ok()?;
+        let kind = EventKind::from_wire_name(value.get("event")?.as_str()?)?;
+        let bundle_id = str_field(&value, "bundle_id").unwrap_or_default().to_string();
+        let app = str_field(&value, "app").map(str::to_string);
+        Some(DetectLine { kind, bundle_id, app })
+    }
+
+    /// The line again, as the helper wrote it: what the host passes to the window.
+    pub fn to_json(&self) -> Value {
+        match &self.app {
+            Some(app) => json!({
+                "event": self.kind.wire_name(),
+                "bundle_id": self.bundle_id,
+                "app": app
+            }),
+            None => json!({ "event": self.kind.wire_name(), "bundle_id": self.bundle_id }),
+        }
+    }
 }
 
 /// Turns polls of the apps in a call into started / ended events. A call ends only after
@@ -230,6 +317,58 @@ mod tests {
         assert_eq!(line["app"], "browser");
         let line = unrecognized_json("skype").to_string();
         assert_eq!(line, r#"{"bundle_id":"skype","event":"unrecognized_app"}"#);
+    }
+
+    #[test]
+    fn the_host_parses_the_lines_the_helpers_print() {
+        // The consumer side of the contract (#564): what to_json and unrecognized_json write is
+        // what DetectLine parses, and the line comes back as the same JSON, so the window's
+        // payload is the helper's own line.
+        let started = started("zoom", "zoom").to_json().to_string();
+        let line = DetectLine::parse(&started).expect("a call line parses");
+        assert_eq!(line.kind, EventKind::CallStarted);
+        assert_eq!(line.bundle_id, "zoom");
+        assert_eq!(line.app.as_deref(), Some("zoom"));
+        assert_eq!(line.to_json().to_string(), started);
+        let ended = ended("chrome.exe", "browser").to_json().to_string();
+        let line = DetectLine::parse(&ended).expect("an end line parses");
+        assert_eq!(line.kind, EventKind::CallEnded);
+        assert_eq!(line.to_json().to_string(), ended);
+        let unrecognized = unrecognized_json("skype").to_string();
+        let line = DetectLine::parse(&unrecognized).expect("an unrecognized line parses");
+        assert_eq!(line.kind, EventKind::UnrecognizedApp);
+        assert_eq!(line.bundle_id, "skype");
+        assert_eq!(line.app, None);
+        assert_eq!(line.to_json().to_string(), unrecognized);
+    }
+
+    #[test]
+    fn lines_that_are_not_detect_events_are_refused() {
+        assert_eq!(DetectLine::parse("not json"), None);
+        // The `capturing` event goes to the helper's stderr, not this contract.
+        assert_eq!(DetectLine::parse(r#"{"event": "capturing"}"#), None);
+        assert_eq!(DetectLine::parse("{}"), None);
+        assert_eq!(DetectLine::parse(r#"{"event": 7}"#), None);
+        // A nameless unrecognized event still parses, with an empty name, so the host records a
+        // diagnostics line for it rather than dropping it (#257).
+        let line = DetectLine::parse(r#"{"event": "unrecognized_app"}"#).expect("parses");
+        assert_eq!(line.kind, EventKind::UnrecognizedApp);
+        assert_eq!(line.bundle_id, "");
+        assert_eq!(line.to_json().to_string(), r#"{"bundle_id":"","event":"unrecognized_app"}"#);
+        // A call line without an app parses with the app absent, not wrong.
+        let no_app = r#"{"event": "call_started", "bundle_id": "zoom"}"#;
+        let line = DetectLine::parse(no_app).expect("parses");
+        assert_eq!(line.app, None);
+    }
+
+    #[test]
+    fn ui_names_are_the_kebab_case_of_the_wire_names() {
+        assert_eq!(EventKind::CallStarted.wire_name(), "call_started");
+        assert_eq!(EventKind::CallStarted.ui_name(), "call-started");
+        assert_eq!(EventKind::CallEnded.wire_name(), "call_ended");
+        assert_eq!(EventKind::CallEnded.ui_name(), "call-ended");
+        assert_eq!(EventKind::UnrecognizedApp.wire_name(), "unrecognized_app");
+        assert_eq!(EventKind::UnrecognizedApp.ui_name(), "unrecognized-app");
     }
 
     #[test]

@@ -8,6 +8,8 @@
 
 use std::collections::BTreeSet;
 
+use quorum_capture_common::list::entry_json;
+
 /// A meeting app: its id, the name hive records, the name the window shows, and the
 /// executables (lower case, without a path) that belong to it.
 #[derive(Debug, PartialEq, Eq)]
@@ -115,7 +117,7 @@ pub fn running<'a>(names: impl IntoIterator<Item = &'a str>) -> BTreeSet<&'stati
 }
 
 /// The JSON array `list` prints, in table order: the meeting apps in `running`, each with
-/// whether it is `in_call` (the keys are what the companion app reads).
+/// whether it is `in_call`, as the shared entry shape (`quorum_capture_common::list`, #564).
 pub fn list_json(
     running: &BTreeSet<&'static str>,
     in_call: &std::collections::BTreeMap<String, String>,
@@ -123,14 +125,7 @@ pub fn list_json(
     let list: Vec<serde_json::Value> = MEETING_APPS
         .iter()
         .filter(|m| running.contains(m.id))
-        .map(|m| {
-            serde_json::json!({
-                "bundle_id": m.id,
-                "app": m.app,
-                "name": m.name,
-                "in_call": in_call.contains_key(m.id),
-            })
-        })
+        .map(|m| entry_json(m.id, m.app, m.name, in_call.contains_key(m.id)))
         .collect();
     serde_json::Value::Array(list)
 }

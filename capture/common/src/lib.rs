@@ -3,9 +3,11 @@
 //! frame layout, and the WAV that `play <device>` reads from stdin. Platform-neutral, shared by
 //! the Linux and Windows helpers and by the host's frame reader so they cannot drift; the macOS
 //! helper's `parseWAV` follows `parse_play_wav`. The `detect` mode's state machines live here
-//! too ([`detect`]), so call detection cannot drift between the two Rust helpers.
+//! too ([`detect`]), so call detection cannot drift between the two Rust helpers, and so do the
+//! JSON lines `detect` prints and the `list` entry shape ([`detect::DetectLine`], [`list`]).
 
 pub mod detect;
+pub mod list;
 pub mod stdio;
 
 /// The sample rate the companion streams.

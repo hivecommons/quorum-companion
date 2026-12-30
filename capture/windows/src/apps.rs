@@ -6,6 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use quorum_capture_common::list::entry_json;
+
 /// A meeting app: its executable, the name hive records, and the name the window shows.
 #[derive(Debug, PartialEq, Eq)]
 pub struct MeetingApp {
@@ -35,9 +37,11 @@ pub const MEETING_APPS: &[MeetingApp] = &[
     meeting_app("arc.exe", "browser", "Arc"),
 ];
 
-/// One entry of the JSON array `list` prints; the keys are what the companion app reads.
+/// One entry of the JSON array `list` prints: the platform's table row mapped onto the shared
+/// entry shape (`quorum_capture_common::list`, #564), whose keys are what the companion app
+/// reads.
 pub fn app_json(m: &MeetingApp, in_call: bool) -> serde_json::Value {
-    serde_json::json!({"bundle_id": m.exe, "app": m.app, "name": m.name, "in_call": in_call})
+    entry_json(m.exe, m.app, m.name, in_call)
 }
 
 /// How deep a parent chain is followed; parent ids can be stale or reused, so never loop.

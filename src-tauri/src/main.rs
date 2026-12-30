@@ -46,6 +46,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use quorum_capture_common::detect::{DetectLine, EventKind};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -726,10 +727,10 @@ async fn stop_capture(app: AppHandle) -> Result<(), String> {
 }
 
 /// Whether a detector event reaches the UI. With "Offer to listen when a call
-/// starts" off, a detected call is never offered, so `call_started` is dropped;
-/// every other event (such as `call_ended`) still flows.
-fn should_emit(kind: &str, offer_on_call: bool) -> bool {
-    kind != "call_started" || offer_on_call
+/// starts" off, a detected call is never offered, so a call start is dropped;
+/// every other event (such as a call end) still flows.
+fn should_emit(kind: EventKind, offer_on_call: bool) -> bool {
+    kind != EventKind::CallStarted || offer_on_call
 }
 
 /// The message an `unrecognized_app` detector event records in the diagnostics log (#257): the
@@ -794,47 +795,42 @@ fn start_detector(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let Ok(event) = serde_json::from_str::<serde_json::Value>(&line) else {
+            // The line's shape is declared with the helpers' (`DetectLine` in
+            // quorum-capture-common, #564), so the two sides cannot drift apart on the keys
+            // or the event names; a line that is not a detect event this version knows is
+            // skipped, like a line that is not JSON.
+            let Some(event) = DetectLine::parse(&line) else {
                 continue;
             };
-            let kind = event
-                .get("event")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
-            if kind == "unrecognized_app" {
+            if event.kind == EventKind::UnrecognizedApp {
                 // #257: the helper saw a process using the microphone that matches no
                 // meeting-app table entry — the local signal that a vendor renamed a binary
                 // or bundle id and the companion went blind on that app. One line per
                 // episode of use, in the diagnostics log only (whatever the "Offer to
                 // listen" setting, like a `capability` line); the window has no use for it.
-                let name = event
-                    .get("bundle_id")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default();
                 fault(
                     &app,
                     Component::Detect,
                     Kind::Unrecognized,
                     "app detection",
-                    &unrecognized_app_message(name),
+                    &unrecognized_app_message(&event.bundle_id),
                 );
                 continue;
             }
             let offer = config_dir(&app)
                 .map(|d| settings::load(&d).settings.offer_on_call)
                 .unwrap_or(true);
-            if !should_emit(&kind, offer) {
+            if !should_emit(event.kind, offer) {
                 continue;
             }
-            if kind == "call_started" {
+            if event.kind == EventKind::CallStarted {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
                     let _ = w.unminimize();
                     let _ = w.set_focus();
                 }
             }
-            let _ = app.emit(&kind.replace('_', "-"), event);
+            let _ = app.emit(event.kind.ui_name(), event.to_json());
         }
         // #361: the helper's stdout closed. On app exit the run loop has already taken the
         // detector out of the state (and killed it), so nothing is left to report. Otherwise the
@@ -1009,8 +1005,9 @@ mod tests {
     use super::{
         apps_listing, detector_stopped_message, diagnostics_write_warning, hive_fault,
         outputs_listing, read_detector_log, reserve_once, settings_fault_message, should_emit,
-        typed_token, unrecognized_app_message, HiveError,
+        typed_token, unrecognized_app_message, DetectLine, EventKind, HiveError,
     };
+    use quorum_capture_common::detect::{unrecognized_json, CallEvent};
     use std::sync::atomic::AtomicBool;
 
     #[test]
@@ -1137,8 +1134,27 @@ mod tests {
 
     #[test]
     fn call_started_is_dropped_when_offer_is_off() {
-        assert!(!should_emit("call_started", false));
-        assert!(should_emit("call_started", true));
+        assert!(!should_emit(EventKind::CallStarted, false));
+        assert!(should_emit(EventKind::CallStarted, true));
+    }
+
+    #[test]
+    fn the_detector_parses_the_lines_the_shared_crate_prints() {
+        // #564: the host and the helpers declare the detect line together
+        // (quorum-capture-common's detect module), so this parses what `CallEvent::to_json`
+        // writes and hands the window the event under the kebab-case name it listens for —
+        // not a string the two sides could drift apart on.
+        let produced = CallEvent::Started { key: "zoom", app: "zoom" };
+        let started = produced.to_json().to_string();
+        let event = DetectLine::parse(&started).expect("a call line parses");
+        assert_eq!(event.kind, EventKind::CallStarted);
+        assert_eq!(event.bundle_id, "zoom");
+        assert_eq!(event.kind.ui_name(), "call-started");
+        assert_eq!(event.to_json()["app"], "zoom");
+        let unrecognized = unrecognized_json("skype").to_string();
+        let event = DetectLine::parse(&unrecognized).expect("an unrecognized line parses");
+        assert_eq!(event.kind, EventKind::UnrecognizedApp);
+        assert_eq!(event.bundle_id, "skype");
     }
 
     #[test]
@@ -1186,9 +1202,8 @@ mod tests {
 
     #[test]
     fn other_events_flow_regardless_of_offer() {
-        assert!(should_emit("call_ended", false));
-        assert!(should_emit("call_ended", true));
-        assert!(should_emit("error", false));
+        assert!(should_emit(EventKind::CallEnded, false));
+        assert!(should_emit(EventKind::CallEnded, true));
     }
 
     #[test]
