@@ -1030,7 +1030,7 @@ impl GapLog {
             if *c != channel {
                 return true;
             }
-            lines.extend(gap_summary(*c, *operation, run));
+            lines.extend(gap_summary(*c, operation, run));
             false
         });
         lines
