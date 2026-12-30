@@ -1808,8 +1808,8 @@ mod tests {
         local_model_fault, local_pipeline, poll_applies, queue_audio, reserve_start, retry_end,
         route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own, GapLine,
         GapLog, HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound,
-        CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL,
-        TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
+        CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
+        TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
     use crate::diagnostics::{Component, Kind, Record};
@@ -2348,7 +2348,11 @@ mod tests {
                 &at,
             ));
         }
-        assert_eq!(lines.len(), 1, "one first line for the whole run: {lines:?}");
+        assert_eq!(
+            lines.len(),
+            1,
+            "one first line for the whole run: {lines:?}"
+        );
         assert_eq!(
             lines[0],
             GapLine {
