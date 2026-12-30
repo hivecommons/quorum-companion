@@ -1552,7 +1552,12 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
     let _ = session.helper.kill();
     let _ = session.helper.wait();
     if tell_hive {
-        end_meeting(app, session.hive.clone(), &session.meeting_id, Some(session.capture));
+        end_meeting(
+            app,
+            session.hive.clone(),
+            &session.meeting_id,
+            Some(session.capture),
+        );
     }
     diagnostics::end_capture(session.capture);
     let _ = app.emit("session-stopped", session.meeting_id);
