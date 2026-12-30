@@ -1216,7 +1216,12 @@ mod tests {
         let status: Vec<&str> = view.difference(&settings).map(String::as_str).collect();
         assert_eq!(
             status,
-            ["has_token", "menu_bar_supported", "settings_error", "token_error"]
+            [
+                "has_token",
+                "menu_bar_supported",
+                "settings_error",
+                "token_error"
+            ]
         );
     }
 
