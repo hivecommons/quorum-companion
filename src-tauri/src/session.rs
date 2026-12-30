@@ -1026,7 +1026,7 @@ impl GapLog {
     /// Ends the runs on `channel` (the hive took its audio or segment again).
     fn reached(&mut self, channel: Channel) -> Vec<GapLine> {
         let mut lines = Vec::new();
-        self.0.retain(|((c, operation), run)| {
+        self.0.retain(|(c, operation), run| {
             if *c != channel {
                 return true;
             }
