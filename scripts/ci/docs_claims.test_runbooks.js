@@ -462,6 +462,41 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
   );
 });
 
+// The Linux helper's microphone-restart warnings reach the window and the diagnostics log like
+// every helper log line, but the runbook's table — which claims to map each window message to
+// its cause — had no row for either shape until #557: a person with a flapping microphone saw
+// `microphone recorder stopped; restarting it` and holes in their own lines, and no remedy. The
+// row rests on the helper's own strings, so it is guarded like every other checkable claim
+// (#169): if the helper's lines change, the row must change in the same PR.
+test("the capture runbook maps the Linux microphone-restart lines the helper logs", () => {
+  const rust = read("capture/linux/src/pipewire.rs");
+  const first = rust.match(/MIC_RESTART_LINE: &str = "([^"]+)"/);
+  assert.ok(
+    first !== null,
+    "capture/linux/src/pipewire.rs no longer declares MIC_RESTART_LINE — keep it greppable, the " +
+      "capture runbook's microphone-restart row names the line it logs"
+  );
+  assert.match(
+    rust,
+    /microphone recorder stopped \{count\} more \{times\}; restarting it/,
+    "capture/linux/src/pipewire.rs no longer formats the counted mic-restart summary — update " +
+      "the capture runbook's microphone-restart row in the same PR"
+  );
+  const runbook = read("runbooks/capture-not-streaming.md");
+  assert.ok(
+    runbook.includes(`\`${first[1]}\``),
+    "runbooks/capture-not-streaming.md does not name the helper's microphone-restart line — its " +
+      "table claims to map each window message to its cause; change the runbook in the same PR " +
+      "as the helper's line"
+  );
+  assert.ok(
+    runbook.includes("`microphone recorder stopped <n> more times; restarting it`"),
+    "runbooks/capture-not-streaming.md does not name the counted mic-restart summary — its " +
+      "table claims to map each window message to its cause; change the runbook in the same PR " +
+      "as the helper's summary"
+  );
+});
+
 // The microphone-unavailable degradation is exercised by every platform's verify procedure, with
 // a matching results-template row (#497). The runbook documents the warning on all three
 // platforms, and #414's step first landed in verify-macos.md only — the asymmetry that left a
