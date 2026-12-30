@@ -6,16 +6,10 @@
 //! The helper downmixes to mono, resamples to 16 kHz and writes each read as one frame.
 
 pub use quorum_capture_common::{
-    parse_play_wav, to_s16le, Resampler, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE,
+    parse_play_wav, PLAY_RATE, to_s16le, Resampler, CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE,
 };
 
 const SAMPLE_BYTES: usize = 2;
-
-/// Checks that `bytes` is a WAV file `play` may hand to the player, by the shared rule in
-/// `quorum_capture_common::parse_play_wav`. The error is the one-line reason for stderr.
-pub fn check_wav(bytes: &[u8]) -> Result<(), String> {
-    parse_play_wav(bytes).map(|_| ())
-}
 
 /// Downmixes interleaved s16le to mono samples in [-1, 1] by averaging the channels. A trailing
 /// partial frame is ignored.
@@ -65,12 +59,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn check_wav_follows_the_shared_rule() {
+    fn play_wav_follows_the_shared_rule() {
         // The cases live with `parse_play_wav` in capture/common; this only checks the wiring.
         let mut quorum = b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\xc0\x5d\0\0\x80\xbb\0\0\x02\0\x10\0data\x04\0\0\0".to_vec();
         quorum.extend_from_slice(&[0, 128, 255, 127]);
-        assert_eq!(check_wav(&quorum), Ok(()));
-        assert!(check_wav(b"").is_err());
+        // The WAV `play` accepts: mono, 24 kHz, 16-bit, two samples.
+        assert_eq!(parse_play_wav(&quorum), Ok(vec![-32768, 32767]));
+        assert!(parse_play_wav(b"").is_err());
     }
 
     fn close(a: &[f32], b: &[f32]) -> bool {

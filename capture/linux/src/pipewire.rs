@@ -1,6 +1,7 @@
 //! The Linux side of the helper: reads the PipeWire graph with `pw-dump`, records with
 //! `pw-record` (or `parec` through pipewire-pulse when `pw-record` cannot), and writes frames.
-//! `play` hands one WAV to `pw-play` (or `paplay`) aimed at a single sink.
+//! `play` hands one clip to `pw-play` (or `paplay`) aimed at a single sink: `pw-play` gets
+//! the bare samples, because it never parses a WAV from a pipe, and `paplay` the WAV.
 //!
 //! The helper drives the stock PipeWire and PulseAudio command line tools instead of linking
 //! libpipewire: the tools are on every PipeWire desktop, they keep the helper a plain Rust
@@ -523,8 +524,13 @@ pub fn run_outputs() -> ! {
     shutdown(0)
 }
 
-/// `pw-play` reading one WAV from stdin and playing it into the sink `device` (its
-/// `node.name`) only.
+/// `pw-play` playing the clip's bare s16le samples from stdin into the sink `device` (its
+/// `node.name`) only. `pw-play` never parses a WAV from a pipe: before PipeWire 1.0 a `-`
+/// file argument is opened as a file literally named `-` and fails, and from 1.0 `-` means
+/// bare samples at the rate, channel count and format stated on the command line — a WAV
+/// header would be played as samples. The WAV `play` read is already validated (mono,
+/// 24 kHz, 16-bit), so the player is told exactly that format, the same shape `pw-record`
+/// already uses for its own stdin.
 fn pw_play(device: &str) -> Command {
     let props = json!({
         "node.name": "quorum-capture-play",
@@ -540,6 +546,12 @@ fn pw_play(device: &str) -> Command {
     command
         .arg("--target")
         .arg(device)
+        .arg("--rate")
+        .arg(pcm::PLAY_RATE.to_string())
+        .arg("--channels")
+        .arg("1")
+        .arg("--format")
+        .arg("s16")
         .arg("-P")
         .arg(props.to_string())
         .arg("-");
@@ -600,9 +612,10 @@ pub fn run_play(device: &str) -> ! {
     if let Err(e) = io::stdin().lock().read_to_end(&mut wav) {
         fail(65, &format!("cannot read the WAV from stdin: {e}"));
     }
-    if let Err(reason) = pcm::check_wav(&wav) {
-        fail(65, &format!("unreadable WAV: {reason}"));
-    }
+    let samples = match pcm::parse_play_wav(&wav) {
+        Ok(samples) => samples,
+        Err(reason) => fail(65, &format!("unreadable WAV: {reason}")),
+    };
     // Check the sink first: a player aimed at a missing node could otherwise wait forever, or
     // with an old session manager end up on the default output.
     let Some(dump) = pw_dump() else {
@@ -613,8 +626,14 @@ pub fn run_play(device: &str) -> ! {
         fail(2, &format!("no output device {device}"));
     }
     // If pw-play cannot play (for example an older one that cannot read stdin), pipewire-pulse
-    // may still; both are aimed at the same sink only.
-    let played = match play_with(pw_play(device), &wav) {
+    // may still; both are aimed at the same sink only. `pw-play` never parses a WAV from a
+    // pipe (see `pw_play`), so it gets the clip's bare s16le samples while `paplay` reads the
+    // WAV itself.
+    let mut raw = Vec::with_capacity(samples.len() * 2);
+    for sample in &samples {
+        raw.extend_from_slice(&sample.to_le_bytes());
+    }
+    let played = match play_with(pw_play(device), &raw) {
         Ok(()) => Ok(()),
         Err(first) => match play_with(paplay(device), &wav) {
             Ok(()) => {
@@ -693,8 +712,16 @@ mod tests {
         let args = args(&command);
         let at = args.iter().position(|a| a == "--target").unwrap();
         assert_eq!(args[at + 1], "betty");
-        // The WAV comes from stdin.
+        // The samples come from stdin as bare s16le, never a WAV: `pw-play` does not parse a
+        // WAV from a pipe, so the rate, channel count and format are stated here instead.
         assert_eq!(args.last().map(String::as_str), Some("-"));
+        let pair = |flag: &str, value: &str| {
+            let at = args.iter().position(|a| a == flag).unwrap();
+            args[at + 1] == value
+        };
+        assert!(pair("--rate", &pcm::PLAY_RATE.to_string()));
+        assert!(pair("--channels", "1"));
+        assert!(pair("--format", "s16"));
         let props = props(&command);
         // Without these the session manager could play Betty on the speakers when the sink
         // goes away, instead of failing.
