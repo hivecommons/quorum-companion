@@ -1,7 +1,8 @@
 // The doc-claims checks for the runbooks and the contributor docs — CONTRIBUTING's toolchain
 // line, its pull-request check inventory, advisory-mutation paragraph and cargo-audit
 // paragraph, the PR template's doc checklist, release-cut.md's version-bump list and scheduled-run
-// sweep, release-rollback.md's downgrade steps and capture-not-streaming.md's retry claims —
+// sweep, release-rollback.md's downgrade steps, capture-not-streaming.md's retry claims and its
+// microphone-restart row —
 // split out of docs_claims.test.js (#472) so pull requests that guard different claims stop
 // editing one file. Required by docs_claims.test.js: `node --test scripts/ci/docs_claims.test.js`
 // runs these, and the shared helpers live there.
@@ -482,4 +483,52 @@ test("each verify procedure exercises the microphone-unavailable degradation", (
         "record the platform's most likely degraded mode"
     );
   }
+});
+
+test("the capture runbook maps the Linux microphone-restart warnings to a row", () => {
+  // The Linux helper restarts the microphone recorder whenever it exits having delivered audio
+  // and logs the first stop of a run, counting the repeats into one summary line (#534, fixing
+  // #530's flood of the bounded diagnostics log). Both lines reach the window as capture
+  // warnings and the log as `helper log` faults, and the runbook's table claims to map every
+  // window message — before this row, a flapping microphone's holes in the person's own lines
+  // were undiscoverable in the support docs (#557). Guarded like every other checkable claim:
+  // the table must map the two lines the helper actually logs, name the summary's cadence, and
+  // tell the intermittent case apart from the whole-capture `microphone unavailable` row.
+  const rust = read("capture/linux/src/pipewire.rs");
+  const first = rust.match(/const MIC_RESTART_LINE: &str = "([^"]+)"/);
+  assert.ok(
+    first !== null,
+    "capture/linux/src/pipewire.rs no longer names its MIC_RESTART_LINE constant — keep it " +
+      "greppable, the capture runbook's table maps the line it logs"
+  );
+  assert.match(
+    rust,
+    /format!\("microphone recorder stopped \{count\} more \{times\}; restarting it"\)/,
+    "mic_restart_summary changed — update the microphone-restart row in the capture runbook"
+  );
+  const table = read("runbooks/capture-not-streaming.md").split("\n## ")[0].replace(/\n/g, " ");
+  assert.ok(
+    table.includes(`\`${first[1]}\``),
+    `the capture runbook's table does not map the first microphone-restart line the Linux ` +
+      `helper logs (\`${first[1]}\`) — the table claims to map every window message (#557)`
+  );
+  for (const claim of [
+    /`microphone recorder stopped N more times; restarting it`/,
+    /one line a minute/,
+    /`microphone unavailable: capturing the call audio only`/,
+  ]) {
+    assert.match(
+      table,
+      claim,
+      `the microphone-restart row no longer carries "${claim}" — it must name the counted ` +
+        "summary line, its cadence, and the whole-capture row it is not"
+    );
+  }
+  const helper = runbookSection("runbooks/capture-not-streaming.md", "Capture helper");
+  assert.match(
+    helper.replace(/\n/g, " "),
+    /stable input source/,
+    'the capture runbook\'s "Capture helper" section no longer gives the flapping-microphone ' +
+      "remedy the microphone-restart row points at"
+  );
 });
