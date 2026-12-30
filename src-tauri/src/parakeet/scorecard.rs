@@ -166,7 +166,7 @@ fn load_engine() -> Engine {
     if fresh {
         let started = Instant::now();
         let mut last_percent = 0u8;
-        download(&paths.model_dir, |p| {
+        download(&paths.model_dir, super::engine::SOURCE_BASE_URL, |p| {
             if p.percent >= last_percent + 25 || p.percent == 100 {
                 last_percent = p.percent;
                 eprintln!(

@@ -470,7 +470,7 @@ async fn download_parakeet(app: AppHandle) -> Result<serde_json::Value, String> 
         let data = handle.path().app_data_dir().map_err(|e| e.to_string())?;
         let dir = parakeet::model_dir(&data);
         let progress_app = handle.clone();
-        let fetched = parakeet::download(&dir, move |p| {
+        let fetched = parakeet::download(&dir, parakeet::engine::SOURCE_BASE_URL, move |p| {
             let _ = progress_app.emit("parakeet-download", p.percent);
         })
         .inspect_err(|e| {

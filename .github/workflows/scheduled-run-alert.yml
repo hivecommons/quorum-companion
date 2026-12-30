@@ -10,8 +10,9 @@ name: Scheduled run alert
 # Actions UI, and an edit can drop its `schedule` trigger. The weekly liveness job below covers
 # that shape (#494): for each watched workflow it asserts the workflow is active and that its
 # newest scheduled run on the default branch is at most 14 days old (two weekly slots), and keeps
-# one "runs have stopped" issue per workflow while that is false. A signal, not a gate: nothing
-# is blocked and nobody is pinged.
+# one "runs have stopped" issue per workflow while that is false. A workflow added less than 14
+# days ago that has no scheduled run yet is skipped: its first weekly slot may not have come
+# (#552). A signal, not a gate: nothing is blocked and nobody is pinged.
 on:
   workflow_run:
     workflows: [release, ci, ci-linux, Homebrew cask drift check, Dogfood cycle overdue check, Hive certificate chain check, Cargo audit]
@@ -93,9 +94,15 @@ jobs:
           import datetime, json, os, sys
 
           directory, now = sys.argv[1], sys.argv[2]
-          stamp = "%Y-%m-%dT%H:%M:%SZ"
+          # Runs are stamped `...Z`, workflows with fractional seconds and a UTC offset.
+          # fromisoformat reads the `Z` suffix only from Python 3.11, and the liveness test
+          # runs this script on ubuntu-22.04's python 3.10, so spell that suffix out.
+          def parse(stamp):
+              return datetime.datetime.fromisoformat(
+                  stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp
+              )
           limit = datetime.timedelta(days=14)
-          now = datetime.datetime.strptime(now, stamp)
+          now = parse(now)
           with open(os.path.join(directory, "workflows.json")) as f:
               workflows = {w["name"]: w for w in json.load(f)}
           for name in [n for n in os.environ["WATCHED"].split("\n") if n]:
@@ -111,16 +118,23 @@ jobs:
                       runs = json.load(f)["workflow_runs"]
               except FileNotFoundError:
                   runs = []
+              if not runs and now - parse(workflow["created_at"]) <= limit:
+                  print(f"{name}\tpending\tits first scheduled run is not due yet")
+                  continue
               if not runs:
                   print(f"{name}\tstopped\tit has no scheduled run on the default branch")
                   continue
-              last = datetime.datetime.strptime(runs[0]["created_at"], stamp)
+              last = parse(runs[0]["created_at"])
               if now - last > limit:
                   print(f"{name}\tstopped\tits last scheduled run was {runs[0]['created_at']}: {runs[0]['html_url']}")
               else:
                   print(f"{name}\tok\t")
           PY
           while IFS=$'\t' read -r name status detail; do
+            if [ "$status" = pending ]; then
+              echo "${name}: ${detail}"
+              continue
+            fi
             title="Scheduled ${name} runs have stopped"
             number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author \
               | jq -r --arg title "$title" '.[] | select(.title == $title and .author.login == "app/github-actions") | .number' | head -n 1)"

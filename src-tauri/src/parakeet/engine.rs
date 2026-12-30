@@ -76,7 +76,7 @@ const ARTIFACTS: &[Artifact] = &[
 /// the revision this pin first named stopped resolving and every fresh download 404'd on its
 /// first artifact; it moved to this one, whose four artifacts are byte-identical to the SHA-256
 /// pins above (each re-verified against the pins at the move, #386).
-const SOURCE_BASE_URL: &str = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/676e7dfc730a954fba4463b3c03611ab513fa273";
+pub const SOURCE_BASE_URL: &str = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/676e7dfc730a954fba4463b3c03611ab513fa273";
 
 /// The host the artifacts download from — `SOURCE_BASE_URL`'s own host, read off the URL so the
 /// two cannot drift apart — for the download's HTTP-error message. `hive answered <status>` is
@@ -122,12 +122,13 @@ impl Progress {
 
 /// True when every artifact is on disk with exactly its pinned size.
 pub fn is_downloaded(model_dir: &Path) -> bool {
-    validate(model_dir).is_ok()
+    validate(model_dir, ARTIFACTS).is_ok()
 }
 
-/// Every artifact present with exactly its pinned size, else why not.
-fn validate(model_dir: &Path) -> Result<(), String> {
-    for artifact in ARTIFACTS {
+/// Every artifact present with exactly its pinned size, else why not. Which catalog is checked
+/// is a parameter so [`download_catalog`] can verify the catalog it fetched (#555).
+fn validate(model_dir: &Path, artifacts: &[Artifact]) -> Result<(), String> {
+    for artifact in artifacts {
         let path = model_dir.join(artifact.filename);
         let len = fs::metadata(&path)
             .map_err(|e| format!("{}: {e}", artifact.filename))?
@@ -163,9 +164,9 @@ fn sha256_hex(path: &Path) -> std::io::Result<String> {
 
 /// Every artifact present with its pinned size and SHA-256. A file whose digest does not match
 /// is deleted, so the next download fetches it again instead of trusting its size.
-fn verify(model_dir: &Path) -> Result<(), String> {
-    validate(model_dir)?;
-    verify_artifacts(model_dir, ARTIFACTS)
+fn verify(model_dir: &Path, artifacts: &[Artifact]) -> Result<(), String> {
+    validate(model_dir, artifacts)?;
+    verify_artifacts(model_dir, artifacts)
 }
 
 fn verify_artifacts(model_dir: &Path, artifacts: &[Artifact]) -> Result<(), String> {
@@ -190,8 +191,8 @@ pub fn model_dir(data_dir: &Path) -> PathBuf {
 
 /// The bytes of the model already on disk, each partial file counted up to its pinned size: what
 /// a download still has to fetch, and the number the disk-space check below needs.
-fn bytes_on_disk(model_dir: &Path) -> u64 {
-    ARTIFACTS
+fn bytes_on_disk(model_dir: &Path, artifacts: &[Artifact]) -> u64 {
+    artifacts
         .iter()
         .map(|a| {
             fs::metadata(model_dir.join(a.filename))
@@ -259,14 +260,37 @@ static DOWNLOAD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Returns the bytes fetched this call. A file whose size does not match the pin is restarted
 /// from zero (or resumed when it is short, if the server honors Range). Refused before any bytes
 /// move when the volume holding `model_dir` cannot fit what is still missing.
-pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<u64, String> {
+///
+/// `base_url` is where the artifacts come from — [`SOURCE_BASE_URL`] from every caller, and a
+/// loopback server from the tests, the same injection point `update.rs::check` and
+/// `hive.rs::Hive::new` already give their endpoints (#555). The HTTP-error wording still names
+/// [`source_host`], the pinned model server, because the runbook routes on it whatever URL the
+/// bytes came from.
+pub fn download(
+    model_dir: &Path,
+    base_url: &str,
+    progress: impl FnMut(Progress),
+) -> Result<u64, String> {
+    download_catalog(model_dir, base_url, ARTIFACTS, progress)
+}
+
+/// The download state machine over one catalog: [`download`] over the shipped `ARTIFACTS`, and
+/// the tests over a tiny fake so no real bytes move (#555). The catalog is a parameter for the
+/// same reason `base_url` is: the shipped one's sizes are pinned at hundreds of megabytes.
+fn download_catalog(
+    model_dir: &Path,
+    base_url: &str,
+    artifacts: &[Artifact],
+    mut progress: impl FnMut(Progress),
+) -> Result<u64, String> {
     // Poisoning is ignored on purpose: a download that panicked mid-write left partial files,
     // which the resume logic below handles like any other interrupted download.
     let _one_at_a_time = DOWNLOAD_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     fs::create_dir_all(model_dir).map_err(|e| e.to_string())?;
     let mut fetched = 0u64;
-    let mut confirmed = bytes_on_disk(model_dir);
-    if let Some(reason) = disk_space_error(available_bytes(model_dir), TOTAL_BYTES - confirmed) {
+    let mut confirmed = bytes_on_disk(model_dir, artifacts);
+    let total_bytes: u64 = artifacts.iter().map(|a| a.exact_bytes).sum();
+    if let Some(reason) = disk_space_error(available_bytes(model_dir), total_bytes - confirmed) {
         return Err(reason);
     }
     let client = reqwest::blocking::Client::builder()
@@ -276,8 +300,8 @@ pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<
         .build()
         .map_err(|e| e.to_string())?;
     let mut last_report = Instant::now();
-    progress(Progress::new(confirmed, TOTAL_BYTES));
-    for artifact in ARTIFACTS {
+    progress(Progress::new(confirmed, total_bytes));
+    for artifact in artifacts {
         let path = model_dir.join(artifact.filename);
         let local = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         if local == artifact.exact_bytes {
@@ -289,7 +313,7 @@ pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<
         } else {
             local
         };
-        let url = format!("{SOURCE_BASE_URL}/{}", artifact.filename);
+        let url = format!("{base_url}/{}", artifact.filename);
         let mut request = client.get(&url);
         if resume_from > 0 {
             request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
@@ -348,7 +372,7 @@ pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<
             fetched += read as u64;
             confirmed += read as u64;
             if last_report.elapsed() >= PROGRESS_INTERVAL {
-                progress(Progress::new(confirmed, TOTAL_BYTES));
+                progress(Progress::new(confirmed, total_bytes));
                 last_report = Instant::now();
             }
         }
@@ -359,10 +383,10 @@ pub fn download(model_dir: &Path, mut progress: impl FnMut(Progress)) -> Result<
             ));
         }
     }
-    verify(model_dir)?;
+    verify(model_dir, artifacts)?;
     progress(Progress {
-        downloaded_bytes: TOTAL_BYTES,
-        total_bytes: TOTAL_BYTES,
+        downloaded_bytes: total_bytes,
+        total_bytes,
         percent: 100,
     });
     Ok(fetched)
@@ -393,10 +417,10 @@ impl Engine {
     /// held replaces it; the one pinned here is the only catalog entry.
     pub fn load(&self, model_dir: &Path, runtime: &Path) -> Result<(), String> {
         if !is_downloaded(model_dir) {
-            download(model_dir, |_| {})?;
+            download(model_dir, SOURCE_BASE_URL, |_| {})?;
         }
         // The pinned digests, not the sizes, decide what reaches ONNX Runtime's parser.
-        verify(model_dir)?;
+        verify(model_dir, ARTIFACTS)?;
         let model = ParakeetModel::new(model_dir, runtime).map_err(|e| e.to_string())?;
         *self.model.lock().map_err(|e| e.to_string())? = Some(model);
         Ok(())
@@ -422,6 +446,9 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread::JoinHandle;
 
     #[test]
     fn the_catalog_sums_to_the_pinned_total() {
@@ -436,16 +463,16 @@ mod tests {
     fn validation_rejects_short_long_and_missing_files() {
         let dir = std::env::temp_dir().join(format!("qc-parakeet-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        assert!(validate(&dir).is_err());
+        assert!(validate(&dir, ARTIFACTS).is_err());
         fs::create_dir_all(&dir).unwrap();
         for a in ARTIFACTS {
             fs::write(dir.join(a.filename), vec![0u8; a.exact_bytes as usize]).unwrap();
         }
-        assert!(validate(&dir).is_ok());
+        assert!(validate(&dir, ARTIFACTS).is_ok());
         fs::write(dir.join("vocab.txt"), vec![0u8; 10]).unwrap();
-        assert!(validate(&dir).is_err());
+        assert!(validate(&dir, ARTIFACTS).is_err());
         fs::remove_file(dir.join("vocab.txt")).unwrap();
-        assert!(validate(&dir).is_err());
+        assert!(validate(&dir, ARTIFACTS).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -554,13 +581,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("qc-parakeet-ondisk-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         // Not even the directory: every artifact counts as nothing.
-        assert_eq!(bytes_on_disk(&dir), 0);
+        assert_eq!(bytes_on_disk(&dir, ARTIFACTS), 0);
         fs::create_dir_all(&dir).unwrap();
         // A short file counts as itself, a file longer than its pin as the pin, a missing
         // artifact as nothing.
         fs::write(dir.join("vocab.txt"), vec![0u8; 1_000]).unwrap();
         fs::write(dir.join("nemo128.onnx"), vec![0u8; 200_000]).unwrap();
-        assert_eq!(bytes_on_disk(&dir), 1_000 + 139_764);
+        assert_eq!(bytes_on_disk(&dir, ARTIFACTS), 1_000 + 139_764);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -594,5 +621,128 @@ mod tests {
             engine.transcribe(&[0.0]).unwrap_err(),
             "no Parakeet model loaded"
         );
+    }
+
+    // The download's HTTP state machine, driven against a loopback server the way update.rs's
+    // and hive.rs's tests drive their clients (#555): the four branches a regression turns into
+    // a never-completing 671 MB download — resume on 206, restart on 200, the error status that
+    // must name the model server, and the two size guards.
+
+    /// One `ARTIFACTS`-shaped catalog whose pinned bytes are the eight below, so the state
+    /// machine runs without moving any real bytes.
+    const FIXTURE: &[Artifact] = &[Artifact {
+        filename: "fixture.bin",
+        exact_bytes: 8,
+        sha256: "924592b9b103f14f833faafb67f480691f01988aa457c0061769f58cd47311bc",
+    }];
+
+    /// Serves one canned `(status, body)` reply on a loopback port, then returns the raw request
+    /// head it saw (lowercased, so header names compare however the client cases them) —
+    /// update.rs's `serve`, reused so the resume tests can read the `range:` line out of it.
+    fn serve(status: u16, body: &'static str) -> (String, JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let handle = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 1024];
+            let head_end = loop {
+                let n = conn.read(&mut buf).unwrap();
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(i) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break i + 4;
+                }
+                assert!(n > 0, "client closed before finishing its request head");
+            };
+            let seen = String::from_utf8_lossy(&raw[..head_end]).to_lowercase();
+            let reply = format!(
+                "HTTP/1.1 {status} X\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            conn.write_all(reply.as_bytes()).unwrap();
+            seen
+        });
+        (base, handle)
+    }
+
+    #[test]
+    fn a_partial_file_is_resumed_by_a_range_request() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-resume-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // A download that stopped three bytes in left the partial on disk.
+        fs::write(dir.join("fixture.bin"), b"012").unwrap();
+        let (base, server) = serve(206, "34567");
+        let fetched = download_catalog(&dir, &base, FIXTURE, |_| {}).unwrap();
+        // Only the missing bytes crossed the wire, and they were appended, not rewritten.
+        assert_eq!(fetched, 5, "only the missing bytes were fetched");
+        assert_eq!(fs::read(dir.join("fixture.bin")).unwrap(), b"01234567");
+        let seen = server.join().unwrap();
+        assert!(seen.starts_with("get /fixture.bin "), "{seen}");
+        // The resume asked for the bytes after the partial file's end.
+        assert!(seen.contains("range: bytes=3-"), "{seen}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_server_that_ignores_range_restarts_the_file_from_zero() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-restart-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Same partial file, but the server answers a plain 200: whatever is on disk is not
+        // usable, and the full response must replace it, not be appended onto it.
+        fs::write(dir.join("fixture.bin"), b"012").unwrap();
+        let (base, server) = serve(200, "01234567");
+        let fetched = download_catalog(&dir, &base, FIXTURE, |_| {}).unwrap();
+        assert_eq!(fetched, 8, "a full answer is re-fetched, not appended");
+        assert_eq!(fs::read(dir.join("fixture.bin")).unwrap(), b"01234567");
+        let seen = server.join().unwrap();
+        // The resume was still attempted — the server ignored it, not the client.
+        assert!(seen.contains("range: bytes=3-"), "{seen}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_error_status_fails_naming_the_model_server() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-status-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (base, server) = serve(503, "");
+        let err = download_catalog(&dir, &base, FIXTURE, |_| {}).unwrap_err();
+        // The request went to the loopback server, but the wording names the pinned model
+        // server — `source_host()` reads `SOURCE_BASE_URL`, and the runbook's row 3 routes on
+        // exactly this shape (#322): a model-server status must not read as a hive refusal.
+        assert_eq!(
+            err,
+            "fixture.bin: huggingface.co answered 503 Service Unavailable"
+        );
+        server.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_short_body_stops_and_leaves_the_partial_for_a_retry() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-short-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (base, server) = serve(200, "012345");
+        let err = download_catalog(&dir, &base, FIXTURE, |_| {}).unwrap_err();
+        assert_eq!(err, "fixture.bin stopped at 6 of 8 bytes");
+        // The runbook's row 2 promise: the bytes that did arrive stay on disk, so a retry
+        // resumes them instead of starting the 671 MB download over.
+        assert_eq!(fs::read(dir.join("fixture.bin")).unwrap(), b"012345");
+        server.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_body_longer_than_the_pin_is_refused() {
+        let dir = std::env::temp_dir().join(format!("qc-parakeet-toobig-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (base, server) = serve(200, "012345678");
+        let err = download_catalog(&dir, &base, FIXTURE, |_| {}).unwrap_err();
+        // The guard that makes resume safe: a file past its pinned size cannot be resumed, so
+        // the extra bytes are refused before they are written.
+        assert_eq!(err, "fixture.bin is larger than the pinned 8 bytes");
+        server.join().unwrap();
+        let _ = fs::remove_dir_all(&dir);
     }
 }

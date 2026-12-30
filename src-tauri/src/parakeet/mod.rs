@@ -83,7 +83,7 @@ pub struct LocalTranscription {
 /// pointers that must not cross threads.
 pub fn prepare(paths: &Paths, on_progress: impl FnMut(Progress)) -> Result<Engine, String> {
     if !is_downloaded(&paths.model_dir) {
-        download(&paths.model_dir, on_progress)?;
+        download(&paths.model_dir, engine::SOURCE_BASE_URL, on_progress)?;
     }
     let engine = Engine::new();
     engine.load(&paths.model_dir, &paths.runtime)?;
