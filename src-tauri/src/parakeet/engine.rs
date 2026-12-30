@@ -711,7 +711,10 @@ mod tests {
         // The request went to the loopback server, but the wording names the pinned model
         // server — `source_host()` reads `SOURCE_BASE_URL`, and the runbook's row 3 routes on
         // exactly this shape (#322): a model-server status must not read as a hive refusal.
-        assert_eq!(err, "fixture.bin: huggingface.co answered 503 Service Unavailable");
+        assert_eq!(
+            err,
+            "fixture.bin: huggingface.co answered 503 Service Unavailable"
+        );
         server.join().unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
