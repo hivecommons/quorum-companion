@@ -128,6 +128,17 @@ test("two apps are tracked apart, and events come in a stable order") {
     check(ended == [DetectEvent(event: "call_ended", bundle: "us.zoom.xos", app: "zoom")], "only Zoom ends: \(ended)")
 }
 
+test("a poll's ended calls come before its started ones, as in capture/common") {
+    var tracker = CallTracker()
+    _ = tracker.poll(inCall: ["us.zoom.xos": "zoom"], stray: [])
+    _ = tracker.poll(inCall: [:], stray: [])
+    let events = tracker.poll(inCall: ["com.tinyspeck.slackmacgap": "slack"], stray: [])
+    check(events == [
+        DetectEvent(event: "call_ended", bundle: "us.zoom.xos", app: "zoom"),
+        DetectEvent(event: "call_started", bundle: "com.tinyspeck.slackmacgap", app: "slack"),
+    ], "ended, then started: \(events)")
+}
+
 test("an unrecognized microphone user is reported once per episode of use (#257)") {
     var tracker = CallTracker()
     let first = tracker.poll(inCall: [:], stray: ["com.example.recorder"])

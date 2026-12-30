@@ -1,7 +1,8 @@
 // The gate for the macOS helper's mirror of capture/common (#598): Swift cannot link
 // quorum-capture-common (#274), so capture/macos/core.swift hand-mirrors the shared rules — the
-// two-poll grace, the play WAV rate, the channel bytes and the frame header, and the detect JSON
-// keys and event wire names — and until now the prose rule "a change to a shared rule changes it
+// two-poll grace, the play WAV rate, the channel bytes and the frame header, the detect JSON
+// keys and event wire names, and the within-poll event order — and until now the prose rule
+// "a change to a shared rule changes it
 // in the same PR" (docs/design.md, "Shared helper logic decision") was all that held the mirror
 // in step: each side's tests pin whatever that side already does, so the mirror drifted (the poll
 // event order) with every CI check green, the exact failure shape capture/common was created to
@@ -38,19 +39,6 @@ const RULES = [
     rust: ["capture/common/src/lib.rs", "CHANNEL_MIC"],
   },
 ];
-
-// The mirror's recorded differences from the crate, each with why it stays. Every entry is also
-// named in design.md's "Shared helper logic decision", and the check fails if the difference it
-// names goes away, so an exemption cannot outlive what it exempts.
-const EXEMPT = new Map([
-  [
-    "the poll event order",
-    "capture/common's Detector::step emits a poll's ended events before its started ones, while " +
-      "the macOS CallTracker.poll emits starts, then ends — inert today, since the host handles " +
-      "each DetectLine independently, and recorded rather than aligned so the gate could land " +
-      "without changing the v1 platform's behaviour",
-  ],
-]);
 
 // The number a Swift constant is declared as (`let playSampleRate: UInt32 = 24000`,
 // `static let missesToEnd = 2`). Anything but exactly one plain-number declaration fails, so a
@@ -233,33 +221,32 @@ test("both sides write the frame header as the channel byte, then the length lit
   );
 });
 
-test("every exemption still names a difference the two sides still state in their docs", () => {
+// A source with its doc comments unwrapped: the line breaks and comment markers fold to spaces,
+// so a rule stated across wrapped comment lines reads as one sentence.
+function prose(source) {
+  return source.replace(/\r/g, "").replace(/\n[ \t]*\/\/\/?[ \t]*/g, " ").replace(/\s+/g, " ");
+}
+
+test("both sides state the same within-poll order: ended calls before started ones", () => {
   assert.ok(
-    /the ended calls come first/.test(read("capture/common/src/detect.rs")),
-    "capture/common's Detector no longer documents ended-before-started within one poll — if " +
-      "the orders were aligned, remove the poll event order exemption from " +
-      "scripts/ci/macos_shared_rules.test.js and design.md"
+    /the ended calls come first, then the started ones/.test(prose(read("capture/common/src/detect.rs"))),
+    "capture/common's Detector no longer documents ended-before-started within one poll — " +
+      "reconcile capture/macos/core.swift's poll with it in the same pull request, or record " +
+      "the difference with its reason here and in design.md"
   );
   assert.ok(
-    /starts, then ends, then unrecognized apps/.test(read("capture/macos/core.swift")),
-    "core.swift's CallTracker.poll no longer documents starts-then-ends within one poll — if " +
-      "the orders were aligned, remove the poll event order exemption from " +
-      "scripts/ci/macos_shared_rules.test.js and design.md"
+    /ends, then starts, then unrecognized apps/.test(prose(read("capture/macos/core.swift"))),
+    "core.swift's CallTracker.poll no longer documents ends-then-starts within one poll — " +
+      "reconcile it with capture/common's Detector::step (capture/common/src/detect.rs) in the " +
+      "same pull request, or record the difference with its reason here and in design.md"
   );
 });
 
-test("design.md's shared helper logic decision names the mirror's gate and every exemption", () => {
+test("design.md's shared helper logic decision names the mirror's gate", () => {
   const decision = designSection("Shared helper logic decision");
   assert.ok(
     decision.includes("scripts/ci/macos_shared_rules.test.js"),
     'docs/design.md "Shared helper logic decision" does not name ' +
       "`scripts/ci/macos_shared_rules.test.js`, the gate for the macOS helper's mirror"
   );
-  for (const [name, why] of EXEMPT) {
-    assert.ok(
-      decision.includes(name),
-      `docs/design.md "Shared helper logic decision" does not name ${name}, which ` +
-        `scripts/ci/macos_shared_rules.test.js exempts (${why})`
-    );
-  }
 });

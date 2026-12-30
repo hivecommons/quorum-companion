@@ -111,12 +111,11 @@ struct CallTracker {
 
     /// One poll: `inCall` maps the app bundle ids of meeting apps using the microphone to their
     /// app names, `stray` holds the bundle ids of other processes using it. Returns the events to
-    /// emit, in a stable order: starts, then ends, then unrecognized apps, each sorted by bundle id.
+    /// emit, in a stable order: ends, then starts, then unrecognized apps, each sorted by bundle
+    /// id — the order `Detector::step` states for the shared rule (capture/common/src/detect.rs),
+    /// kept in step by scripts/ci/macos_shared_rules.test.js.
     mutating func poll(inCall now: [String: String], stray: Set<String>) -> [DetectEvent] {
         var events: [DetectEvent] = []
-        for bundle in now.keys.sorted() where active[bundle] == nil {
-            events.append(DetectEvent(event: "call_started", bundle: bundle, app: now[bundle]))
-        }
         for bundle in active.keys.sorted() {
             guard let state = active[bundle] else { continue }
             if now[bundle] != nil {
@@ -127,6 +126,9 @@ struct CallTracker {
             } else {
                 active[bundle] = (state.app, state.misses + 1)
             }
+        }
+        for bundle in now.keys.sorted() where active[bundle] == nil {
+            events.append(DetectEvent(event: "call_started", bundle: bundle, app: now[bundle]))
         }
         for (bundle, app) in now where active[bundle] == nil {
             active[bundle] = (app, 0)
