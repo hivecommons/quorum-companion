@@ -1,7 +1,8 @@
 // The doc-claims checks for the runbooks and the contributor docs — CONTRIBUTING's toolchain
 // line, its pull-request check inventory and advisory-mutation paragraph, the PR template's
 // doc checklist, release-cut.md's version-bump list and scheduled-run
-// sweep, release-rollback.md's downgrade steps and capture-not-streaming.md's retry claims —
+// sweep, release-rollback.md's downgrade steps, capture-not-streaming.md's retry claims and the
+// docs' issue-form links —
 // split out of docs_claims.test.js (#472) so pull requests that guard different claims stop
 // editing one file. Required by docs_claims.test.js: `node --test scripts/ci/docs_claims.test.js`
 // runs these, and the shared helpers live there.
@@ -354,4 +355,31 @@ test("each verify procedure exercises the microphone-unavailable degradation", (
         "record the platform's most likely degraded mode"
     );
   }
+});
+
+test("every issue-form link names a form that exists, and faults are routed to the bug-report form", () => {
+  // The bug-report and feature-request forms (#514) were named by no doc, and the capture
+  // runbook sent a recurring detect-helper crash to the platform-verification form (#517).
+  // A link to a renamed or removed form, or the runbook's routing drifting back, fails here.
+  const forms = new Set(fs.readdirSync(path.join(root, ".github/ISSUE_TEMPLATE")));
+  const docs = ["README.md", "CONTRIBUTING.md"];
+  for (const dir of ["docs", "runbooks"]) {
+    for (const name of fs.readdirSync(path.join(root, dir))) {
+      if (name.endsWith(".md")) docs.push(`${dir}/${name}`);
+    }
+  }
+  for (const doc of docs) {
+    for (const [, form] of read(doc).matchAll(/issues\/new\?template=([^)\s&#`]+)/g)) {
+      assert.ok(forms.has(form), `${doc} links to issue form ${form}, which .github/ISSUE_TEMPLATE does not hold`);
+    }
+  }
+  const reporting = read("README.md").split("## Reporting problems\n")[1];
+  assert.ok(reporting !== undefined, 'README.md has no "## Reporting problems" section');
+  const section = reporting.split("\n## ")[0];
+  for (const needle of ["template=bug_report.yml", "template=feature_request.yml", "template=platform-verification.yml", "SECURITY.md"]) {
+    assert.ok(section.includes(needle), `README's "Reporting problems" does not name ${needle}`);
+  }
+  const step7 = runbookSection("runbooks/capture-not-streaming.md", "Capture helper").match(/^7\. [\s\S]*?(?=^8\. )/m);
+  assert.ok(step7, "capture-not-streaming.md's Capture helper section has no step 7");
+  assert.ok(step7[0].includes("template=bug_report.yml"), "capture-not-streaming.md step 7 does not route a recurring `call detection stopped` to the bug-report form");
 });

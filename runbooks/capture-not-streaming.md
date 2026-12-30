@@ -101,8 +101,12 @@ sending it**, save, and start a new capture.
 7. If the window says `call detection stopped`, quit and reopen the companion:
    that restarts the detect helper. If it recurs, note the exit code in the
    message and the time of the `detector stopped` diagnostics line, and report
-   it through the platform-verification form with what the computer was doing
-   then (sleep, an OS update, the meeting app updating). A missing helper shows
+   it through the [bug-report form](https://github.com/hivecommons/quorum-companion/issues/new?template=bug_report.yml),
+   which asks for the version, platform, OS version, meeting app and the newest
+   `diagnostics.log` lines: give the exit code, paste the `detector stopped`
+   line, and say what the computer was doing then (sleep, an OS update, the
+   meeting app updating). The platform-verification form is for real-call
+   verification results and platform or app requests, not faults. A missing helper shows
    at launch as `cannot start the capture helper` with a `start detector` line
    instead (step 6).
 8. If the window showed `capture helper: <error>`, the helper's stdout broke
@@ -414,3 +418,6 @@ consent box was not ticked; that is working as designed.
 - The person can start a call and the hive shows audio arriving.
 - If the cause was a defect in the app, fix it on a branch with a test and a
   `CHANGELOG.md` line, as `CONTRIBUTING.md` asks.
+- If the cause was a defect you cannot fix now, file it through the
+  [bug-report form](https://github.com/hivecommons/quorum-companion/issues/new?template=bug_report.yml)
+  with the newest `diagnostics.log` lines (the README's "Reporting problems").
