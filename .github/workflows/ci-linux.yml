@@ -120,6 +120,9 @@ jobs:
           exe="$(find /tmp/squashfs-root/usr/bin -type f ! -name 'quorum-capture*' | head -n1)"
           "$exe" --smart-turn-selftest < /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Nothing downloads this artifact, and the tests above already passed. A transient
+        # upload error (for example ETIMEDOUT on FinalizeArtifact) must not turn the run red.
+        continue-on-error: true
         with:
           name: quorum-companion-linux-x64
           path: |

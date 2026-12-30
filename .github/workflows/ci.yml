@@ -178,6 +178,9 @@ jobs:
           helper=capture/windows/target/x86_64-pc-windows-msvc/release/quorum-capture.exe
           python scripts/ci/windows_capture_smoke.py "$helper" "${{ steps.audio.outputs.mode }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Nothing downloads this artifact, and the tests above already passed. A transient
+        # upload error (for example ETIMEDOUT on FinalizeArtifact) must not turn the run red.
+        continue-on-error: true
         with:
           name: quorum-companion-windows-x64
           path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
