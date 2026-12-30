@@ -446,7 +446,9 @@ fn capture_soak() {
 /// The synthetic audio keeps the reader's invariants in every configuration — every byte in
 /// comes back out per channel, and the audio chunks at one second — and, with the gate on and
 /// the filter off, its pauses hand windows to the scorer at the rate the soak's smart-turn
-/// cost rests on.
+/// cost rests on. "Every configuration" spans the filter and smart-turn toggles only: the
+/// hook below passes `transcribe_locally` as `false` because the soak runs the audio route,
+/// the only route that arms the hook at all (#540).
 #[test]
 fn every_configuration_keeps_the_capture_invariants() {
     for filter in [false, true] {
