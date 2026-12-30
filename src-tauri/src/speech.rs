@@ -407,9 +407,22 @@ pub fn play(
 /// Like `play`, and `cancel` (the hive's `cancel_speech` for this clip) also kills the helper at
 /// once and answers `CANCELLED`.
 pub fn play_cancellable(
+    command: Command,
+    wav: &[u8],
+    duration_ms: u64,
+    stop: &AtomicBool,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    play_with_grace(command, wav, duration_ms, PLAY_GRACE, stop, cancel)
+}
+
+/// `play_cancellable` with the grace past the clip's length as a parameter, so a test can
+/// exercise the give-up path without waiting out the production grace.
+fn play_with_grace(
     mut command: Command,
     wav: &[u8],
     duration_ms: u64,
+    grace: Duration,
     stop: &AtomicBool,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
@@ -420,7 +433,7 @@ pub fn play_cancellable(
     // the speaker thread, so an out-of-range length is reported failed before anything starts.
     let deadline = Some(Duration::from_millis(duration_ms))
         .filter(|clip| *clip <= MAX_CLIP)
-        .and_then(|clip| clip.checked_add(PLAY_GRACE))
+        .and_then(|clip| clip.checked_add(grace))
         .and_then(|wait| Instant::now().checked_add(wait))
         .ok_or_else(|| String::from(BAD_DURATION))?;
     let mut child = command
@@ -607,9 +620,17 @@ mod tests {
         let wav = vec![0u8; 8 * 1024 * 1024];
         let go = AtomicBool::new(false);
         let started = Instant::now();
-        let got = play(sh("exec sleep 30"), &wav, 0, &go);
+        let grace = Duration::from_secs(1);
+        let got = play_with_grace(
+            sh("exec sleep 30"),
+            &wav,
+            0,
+            grace,
+            &go,
+            &AtomicBool::new(false),
+        );
         assert_eq!(got, Err(TIMED_OUT.into()));
-        assert!(started.elapsed() < PLAY_GRACE + Duration::from_secs(5));
+        assert!(started.elapsed() < grace + Duration::from_secs(5));
     }
 
     #[cfg(unix)]
