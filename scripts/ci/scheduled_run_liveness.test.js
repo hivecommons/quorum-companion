@@ -122,7 +122,14 @@ test("a workflow with no scheduled run, or missing from the repository, is stopp
 test("the liveness list is the list the completed-run alert watches", () => {
   const watched = workflow.match(/^ +workflows: \[([^\]]+)\]$/m);
   assert.ok(watched !== null, "the alert no longer names the workflows it watches");
-  assert.deepStrictEqual(watchedNames(), watched[1].split(", "));
+  const names = watched[1].split(", ");
+  const self = workflow.match(/^name: (.+)$/m);
+  assert.ok(self !== null, "scheduled-run-alert.yml declares no name");
+  // A workflow_run trigger cannot name its own workflow (GitHub rejects the file), and the
+  // liveness job cannot watch itself: a dropped schedule is the case in which it never runs. The
+  // dogfood overdue check asserts the alert's liveness instead (#516).
+  assert.ok(!names.includes(self[1]), "the alert names itself in its workflow_run trigger");
+  assert.deepStrictEqual(watchedNames(), names);
 });
 
 test("the liveness job runs on a schedule, and the completed-run alert still gates on events", () => {
