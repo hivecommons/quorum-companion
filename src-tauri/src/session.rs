@@ -508,16 +508,35 @@ fn spawn_reader(
                         .map(|mut p| p.push(channel, &rest))
                         .unwrap_or_default();
                     for segment in segments {
-                        let _ = tx.try_send(Outbound::Text(segment));
+                        // A flush-tail drop goes through the in-loop handling (#580): the queue
+                        // is full exactly when a capture ends during a slow-failing outage, so a
+                        // final utterance dropped here must warn and log like any other loss.
+                        let channel = segment.channel;
+                        if tx.try_send(Outbound::Text(segment)).is_err() {
+                            let _ = app.emit("capture-warning", QUEUE_FULL);
+                            queue_lost(&app, &mut queue_losses, channel, "queue text segment");
+                        } else {
+                            write_losses(&app, queue_losses.reached(channel));
+                        }
                     }
                 }
                 None => {
                     for chunk in chunkers.entry(channel).or_default().push(&rest) {
-                        let _ = tx.try_send(Outbound::Audio(channel, chunk));
+                        // Same as in the loop: a dropped tail chunk is owed as digital silence
+                        // (#285) and its loss warned and logged (#580), not dropped silently.
+                        if !queue_audio(&tx, channel, chunk, &mut dropped) {
+                            let _ = app.emit("capture-warning", QUEUE_FULL);
+                            queue_lost(&app, &mut queue_losses, channel, "queue audio");
+                        } else {
+                            write_losses(&app, queue_losses.reached(channel));
+                        }
                     }
                 }
             }
         }
+        // A run of queue-full drops the flush tails started is summarized now too, before the
+        // last parts below block on a queue the outage may still hold full.
+        write_losses(&app, queue_losses.finish());
         match &local {
             Some(pipeline) => {
                 // The capture stopped, so the open utterances are transcribed and sent whole.
@@ -1692,6 +1711,42 @@ mod tests {
         assert!(
             !end.contains("client("),
             "end_meeting uses the client that started the meeting, not one rebuilt at the end"
+        );
+    }
+
+    /// The filter-tail flush drops through the same handling as the in-loop path (#580): its
+    /// `try_send` errors used to be discarded with `let _ =`, so a capture that ended while the
+    /// send queue was full — exactly the slow-failing outage the queue stays full through — lost
+    /// its last audio, or a final utterance's text, with no warning, no diagnostics line and no
+    /// owed silence, the one drop path that broke #285's and #345's invariant. The reader needs
+    /// a running app, so this reads the source, like the tests above.
+    #[test]
+    fn the_flush_tails_drop_through_the_in_loop_handling() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let flush = code
+            .split("Filters buffer up to one 32 ms window")
+            .nth(1)
+            .unwrap()
+            .split("let reason = ||")
+            .next()
+            .unwrap();
+        assert!(
+            !flush.contains("let _ = tx.try_send("),
+            "a queue-full drop in the flush tails must not be discarded silently (#580)"
+        );
+        assert!(
+            flush.contains("queue_audio(&tx, channel, chunk, &mut dropped)"),
+            "a dropped flush-tail chunk is owed as digital silence like the in-loop ones (#285)"
+        );
+        assert!(
+            flush.contains("\"queue text segment\"") && flush.contains("\"queue audio\""),
+            "flush-tail drops warn the window and log through the coalesced LossLog (#345)"
+        );
+        assert_eq!(
+            flush.matches("queue_losses.finish()").count(),
+            1,
+            "a run of flush drops is summarized before the last parts block on a full queue"
         );
     }
 
