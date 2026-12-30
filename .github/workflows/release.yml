@@ -51,6 +51,13 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add aarch64-apple-darwin
+      # Same cache as the CI platform jobs (#532, #538): the compiled dependency tree is keyed
+      # on the lockfiles and the rustc version just installed, so only a dependency bump
+      # rebuilds the full tree. Workspace crates always rebuild.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
       - run: npm ci
       - name: Tag matches the app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -152,6 +159,14 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add x86_64-pc-windows-msvc
+      # Same cache as the CI platform jobs (#532, #538): the compiled dependency tree is keyed
+      # on the lockfiles and the rustc version just installed, so only a dependency bump
+      # rebuilds the full tree. Workspace crates always rebuild.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            capture/windows
       - run: npm ci
       - name: Tag matches the app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -211,6 +226,15 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add x86_64-unknown-linux-gnu
+      # Same cache as the CI platform jobs (#532, #538): the compiled dependency tree is keyed
+      # on the lockfiles and the rustc version just installed, so only a dependency bump
+      # rebuilds the full tree. Workspace crates always rebuild.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri
+            capture/linux
+            capture/common
       - run: npm ci
       - name: Tag matches the app version
         if: startsWith(github.ref, 'refs/tags/v')
