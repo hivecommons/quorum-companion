@@ -42,6 +42,7 @@ use silero_vad_crs::SileroVad;
 
 use crate::audio::Channel;
 use crate::denoise::{self, DEFAULT_VAD_THRESHOLD, SPEECH_HANGOVER_WINDOWS, VAD_WINDOW};
+use crate::diagnostics::{Component, Kind};
 use crate::speech::Barge;
 
 /// How much speech (with the hangover bridging gaps) the trigger needs while a clip is playing
@@ -83,6 +84,21 @@ pub struct Gate {
 }
 
 impl Gate {
+    /// `new`, first recording each `override_notes` line as a configuration fault so a report's
+    /// "overrides:" row can be checked against what the run used.
+    pub fn reporting(barge: Arc<Barge>, app: &tauri::AppHandle) -> Gate {
+        for note in override_notes() {
+            crate::fault(
+                app,
+                Component::Capture,
+                Kind::Config,
+                "read barge-in override",
+                &note,
+            );
+        }
+        Gate::new(barge)
+    }
+
     /// Builds the gate with this run's `MS_ENV` and `THRESHOLD_ENV` overrides.
     pub fn new(barge: Arc<Barge>) -> Gate {
         Gate::with(barge, threshold(), min_speech_windows())

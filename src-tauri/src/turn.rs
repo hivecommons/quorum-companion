@@ -27,6 +27,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::SyncSender;
 
 use crate::audio::Channel;
+use crate::diagnostics::{Component, Kind};
 use crate::smart_turn;
 
 /// One gate frame, quorum's `FRAME_MS`.
@@ -120,6 +121,20 @@ pub fn complete_threshold() -> f32 {
 /// variable is unset or honored.
 pub fn threshold_note() -> Option<String> {
     threshold_note_for(std::env::var(THRESHOLD_ENV).ok().as_deref())
+}
+
+/// `complete_threshold`, first recording `threshold_note` as a configuration fault when there is one.
+pub fn reported_threshold(app: &tauri::AppHandle) -> f32 {
+    if let Some(note) = threshold_note() {
+        crate::fault(
+            app,
+            Component::Capture,
+            Kind::Config,
+            "read smart-turn override",
+            &note,
+        );
+    }
+    complete_threshold()
 }
 
 fn threshold_note_for(value: Option<&str>) -> Option<String> {
