@@ -19,6 +19,7 @@
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -117,6 +118,41 @@ pub struct Record {
     /// The hive's HTTP status, when the fault was an answer rather than a transport error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
+    /// Which capture of this launch the fault happened in (1 for the first call after the app
+    /// starts). Left out for a fault outside a call. An in-memory ordinal, never persisted
+    /// across launches and never a meeting id, so it cannot identify a call or a person (#518).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<u32>,
+}
+
+/// Ordinal of the capture in progress, or 0 when none is live.
+static CURRENT_CAPTURE: AtomicU32 = AtomicU32::new(0);
+/// Captures started since launch.
+static CAPTURES_STARTED: AtomicU32 = AtomicU32::new(0);
+
+/// Marks a capture as live and returns its ordinal (1 on the first of this launch).
+pub fn begin_capture() -> u32 {
+    let n = CAPTURES_STARTED
+        .fetch_add(1, Ordering::SeqCst)
+        .saturating_add(1);
+    CURRENT_CAPTURE.store(n, Ordering::SeqCst);
+    n
+}
+
+/// Marks capture `n` as over: later faults carry no ordinal. A no-op when a newer capture has
+/// already begun, since stop_session frees the session slot before its slow teardown (killing
+/// the helper, the hive's end request) and a new call can start meanwhile; clearing then would
+/// strip the new call's ordinal from its faults.
+pub fn end_capture(n: u32) {
+    let _ = CURRENT_CAPTURE.compare_exchange(n, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+/// The ordinal of the live capture, if any.
+pub fn current_capture() -> Option<u32> {
+    match CURRENT_CAPTURE.load(Ordering::SeqCst) {
+        0 => None,
+        n => Some(n),
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -141,6 +177,7 @@ impl Record {
             version: version.to_string(),
             attempt: 0,
             status: None,
+            capture: current_capture(),
         }
     }
 }
@@ -299,6 +336,20 @@ fn timestamp(ms: u64) -> String {
 mod tests {
     use super::*;
 
+    // The only test that touches the capture ordinal, so the shared statics see no other writer.
+    #[test]
+    fn a_late_stop_leaves_the_next_capture_attributed() {
+        let first = begin_capture();
+        assert_eq!(current_capture(), Some(first));
+        // The next call begins while the first one's stop is still tearing down.
+        let second = begin_capture();
+        assert_eq!(second, first + 1);
+        end_capture(first);
+        assert_eq!(current_capture(), Some(second));
+        end_capture(second);
+        assert_eq!(current_capture(), None);
+    }
+
     fn temp(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("qc-diagnostics-{name}-{}", std::process::id()))
     }
@@ -313,6 +364,7 @@ mod tests {
             version: "0.2.0".into(),
             attempt,
             status: None,
+            capture: None,
         }
     }
 
