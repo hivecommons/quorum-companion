@@ -594,7 +594,9 @@ fn stopped_on_its_own(
 }
 
 /// Posts chunks and text segments in order per channel. A gap answer moves the channel to the
-/// seq the hive wants (the audio in between is lost, not resent). A network error holds the chunk
+/// seq the hive wants (the audio in between is lost, not resent), waits one [`RETRY_DELAY`]
+/// before the resend, and is logged coalesced — one `gap` line for the first resync of a run, a
+/// counted summary for the rest (#595) — like the losses below. A network error holds the chunk
 /// and retries it, while the capture queues behind it, for up to [`OUTAGE_HOLD`] from the start
 /// of the outage (#266): the window is told once, the diagnostics log gets one `network` line, and
 /// the backlog is sent in order when the hive is back. Past the hold, or once the person stopped,
@@ -619,6 +621,7 @@ fn spawn_sender(
         let mut outage = Outage::default();
         let mut lost = LostAudio::default();
         let mut losses = LossLog::default();
+        let mut gaps = GapLog::default();
         for outbound in rx {
             let (channel, operation) = match &outbound {
                 Outbound::Audio(channel, _) => (*channel, "audio send"),
@@ -635,6 +638,7 @@ fn spawn_sender(
                 &mut lost,
                 &mut outage,
                 &mut losses,
+                &mut gaps,
                 &stop,
             );
             // Silence that could not be paid still sits ahead of this audio on the channel: the
@@ -664,29 +668,32 @@ fn spawn_sender(
                     Ok(()) => {
                         outage.reached();
                         write_losses(&app, losses.reached(channel));
+                        write_gaps(&app, gaps.reached(channel));
                         *seq += 1;
                         break;
                     }
                     Err(HiveError::Gap { expected }) if expected != *seq => {
                         outage.reached();
                         write_losses(&app, losses.reached(channel));
-                        record_fault(
-                            &app,
-                            Component::Send,
-                            Kind::Gap,
-                            operation,
-                            &format!(
-                                "{} out of order; the hive expects {expected}",
-                                if matches!(outbound, Outbound::Text(_)) {
-                                    "segment"
-                                } else {
-                                    "chunk"
-                                }
-                            ),
-                            0,
-                            None,
+                        // One line for the first resync of a run, a counted summary for the
+                        // rest (#595): the hive answers once per round trip and the immediate
+                        // resend made that one line per round trip, unbounded by the chunk
+                        // cadence. The sequence the hive expects names the first line only — a
+                        // persistent disagreement changes it on every answer.
+                        let first = format!(
+                            "{} out of order; the hive expects {expected}",
+                            if matches!(outbound, Outbound::Text(_)) {
+                                "segment"
+                            } else {
+                                "chunk"
+                            }
                         );
+                        let now = diagnostics::now();
+                        write_gaps(&app, gaps.resync(channel, operation, first, &now));
                         *seq = expected;
+                        // The resend waits like a network retry, so a hive that keeps
+                        // disagreeing cannot spin the sender at round-trip speed (#595).
+                        thread::sleep(RETRY_DELAY);
                     }
                     Err(HiveError::Network(_))
                         if outage.holds(Instant::now(), stop.load(Ordering::SeqCst)) =>
@@ -753,6 +760,7 @@ fn spawn_sender(
         // The sender stopped (Stop, quit or the end of the meeting): a run still counting is
         // summarized now, so a person who gives up mid-outage still leaves its count in the log.
         write_losses(&app, losses.finish());
+        write_gaps(&app, gaps.finish());
     });
 }
 
@@ -944,6 +952,122 @@ fn summary(channel: Channel, operation: &'static str, run: &LossRun) -> Option<L
     })
 }
 
+/// A diagnostics line the gap log asks the sender to write.
+#[derive(Debug, PartialEq, Eq)]
+struct GapLine {
+    operation: &'static str,
+    error: String,
+}
+
+/// Coalesces the sender's per-answer gap lines (#595), the way it coalesces its per-chunk
+/// losses (#345) and the Linux helper its microphone restarts (#530): a hive that keeps
+/// disagreeing about a channel's sequence — a second writer on the same meeting, a hive-side
+/// sequence that resets in a loop — answers one 409 per round trip, and the resync's immediate
+/// resend made that one diagnostics line per round trip, bounded only by network latency:
+/// faster than the two a second #345 fixed, enough to evict the bounded log's earlier faults
+/// within minutes. Now the first resync of a run (per channel and operation) is logged exactly
+/// as before, the repeats are counted whatever sequence they name — a persistent disagreement
+/// changes it on every answer — and one summary line per channel and operation names the count
+/// and the span when the run ends: when the hive takes that channel's audio again, when the
+/// sender stops, and as a checkpoint every [`LOSS_SUMMARY_EVERY`] repeats.
+#[derive(Debug, Default)]
+struct GapLog(HashMap<(Channel, &'static str), GapRun>);
+
+/// A run of gap answers on one channel and operation: the repeats counted since the run's first
+/// line (or its last checkpoint), and the span they covered.
+#[derive(Debug)]
+struct GapRun {
+    /// Gap answers counted since the run's first line (or its last checkpoint).
+    repeats: u64,
+    /// When the first counted repeat was answered.
+    from: String,
+    /// When the last counted repeat was answered.
+    to: String,
+}
+
+impl GapLog {
+    /// Notes a gap answer at `at`, whose run's first line would be `first`; the lines to write
+    /// now.
+    fn resync(
+        &mut self,
+        channel: Channel,
+        operation: &'static str,
+        first: String,
+        at: &str,
+    ) -> Vec<GapLine> {
+        let mut lines = Vec::new();
+        if let Some(run) = self.0.get_mut(&(channel, operation)) {
+            if run.repeats == 0 {
+                run.from = at.to_string();
+            }
+            run.repeats += 1;
+            run.to = at.to_string();
+            if run.repeats >= LOSS_SUMMARY_EVERY {
+                lines.extend(gap_summary(channel, operation, run));
+                run.repeats = 0;
+            }
+            return lines;
+        }
+        lines.push(GapLine {
+            operation,
+            error: first,
+        });
+        self.0.insert(
+            (channel, operation),
+            GapRun {
+                repeats: 0,
+                from: String::new(),
+                to: String::new(),
+            },
+        );
+        lines
+    }
+
+    /// Ends the runs on `channel` (the hive took its audio or segment again).
+    fn reached(&mut self, channel: Channel) -> Vec<GapLine> {
+        let mut lines = Vec::new();
+        self.0.retain(|((c, operation), run)| {
+            if *c != channel {
+                return true;
+            }
+            lines.extend(gap_summary(*c, *operation, run));
+            false
+        });
+        lines
+    }
+
+    /// Ends every run (the sender stopped).
+    fn finish(&mut self) -> Vec<GapLine> {
+        std::mem::take(&mut self.0)
+            .into_iter()
+            .filter_map(|((channel, operation), run)| gap_summary(channel, operation, &run))
+            .collect()
+    }
+}
+
+/// The summary line of a run's counted gap answers; `None` when the run answered only once.
+fn gap_summary(channel: Channel, operation: &'static str, run: &GapRun) -> Option<GapLine> {
+    if run.repeats == 0 {
+        return None;
+    }
+    let unit = match (operation, run.repeats) {
+        (op, 1) if op.ends_with("text segment") => "segment",
+        (op, _) if op.ends_with("text segment") => "segments",
+        (_, 1) => "chunk",
+        _ => "chunks",
+    };
+    Some(GapLine {
+        operation,
+        error: format!(
+            "{}: {} more {unit} out of order from {} to {}",
+            channel.as_str(),
+            run.repeats,
+            run.from,
+            run.to,
+        ),
+    })
+}
+
 /// Warns and records when the local pipeline has a transcription failure to report.
 fn report_dropped_utterance(app: &AppHandle, pipeline: &Mutex<parakeet::LocalTranscription>) {
     let Some(error) = pipeline.lock().ok().and_then(|mut p| p.take_fault()) else {
@@ -983,6 +1107,22 @@ fn write_losses(app: &AppHandle, lines: Vec<LossLine>) {
             &line.error,
             line.attempt,
             line.status,
+        );
+    }
+}
+
+/// Writes the lines a [`GapLog`] asked for (#595): the first resync of a run and its counted
+/// summaries, as one `gap`-kind line each, like a loss.
+fn write_gaps(app: &AppHandle, lines: Vec<GapLine>) {
+    for line in lines {
+        record_fault(
+            app,
+            Component::Send,
+            Kind::Gap,
+            line.operation,
+            &line.error,
+            0,
+            None,
         );
     }
 }
@@ -1041,6 +1181,7 @@ fn send_owed_silence(
     lost: &mut LostAudio,
     outage: &mut Outage,
     losses: &mut LossLog,
+    gaps: &mut GapLog,
     stop: &AtomicBool,
 ) -> bool {
     if stop.load(Ordering::SeqCst) {
@@ -1060,6 +1201,7 @@ fn send_owed_silence(
                 Ok(()) => {
                     outage.reached();
                     write_losses(app, losses.reached(channel));
+                    write_gaps(app, gaps.reached(channel));
                     *seq += 1;
                     paid_bytes += silence.len();
                     continue 'pay;
@@ -1067,16 +1209,14 @@ fn send_owed_silence(
                 Err(HiveError::Gap { expected }) if expected != *seq => {
                     outage.reached();
                     write_losses(app, losses.reached(channel));
-                    record_fault(
-                        app,
-                        Component::Send,
-                        Kind::Gap,
-                        "audio send",
-                        &format!("silence out of order; the hive expects {expected}"),
-                        0,
-                        None,
-                    );
+                    // Coalesced like the send loop's own resyncs (#595): the first line of the
+                    // run names the sequence the hive expects, the rest are counted.
+                    let first = format!("silence out of order; the hive expects {expected}");
+                    let now = diagnostics::now();
+                    write_gaps(app, gaps.resync(channel, "audio send", first, &now));
                     *seq = expected;
+                    // The resend waits like a network retry (#595).
+                    thread::sleep(RETRY_DELAY);
                 }
                 Err(HiveError::Network(_))
                     if outage.holds(Instant::now(), stop.load(Ordering::SeqCst)) =>
@@ -1666,10 +1806,10 @@ mod tests {
     use super::{
         announces_poll_failure, capture_stopped, defer_behind_debt, end_retries, helper_log_line,
         local_model_fault, local_pipeline, poll_applies, queue_audio, reserve_start, retry_end,
-        route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own, HiveError,
-        LossKey, LossLine, LossLog, LostAudio, Outage, Outbound, CAPTURE_STOPPED,
-        LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
-        TURN_SIGNAL_UNSUPPORTED,
+        route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own, GapLine,
+        GapLog, HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound,
+        CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL,
+        TEXT_SEGMENTS_UNSUPPORTED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
     use crate::diagnostics::{Component, Kind, Record};
@@ -2187,6 +2327,145 @@ mod tests {
             log.finish().is_empty(),
             "nothing counted since the checkpoint"
         );
+    }
+
+    #[test]
+    fn gap_answers_log_their_first_line_and_one_counted_summary_per_channel() {
+        // #595: a hive that keeps disagreeing answers one 409 per round trip, and the resync's
+        // immediate resend made that one diagnostics line per round trip; now the first is
+        // logged as before and the rest are counted.
+        let mut log = GapLog::default();
+        let mut lines = Vec::new();
+        for second in 0..100u32 {
+            let at = format!("t{second}");
+            // A persistent disagreement names a different expected sequence on every answer;
+            // the run counts the answers anyway.
+            let expected = 57 + second;
+            lines.extend(log.resync(
+                Channel::Call,
+                "audio send",
+                format!("chunk out of order; the hive expects {expected}"),
+                &at,
+            ));
+        }
+        assert_eq!(lines.len(), 1, "one first line for the whole run: {lines:?}");
+        assert_eq!(
+            lines[0],
+            GapLine {
+                operation: "audio send",
+                error: "chunk out of order; the hive expects 57".into(),
+            }
+        );
+        // The hive takes the call channel's audio again: the run is summarized, once.
+        let call = log.reached(Channel::Call);
+        assert_eq!(
+            call,
+            vec![GapLine {
+                operation: "audio send",
+                error: "call: 99 more chunks out of order from t1 to t99".into(),
+            }]
+        );
+        assert!(log.reached(Channel::Call).is_empty(), "summarized once");
+    }
+
+    #[test]
+    fn a_run_answered_once_writes_no_summary_and_stop_keeps_the_count() {
+        let mut log = GapLog::default();
+        let first = log.resync(
+            Channel::Mic,
+            "text segment",
+            "segment out of order; the hive expects 4".into(),
+            "t0",
+        );
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].operation, "text segment");
+        // The hive takes the mic's segments again: a run answered once has no count to name.
+        assert!(log.reached(Channel::Mic).is_empty());
+        // The next disagreement starts a run of its own, and the person stops before the hive
+        // agrees again: Stop still writes the pending count.
+        let again = log.resync(
+            Channel::Mic,
+            "text segment",
+            "segment out of order; the hive expects 9".into(),
+            "t1",
+        );
+        assert_eq!(again.len(), 1, "the new run's own first line");
+        log.resync(
+            Channel::Mic,
+            "text segment",
+            "segment out of order; the hive expects 15".into(),
+            "t2",
+        );
+        assert_eq!(
+            log.finish(),
+            vec![GapLine {
+                operation: "text segment",
+                error: "mic: 1 more segment out of order from t2 to t2".into(),
+            }]
+        );
+        assert!(log.finish().is_empty());
+    }
+
+    #[test]
+    fn a_persistent_disagreement_writes_a_checkpoint_summary() {
+        // Like a loss run (#345), a gap run still going writes its count every
+        // LOSS_SUMMARY_EVERY answers, so a crash or a killed app keeps the evidence.
+        let mut log = GapLog::default();
+        let mut lines = Vec::new();
+        for i in 0..=(2 * LOSS_SUMMARY_EVERY) {
+            lines.extend(log.resync(
+                Channel::Call,
+                "audio send",
+                format!("chunk out of order; the hive expects {i}"),
+                &format!("t{i}"),
+            ));
+        }
+        assert_eq!(lines.len(), 3, "first line and two checkpoints: {lines:?}");
+        let every = LOSS_SUMMARY_EVERY;
+        assert_eq!(
+            lines[1].error,
+            format!("call: {every} more chunks out of order from t1 to t{every}")
+        );
+        assert!(
+            log.finish().is_empty(),
+            "nothing counted since the checkpoint"
+        );
+    }
+
+    /// Both gap-resync branches need a running app and a disagreeing hive to drive, so this
+    /// reads the source, like the tests above: each resync must go through the `GapLog`
+    /// coalescer rather than `record_fault` directly, and must wait `RETRY_DELAY` before the
+    /// resend — without the delay, a persistently disagreeing sequence spun the sender at
+    /// round-trip speed, one uncoalesced line per answer (#595).
+    #[test]
+    fn the_gap_resyncs_coalesce_and_wait_before_the_resend() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let branches = code
+            .split("Err(HiveError::Gap { expected }) if expected != *seq => {")
+            .skip(1)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            branches.len(),
+            2,
+            "the send loop and the owed-silence payment each resync once per gap answer"
+        );
+        for branch in branches {
+            // The gap arm ends where the network arm begins.
+            let arm = branch.split("Err(HiveError::Network(_))").next().unwrap();
+            assert!(
+                arm.contains("gaps.resync("),
+                "the resync goes through the GapLog coalescer (#595)"
+            );
+            assert!(
+                arm.contains("thread::sleep(RETRY_DELAY)"),
+                "the resend waits, so a persistent disagreement cannot spin the sender (#595)"
+            );
+            assert!(
+                !arm.contains("record_fault("),
+                "an uncoalesced line per answer is the flood #595 fixes"
+            );
+        }
     }
 
     #[test]

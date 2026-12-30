@@ -56,13 +56,27 @@ transcripts, audio, URLs or tokens. Each line names the component
 | `faults could not be written to the diagnostics log` | The durable local log itself could not be written: the volume holding the app's data folder is full or read-only, or its permissions changed (for example after an OS migration or a restore). Shown once per app run, on the first fault that fails to land; every fault of that run is recorded nowhere, so the log — missing, empty or frozen at an old date — is not a record of the run at all: read it as "cannot say", never as "no faults". The window's own messages are the only record of that run's faults, so note them before the window is closed. | Not a capture fault; free space or fix the permissions on the volume holding the app's data folder (the README's "Diagnostics" section names where the log lives) and reopen the companion |
 | `Your settings could not be read: the settings file on this computer is damaged, ...` (the status line in Settings, not the main status) | Not a capture fault: the settings file exists but could not be read or parsed, so every setting fell back to its default while the file itself was left in place. Most often a crash or power loss mid-save on a build before [#360](https://github.com/hivecommons/quorum-companion/issues/360) truncated the file (the save is written to a temporary file and renamed since, so a crash can no longer leave a half file); the app otherwise looks freshly installed — empty hive URL, no host name, no speech device, the toggles back at their defaults. The companion token is not in the file: it survives in the OS credential store under the old hive URL's account, so it is stranded only until the same URL is entered again. The diagnostics log has one `config` line, operation `load settings` (component `config`), recorded once per launch. | Settings lost, below |
 
-A hive gap answer (409 with an expected sequence) is handled silently: the
-channel jumps to the sequence the hive wants and the audio in between is lost,
-not resent — except what a network outage lost, which is sent as digital
-silence at that answer so the record's timeline stays true ([#285](https://github.com/hivecommons/quorum-companion/issues/285);
-the window's gap notice and one `gap` summary diagnostics line per channel name
-it). A hole in the transcript with no message is usually a gap answer that did
-not come from an outage, for example a hive restart.
+A hive gap answer (409 with an expected sequence) is handled silently in the
+window: the channel jumps to the sequence the hive wants and the audio in
+between is lost, not resent — except what a network outage lost, which is sent
+as digital silence at that answer so the record's timeline stays true
+([#285](https://github.com/hivecommons/quorum-companion/issues/285); the
+window's gap notice and one `gap` summary diagnostics line per channel name
+it). The diagnostics log does name the disagreement: the first gap answer of a
+run writes one `gap`-kind line for the operation (`audio send` or `text
+segment`: `chunk out of order; the hive expects <seq>`, `segment out of
+order; ...` or, for owed silence, `silence out of order; ...`), and while the
+hive keeps disagreeing the repeats are counted — one summary line per channel
+and operation (`call: <n> more chunks out of order from <time> to <time>`)
+when the hive takes that channel's audio again, when the person stops, and
+every 300 repeats ([#595](https://github.com/hivecommons/quorum-companion/issues/595)),
+so a persistent disagreement cannot flood the bounded log. The resend after a
+resync also waits one retry delay (750 ms), so a hive that keeps disagreeing
+cannot spin the sender at round-trip speed. A hole in the transcript with no
+message is usually a gap answer that did not come from an outage, for example
+a hive restart; a run of `out of order` lines or one summary with a large
+count means the disagreement persisted instead of clearing after one resync —
+most often a second companion instance writing to the same meeting.
 
 If instead quiet speech or the edges of words are missing, check the speech
 filter. It is on by default and sends what it judges to be non-speech as
