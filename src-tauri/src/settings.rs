@@ -1,7 +1,7 @@
 //! Where the companion keeps its settings: the hive URL in a small JSON file in the app's config
 //! directory, the companion token in the OS credential store (never in the file): the macOS
 //! keychain, or Windows Credential Manager (generic credential, the `keyring` crate's
-//! `windows-native` backend). The file is saved by writing a temporary file and renaming it
+//! Windows-native backend; the Linux store is the crate's synchronous Secret Service one). The file is saved by writing a temporary file and renaming it
 //! over the old one, so a crash mid-save cannot leave a half file; a file that exists but
 //! cannot be read or parsed is reported by [`load`], never silently read as defaults (#360).
 
