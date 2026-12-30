@@ -8,9 +8,10 @@ name: Hive certificate chain check
 # at the last release's lockfile pin and at main's (scripts/ci/hive_cert_probe.js). While the
 # last release's set does not know the issuer it keeps one tracking issue labelled
 # `tls/stranded`, closed by the check itself once a release's set validates the chain again. It
-# is a signal, not a gate. No TLS answer, or a certificate that fails for another reason (expired,
-# wrong name), fails the run and leaves the tracking issue alone. The run also fails when only
-# main's set does not validate the chain: the next release would strand the copies that take it.
+# is a signal, not a gate. No TLS answer, an unset `HIVE_TLS_PROBE_URL` variable (#537), or a
+# certificate that fails for another reason (expired, wrong name), fails the run and leaves the
+# tracking issue alone. The run also fails when only main's set does not validate the chain: the
+# next release would strand the copies that take it.
 
 on:
   schedule:
@@ -45,11 +46,16 @@ jobs:
         run: |
           set -euo pipefail
 
+          # #522's pre-merge step was to set the variable, and the merge landed without it: a
+          # green run here said the chain was checked while nothing was, and no signal could say
+          # so (#537). Fail the run instead, so the scheduled-run alert keeps its tracking issue
+          # open until the variable is set and the next run passes — the same rule every other
+          # cannot-check path below already follows.
           if [ -z "$HIVE_TLS_PROBE_URL" ]; then
             echo "::warning title=hive certificate check::nothing is checked until the repository variable HIVE_TLS_PROBE_URL holds a hive's https URL"
             echo "- Not checked: the repository variable \`HIVE_TLS_PROBE_URL\` is not set." \
               >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           fi
 
           # Installed copies carry the last release's lockfile. Only a 404 means there is no

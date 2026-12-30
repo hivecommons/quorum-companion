@@ -216,8 +216,8 @@ test("an unchecked or unrepairable certificate fails the run and leaves the issu
   }
 });
 
-test("an unset probe URL passes without claiming anything", (t) => {
+test("an unset probe URL fails the run, so the scheduled-run alert reports it", (t) => {
   const { status, writes } = step(t, plan("stranded"), { url: "" });
-  assert.equal(status, 0);
+  assert.equal(status, 1);
   assert.deepStrictEqual(writes, []);
 });

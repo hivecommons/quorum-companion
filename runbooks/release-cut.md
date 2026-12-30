@@ -207,8 +207,10 @@ The trigger's signal is the weekly
 ([#506](https://github.com/hivecommons/quorum-companion/issues/506)): it
 keeps an issue labelled `tls/stranded` while the last release's root set does
 not trust the chain of the hive named by the `HIVE_TLS_PROBE_URL` repository
-variable, and checks nothing while that variable is unset. When only `main`'s
-root set does not trust that chain, the run fails instead and the
+variable. While that variable is unset the run fails and the scheduled-run
+alert keeps its issue open, so an unconfigured check reads as unchecked
+rather than healthy ([#537](https://github.com/hivecommons/quorum-companion/issues/537)).
+When only `main`'s root set does not trust that chain, the run fails and the
 scheduled-run alert opens its issue: do not cut a release from `main` until
 its `webpki-roots` validates the chain, or the release strands the copies that
 take it.
