@@ -218,7 +218,7 @@ The meeting app now hears you and Betty through one microphone, so its mute butt
 
 ## Pairing with your hive
 
-Before you pair, check the hive side (self-hosted operators: [docs/meetings.md, "Setup"](https://github.com/hivecommons/hive/blob/HEAD/src/docs/meetings.md#setup)): meetings must be turned on (**Settings, Meetings**; off by default), audio upload needs the hive's transcription service (`meetings.transcribe_url`), and your user must be an owner or read-write user. The dashboard does not link to the token page, so open it by its address.
+Before you pair, check the hive side (self-hosted operators: [docs/meetings.md, "Setup"](https://github.com/hivecommons/hive/blob/HEAD/src/docs/meetings.md#setup)): meetings must be turned on (**Settings, Meetings**; off by default), audio upload needs the hive's transcription service (`meetings.transcribe_url`), and your user must be an owner or read-write user. The token page is reachable both ways: the dashboard's Meetings section links it — **Desktop companion token**, shown while meetings are enabled to owner and read-write users ([hivecommons/hive#27614](https://github.com/hivecommons/hive/pull/27614)) — and it can be opened directly by its address, your hive's URL followed by `/companion/token`.
 
 ## Install (macOS)
 
