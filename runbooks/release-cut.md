@@ -159,7 +159,9 @@ holds the tag until it is fixed.
    A weekly liveness job in the same workflow also opens a "Scheduled … runs
    have stopped" issue when a watched workflow is disabled or its newest
    scheduled run is more than 14 days old
-   ([#494](https://github.com/hivecommons/quorum-companion/issues/494)). For
+   ([#494](https://github.com/hivecommons/quorum-companion/issues/494)). A
+   workflow with no scheduled run yet gets 14 days from the day it was added
+   ([#552](https://github.com/hivecommons/quorum-companion/issues/552)). For
    the three workflows listed above, treat that issue, or an empty listing,
    like a red run; for the cask drift, dogfood overdue and hive certificate
    chain checks it does not hold a cut. The alert workflow is watched too:

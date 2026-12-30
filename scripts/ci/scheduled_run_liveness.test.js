@@ -81,7 +81,12 @@ const stale = { created_at: "2026-12-01T06:00:00Z", html_url: "https://example.t
 
 function healthy() {
   const names = watchedNames();
-  const workflows = names.map((name, i) => ({ id: i + 1, name, state: "active" }));
+  const workflows = names.map((name, i) => ({
+    id: i + 1,
+    name,
+    state: "active",
+    created_at: "2026-11-17T03:47:35.000+01:00",
+  }));
   const runs = Object.fromEntries(workflows.map((w) => [w.id, [fresh]]));
   return { names, workflows, runs };
 }
@@ -117,6 +122,21 @@ test("a workflow with no scheduled run, or missing from the repository, is stopp
   assert.equal(result[names[2]][0], "stopped");
   assert.equal(result[names[3]][0], "stopped");
   assert.match(result[names[3]][1], /no workflow of that name/);
+});
+
+test("a workflow added less than 14 days ago with no scheduled run yet is pending, not stopped", () => {
+  const { names, workflows, runs } = healthy();
+  runs[1] = [];
+  // The API stamps workflows with fractional seconds and an offset, not the runs' `Z` form.
+  workflows[0].created_at = "2026-12-29T00:48:54.000+01:00";
+  assert.equal(plan(workflows, runs)[names[0]][0], "pending");
+  // Two weekly slots have passed without a run.
+  workflows[0].created_at = "2026-12-15T12:59:59.000+01:00";
+  assert.equal(plan(workflows, runs)[names[0]][0], "stopped");
+  // Being new excuses a missing run only, not a disabled workflow.
+  workflows[0].created_at = "2026-12-29T00:48:54.000+01:00";
+  workflows[0].state = "disabled_manually";
+  assert.equal(plan(workflows, runs)[names[0]][0], "stopped");
 });
 
 test("the liveness list is the list the completed-run alert watches", () => {
