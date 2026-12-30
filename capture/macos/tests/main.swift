@@ -246,6 +246,8 @@ test("parseWAV refuses every other WAV with a reason") {
     check(wavError(riff(truncated)) == "truncated fmt chunk", "truncated fmt")
 }
 
+// MARK: - Dropped buffers
+
 test("DropLog logs the first drop with its reason, counts the repeats and summarizes them (#556)") {
     var drops = DropLog()
     let first = drops.note(channel: "call", step: "resample", reason: "bad format")

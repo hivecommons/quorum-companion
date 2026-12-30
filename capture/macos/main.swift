@@ -31,8 +31,8 @@
 // suppression. Off unless set; a refusal to enable it is logged and capture continues unchanged.
 //
 // The platform-independent logic (the meeting-app table, the command line, the frame header, the
-// two-poll grace, the WAV parser) lives in core.swift, which is compiled with this file and has
-// its own tests (capture/macos/tests, run by scripts/test-macos-core.sh).
+// two-poll grace, the dropped-buffer log, the WAV parser) lives in core.swift, which is compiled
+// with this file and has its own tests (capture/macos/tests, run by scripts/test-macos-core.sh).
 
 import AudioToolbox
 import AVFoundation

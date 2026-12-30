@@ -1,10 +1,10 @@
 // The platform-independent logic of the macOS capture helper (quorum-capture), kept apart from
 // main.swift so it compiles and is tested without Core Audio, ScreenCaptureKit or AVFoundation:
 // the meeting-app table, the command line, the frame header, call detection's two-poll grace,
-// the play WAV parser and the small rules the device and voice-processing code apply. It needs
-// only Foundation. scripts/test-macos-core.sh builds it with capture/macos/tests/main.swift and
-// runs the tests; CI runs that on every pull request (ci.yml, macos job). This file plays the
-// role capture/common plays for the two Rust helpers.
+// the dropped-buffer log, the play WAV parser and the small rules the device and
+// voice-processing code apply. It needs only Foundation. scripts/test-macos-core.sh builds it
+// with capture/macos/tests/main.swift and runs the tests; CI runs that on every pull request
+// (ci.yml, macos job). This file plays the role capture/common plays for the two Rust helpers.
 
 import Foundation
 
