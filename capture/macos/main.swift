@@ -172,14 +172,26 @@ final class Resampler {
     private var converter: AVAudioConverter?
     private var source: AVAudioFormat?
 
+    /// Why the last `convert` dropped a buffer it should have converted; nil after a success or an
+    /// empty buffer.
+    private(set) var failure: String?
+
     func convert(_ input: AVAudioPCMBuffer) -> Data? {
+        failure = nil
         if converter == nil || source != input.format {
             converter = AVAudioConverter(from: input.format, to: target)
             source = input.format
         }
-        guard let converter, input.frameLength > 0 else { return nil }
+        guard input.frameLength > 0 else { return nil }
+        guard let converter else {
+            failure = "no converter from \(input.format)"
+            return nil
+        }
         let capacity = AVAudioFrameCount(resampledCapacity(frames: input.frameLength, inputRate: input.format.sampleRate, outputRate: target.sampleRate))
-        guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+        guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else {
+            failure = "cannot allocate the output buffer"
+            return nil
+        }
         var fed = false
         var error: NSError?
         let status = converter.convert(to: out, error: &error) { _, inputStatus in
@@ -191,28 +203,69 @@ final class Resampler {
             inputStatus.pointee = .haveData
             return input
         }
-        guard status != .error, out.frameLength > 0, let samples = out.int16ChannelData else { return nil }
+        if status == .error {
+            failure = error?.localizedDescription ?? "the converter reported an error"
+            return nil
+        }
+        guard out.frameLength > 0, let samples = out.int16ChannelData else { return nil }
         return Data(bytes: samples[0], count: Int(out.frameLength) * MemoryLayout<Int16>.size)
     }
 }
 
-func pcmBuffer(from sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
+struct SampleBufferError: Error {
+    let reason: String
+}
+
+/// The PCM in a sample buffer; nil for an empty one, an error naming the step that failed otherwise.
+func pcmBuffer(from sample: CMSampleBuffer) throws -> AVAudioPCMBuffer? {
     guard let description = CMSampleBufferGetFormatDescription(sample),
           let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(description),
-          let format = AVAudioFormat(streamDescription: asbd) else { return nil }
+          let format = AVAudioFormat(streamDescription: asbd) else {
+        throw SampleBufferError(reason: "unreadable format description")
+    }
     let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
-    guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+    guard frames > 0 else { return nil }
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+        throw SampleBufferError(reason: "cannot allocate the PCM buffer")
+    }
     buffer.frameLength = frames
     let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
-    return status == noErr ? buffer : nil
+    guard status == noErr else { throw SampleBufferError(reason: "copying the samples failed (OSStatus \(status))") }
+    return buffer
+}
+
+var dropLog = DropLog()
+let dropLogLock = NSLock()
+
+/// Logs a buffer the helper could not convert, coalesced by `DropLog`; called from the capture
+/// callbacks of both channels.
+func noteDrop(channel: String, step: String, reason: String) {
+    dropLogLock.lock()
+    let line = dropLog.note(channel: channel, step: step, reason: reason)
+    dropLogLock.unlock()
+    if let line { log(line) }
 }
 
 final class CallAudio: NSObject, SCStreamOutput, SCStreamDelegate {
     let resampler = Resampler()
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, sampleBuffer.isValid, let buffer = pcmBuffer(from: sampleBuffer),
-              let pcm = resampler.convert(buffer) else { return }
+        guard type == .audio, sampleBuffer.isValid else { return }
+        let buffer: AVAudioPCMBuffer
+        do {
+            guard let decoded = try pcmBuffer(from: sampleBuffer) else { return }
+            buffer = decoded
+        } catch let error as SampleBufferError {
+            noteDrop(channel: "call", step: "sample buffer", reason: error.reason)
+            return
+        } catch {
+            noteDrop(channel: "call", step: "sample buffer", reason: error.localizedDescription)
+            return
+        }
+        guard let pcm = resampler.convert(buffer) else {
+            if let reason = resampler.failure { noteDrop(channel: "call", step: "resample", reason: reason) }
+            return
+        }
         writeFrame(channel: channelCall, pcm)
     }
 
@@ -253,6 +306,8 @@ func startMicrophone() {
     input.installTap(onBus: 0, bufferSize: tapFrames, format: format) { buffer, _ in
         if let pcm = micResampler.convert(buffer) {
             writeFrame(channel: channelMic, pcm)
+        } else if let reason = micResampler.failure {
+            noteDrop(channel: "mic", step: "resample", reason: reason)
         }
     }
     do {

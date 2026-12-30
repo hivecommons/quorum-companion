@@ -246,5 +246,19 @@ test("parseWAV refuses every other WAV with a reason") {
     check(wavError(riff(truncated)) == "truncated fmt chunk", "truncated fmt")
 }
 
+test("DropLog logs the first drop with its reason, counts the repeats and summarizes them (#556)") {
+    var drops = DropLog()
+    let first = drops.note(channel: "call", step: "resample", reason: "bad format")
+    check(first == "dropping call audio: resample failed: bad format", "the first drop is logged with the reason")
+    check(drops.note(channel: "call", step: "resample", reason: "bad format") == nil, "a repeat is counted, not logged")
+    check(drops.note(channel: "mic", step: "resample", reason: "x") != nil, "another channel logs its own first drop")
+    check(drops.note(channel: "call", step: "sample buffer", reason: "y") != nil, "another step logs its own first drop")
+    var summary: String?
+    for _ in 0..<DropLog.summaryEvery - 1 {
+        if let line = drops.note(channel: "call", step: "resample", reason: "bad format") { summary = line }
+    }
+    check(summary == "dropped \(DropLog.summaryEvery + 1) call audio buffers so far (resample failed)", "a summary every summaryEvery repeats")
+}
+
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

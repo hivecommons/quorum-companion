@@ -169,6 +169,31 @@ func nameLooksVirtual(_ name: String) -> Bool {
     return virtualDeviceHints.contains { lower.contains($0) }
 }
 
+// MARK: - Dropped buffers
+
+/// Coalesces the log lines for audio buffers the helper could not convert (#556), the way the
+/// Linux helper's `MicRestarts` coalesces microphone restarts (#530). The first drop of a channel
+/// and step is logged with the reason; the repeats are counted and summarized every
+/// `summaryEvery` drops, so a persistent failure cannot flood the host's bounded diagnostics log.
+struct DropLog {
+    static let summaryEvery = 500
+    private var counts: [String: Int] = [:]
+
+    /// Notes one dropped buffer; the line to log, if any.
+    mutating func note(channel: String, step: String, reason: String) -> String? {
+        let key = channel + "/" + step
+        let count = (counts[key] ?? 0) + 1
+        counts[key] = count
+        if count == 1 {
+            return "dropping \(channel) audio: \(step) failed: \(reason)"
+        }
+        if (count - 1) % DropLog.summaryEvery == 0 {
+            return "dropped \(count) \(channel) audio buffers so far (\(step) failed)"
+        }
+        return nil
+    }
+}
+
 // MARK: - Play WAV
 
 /// The only WAV format play accepts: what Quorum sends in speech.audio.
