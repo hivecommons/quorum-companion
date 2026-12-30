@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::{self, Channel, Chunker};
-use crate::barge::Gate;
+use crate::barge::{self, Gate};
 use crate::diagnostics::{self, Component, Kind};
 use crate::hive::{Hive, HiveError, Speech, StartRequest};
 use crate::parakeet::{self, TextSegment};
@@ -381,6 +381,19 @@ fn spawn_reader(
         // A model that cannot load leaves the trigger silent for the whole meeting: a clip is
         // never cut short on a guess.
         let mut barge_gate = barge.map(Gate::new);
+        if barge_gate.is_some() {
+            // An override that cannot be honored fails open to the default; say so, so a report's
+            // "overrides:" row can be checked against what the run used.
+            for note in barge::override_notes() {
+                fault(
+                    &app,
+                    Component::Capture,
+                    Kind::Config,
+                    "read barge-in override",
+                    &note,
+                );
+            }
+        }
         if barge_gate.as_ref().is_some_and(|gate| !gate.vad_active()) {
             let _ = app.emit("capture-warning", BARGE_IN_UNAVAILABLE);
             fault(
@@ -1239,6 +1252,15 @@ fn spawn_turn(
                 return;
             }
         };
+        if let Some(note) = turn::threshold_note() {
+            fault(
+                &app,
+                Component::Capture,
+                Kind::Config,
+                "read smart-turn override",
+                &note,
+            );
+        }
         let threshold = turn::complete_threshold();
         let mut scoring_faults = turn::ScoringFaults::default();
         for hint in rx {
