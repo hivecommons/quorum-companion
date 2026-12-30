@@ -191,7 +191,8 @@ fn diagnostics_write_warning(
 
 /// Appends one fault to the durable local log (diagnostics.rs); a diagnostics failure never
 /// fails the capture it was recording, but the first one in an app run says so in the window
-/// (#366), so the log's absence is not mistaken for an empty log.
+/// (#366), so the log's absence is not mistaken for an empty log. The fault is attributed to
+/// whichever capture is live when the line is written.
 fn record_fault(
     app: &AppHandle,
     component: Component,
@@ -200,6 +201,35 @@ fn record_fault(
     error: &str,
     attempt: u32,
     status: Option<u16>,
+) {
+    record_fault_of_capture(
+        app,
+        component,
+        kind,
+        operation,
+        error,
+        attempt,
+        status,
+        diagnostics::current_capture(),
+    );
+}
+
+/// [`record_fault`] with the fault pinned to one capture's ordinal (`None` for a fault outside
+/// any call) instead of attributed to whichever capture is live when the line is written: the
+/// end-meeting retry (#368) writes its final-failure line up to `OUTAGE_HOLD` after
+/// `stop_session` cleared that capture's ordinal — or after a newer call took it (#518) — so
+/// reading the live one there would drop the ordinal or stamp the failure onto the healthy call
+/// that followed, splitting one support trail across two calls (#588).
+#[allow(clippy::too_many_arguments)]
+fn record_fault_of_capture(
+    app: &AppHandle,
+    component: Component,
+    kind: Kind,
+    operation: &str,
+    error: &str,
+    attempt: u32,
+    status: Option<u16>,
+    capture: Option<u32>,
 ) {
     let Ok(dir) = app.path().app_data_dir() else {
         return;
@@ -213,6 +243,7 @@ fn record_fault(
     );
     entry.attempt = attempt;
     entry.status = status;
+    entry.capture = capture;
     let recorded = diagnostics::record(&dir, &entry);
     if let Some(warning) = diagnostics_write_warning(&DIAGNOSTICS_WRITE_WARNED, &recorded) {
         let _ = app.emit("capture-warning", warning);

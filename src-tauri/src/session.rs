@@ -25,7 +25,8 @@ use crate::hive::{Hive, HiveError, Speech, StartRequest};
 use crate::parakeet::{self, TextSegment};
 use crate::{
     client, config_dir, denoise, echo, fault, helper_command, hive_fault, menubar, record_fault,
-    resource_dir, settings, smart_turn, spawn_helper, speech, tone, turn, AppState, SessionView,
+    record_fault_of_capture, resource_dir, settings, smart_turn, spawn_helper, speech, tone, turn,
+    AppState, SessionView,
 };
 
 /// What to check when the helper stops on its own.
@@ -88,7 +89,8 @@ pub(crate) struct Session {
     helper: Child,
     /// Held open while capturing; the helper exits when it closes.
     helper_stdin: Option<ChildStdin>,
-    /// This capture's diagnostics ordinal, so its stop clears only its own (#518).
+    /// This capture's diagnostics ordinal, so its stop clears only its own (#518) and its
+    /// end-meeting lines stay attributed to it past the stop (#588).
     capture: u32,
 }
 
@@ -190,8 +192,9 @@ pub(crate) fn start_blocking(
         Err(e) => {
             fault(&app, Component::Capture, Kind::Capture, "start helper", &e);
             // The meeting is already open on the hive: an end that fails is recorded and
-            // retried like any other, never discarded. The start client ends it (#451).
-            end_meeting(&app, hive, &meeting.id);
+            // retried like any other, never discarded. The start client ends it (#451). No
+            // capture ever began, so the trail carries no ordinal however late it is written.
+            end_meeting(&app, hive, &meeting.id, None);
             return Err(e);
         }
     };
@@ -1549,7 +1552,7 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
     let _ = session.helper.kill();
     let _ = session.helper.wait();
     if tell_hive {
-        end_meeting(app, session.hive.clone(), &session.meeting_id);
+        end_meeting(app, session.hive.clone(), &session.meeting_id, Some(session.capture));
     }
     diagnostics::end_capture(session.capture);
     let _ = app.emit("session-stopped", session.meeting_id);
@@ -1569,13 +1572,25 @@ pub(crate) fn stop_session(app: &AppHandle, tell_hive: bool) {
 /// returned to idle, and the meeting still ends on the hive once it is reachable again or the
 /// proxy in front of it lets the request through. The diagnostics log gets one line at the
 /// retry's start and one at its final failure, not one per
-/// attempt. Quitting the app during the retry ends it with the process, and an outage that
+/// attempt. Both carry the capture ordinal the meeting was captured under (`capture`), pinned
+/// by the caller rather than read from whichever call is live when the line is written: the
+/// retry outlives `stop_session`'s `end_capture`, and a new call can begin inside its window
+/// (#588). Quitting the app during the retry ends it with the process, and an outage that
 /// outlasts the hold still strands the meeting — both are decoded in the capture runbook's
 /// "A meeting left live on the hive" section.
-fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str) {
+fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str, capture: Option<u32>) {
     if let Err(e) = hive.end(meeting_id) {
         let (kind, status, error) = hive_fault(&e);
-        record_fault(app, Component::Send, kind, "end meeting", &error, 0, status);
+        record_fault_of_capture(
+            app,
+            Component::Send,
+            kind,
+            "end meeting",
+            &error,
+            0,
+            status,
+            capture,
+        );
         if !end_retries(&e) {
             return;
         }
@@ -1585,7 +1600,7 @@ fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str) {
             let retry = retry_end(Instant::now(), OUTAGE_HOLD, RETRY_DELAY, || hive.end(&id));
             if let Some((e, attempt)) = retry {
                 let (kind, status, error) = hive_fault(&e);
-                record_fault(
+                record_fault_of_capture(
                     &app,
                     Component::Send,
                     kind,
@@ -1593,6 +1608,7 @@ fn end_meeting(app: &AppHandle, hive: Arc<Hive>, meeting_id: &str) {
                     &error,
                     attempt,
                     status,
+                    capture,
                 );
             }
         });
@@ -1712,6 +1728,56 @@ mod tests {
         assert!(
             !end.contains("client("),
             "end_meeting uses the client that started the meeting, not one rebuilt at the end"
+        );
+    }
+
+    /// The end-meeting retry (#368) outlives the capture it belongs to: `stop_session` ends the
+    /// meeting before it clears the capture ordinal, and the retry thread can still be writing
+    /// its final-failure line up to `OUTAGE_HOLD` later, after the ordinal was cleared or a
+    /// newer call took it (#518). Both `end meeting` lines must therefore carry the ordinal the
+    /// meeting was captured under — pinned when `end_meeting` is called, not read from whichever
+    /// capture is live when the line is written — or the runbook's one trail splits across two
+    /// calls, exactly the confusion the ordinal exists to end (#588). Needs a running app, so
+    /// this reads the source, like the tests above.
+    #[test]
+    fn the_end_meeting_trail_keeps_its_capture_ordinal() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let end = code
+            .split("fn end_meeting")
+            .nth(1)
+            .unwrap()
+            .split("\nfn ")
+            .next()
+            .unwrap();
+        assert!(
+            end.contains("capture: Option<u32>"),
+            "end_meeting takes the capture ordinal the meeting belongs to"
+        );
+        assert_eq!(
+            end.matches("record_fault_of_capture").count(),
+            2,
+            "both end-meeting lines pin their capture ordinal instead of reading the live one"
+        );
+        assert!(
+            !end.contains("record_fault("),
+            "a plain record_fault would attribute the line to whichever call is live"
+        );
+        let stop = code
+            .split("fn stop_session")
+            .nth(1)
+            .unwrap()
+            .split("\nfn ")
+            .next()
+            .unwrap();
+        assert!(
+            stop.contains("Some(session.capture)"),
+            "stop_session hands end_meeting the session's own ordinal"
+        );
+        // The helper-spawn-failure path: no capture ever began, so its trail stays unattributed.
+        assert!(
+            code.contains("end_meeting(&app, hive, &meeting.id, None)"),
+            "the start-failure end is pinned to no capture"
         );
     }
 

@@ -377,7 +377,11 @@ meeting). The trail is the diagnostics log: one line with the operation
 `end meeting` (component `send`) at the retry's start — kind `network`, or
 `status` carrying a `502`, `503` or `504` when a gateway answered — and one
 at its final failure if the hold ran out; a quit during the retrying leaves
-only the first line. Nothing on the companion side will settle the meeting later —
+only the first line. Both lines carry the same `capture` number, even when
+the person's next call begins inside the retry's two-minute window
+([#588](https://github.com/hivecommons/quorum-companion/issues/588)): the
+number is pinned to the call that pressed Stop, not read from whichever call
+is live when the line is written. Nothing on the companion side will settle the meeting later —
 the meeting id is not kept — so settle it from the hive side: the meeting's
 starter (the person, as their hive user) or a hive owner ends it on the hive,
 in its meeting panel or through the same end route. Until then the hive shows
