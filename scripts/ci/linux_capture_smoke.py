@@ -8,15 +8,24 @@ Subcommands (helper = path to quorum-capture):
                                 capture APP; PRESENT Hz must be in the call channel, ABSENT Hz not
   detect HELPER                 `detect` reports call_started then call_ended for a recorder, and
                                 one unrecognized_app event for a recorder outside the table
+  playback HELPER [--no-pw-play]
+                                `outputs` lists the graph's sinks; `play` of a WAV into the ci_mic
+                                null sink reaches that sink's monitor and not the default
+                                output's, a non-WAV and a missing device each exit with one
+                                stderr line, and with pw-play removed the paplay fallback plays
 """
+import io
 import json
+import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import wave
 
 from capture_frames import (
     CHANNEL_CALL,
@@ -32,6 +41,12 @@ ABSENT_MAX = 400.0  # a tone that is not captured is ~0; leaking another app wou
 NEED_SECONDS = 5  # of call audio to collect
 CAPTURE_TIMEOUT = 60  # includes the helper's 6 s pw-record grace and 2 s poll
 EXIT_TIMEOUT = 10
+# The tone of the WAV `play` is checked with: not 440 or 1000 Hz, which the zoom and slack
+# players send into ci_sink nonstop, so a clip that lands on the default output is tellable
+# apart from them on ci_sink's monitor.
+PLAY_TONE = 2000
+PLAY_SECONDS = 2  # of clip; the whole smoke test needs one play per PATH
+PLAY_TIMEOUT = 30  # includes the recorders' start and the 2 s clip; a hung player fails here
 
 
 def fail(message):
@@ -185,6 +200,156 @@ def cmd_capture(helper, app, present, absent, no_pw_record):
     print("::notice::capture OK: backend=" + last.rsplit("(", 1)[-1].rstrip(")"), flush=True)
 
 
+def play_wav():
+    """A WAV the helper accepts (PCM, 16-bit, mono, 24 kHz — the format speech.rs writes),
+    holding PLAY_SECONDS of the play tone."""
+    frames = bytearray()
+    for n in range(24_000 * PLAY_SECONDS):
+        frames += struct.pack("<h", int(12_000 * math.sin(2 * math.pi * PLAY_TONE * n / 24_000)))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24_000)
+        w.writeframes(bytes(frames))
+    return out.getvalue()
+
+
+def run_play(helper, device, data, env):
+    """`play device` with data on stdin; a helper that hangs (a player aimed at a missing
+    node, the case the sink-exists check guards against) fails on the timeout instead."""
+    try:
+        return subprocess.run(
+            [helper, "play", device],
+            input=data,
+            capture_output=True,
+            timeout=PLAY_TIMEOUT,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        fail(f"play {device} did not finish within {PLAY_TIMEOUT} s")
+
+
+def read_samples(path):
+    data = open(path, "rb").read()
+    if len(data) % 2:
+        data = data[:-1]
+    return list(struct.unpack(f"<{len(data) // 2}h", data))
+
+
+def cmd_playback(helper, no_pw_play):
+    env = dict(os.environ)
+    shim = None
+    if no_pw_play:
+        # A PATH that has every tool the helper uses except pw-play, so spawning it fails the
+        # way it does on a machine where pw-play cannot play (an older one that cannot read
+        # stdin, for example). `which` proves the tool is really gone.
+        shim = tempfile.mkdtemp()
+        for tool in ("pw-dump", "pactl", "parec", "paplay"):
+            path = shutil.which(tool)
+            if not path:
+                fail(f"{tool} is not installed")
+            os.symlink(path, os.path.join(shim, tool))
+        env["PATH"] = shim
+        if shutil.which("pw-play", path=shim):
+            fail("pw-play is still reachable")
+
+    entries = run_json(helper, "outputs", env=env)
+    if not isinstance(entries, list) or any(
+        set(e) != {"id", "name", "virtual"}
+        or not isinstance(e["id"], str)
+        or not isinstance(e["name"], str)
+        or not isinstance(e["virtual"], bool)
+        for e in entries
+    ):
+        fail(f"invalid outputs: {entries!r}")
+    ids = {e["id"] for e in entries}
+    for sink in ("ci_sink", "ci_mic"):
+        if sink not in ids:
+            fail(f"outputs does not list the {sink} null sink: {entries}")
+    note(f"outputs OK: {entries}")
+
+    wav = play_wav()
+    # The error paths the app surfaces raw (speech.rs reports "the capture helper exited with
+    # {status}"): each must exit its documented code with exactly one stderr line and nothing
+    # on stdout. The WAV is checked before the graph, so a non-WAV exits 65 even for a device
+    # that exists; a valid WAV for a device not in the graph exits 2.
+    for data, device, code, why in (
+        (b"not a WAV", "ci_sink", 65, "a non-WAV"),
+        (wav, "no-such-sink", 2, "a device not in the graph"),
+    ):
+        result = run_play(helper, device, data, env)
+        if (
+            result.returncode != code
+            or result.stdout
+            or len(result.stderr.decode(errors="replace").splitlines()) != 1
+        ):
+            fail(
+                f"play of {why} must exit {code} with one stderr line and an empty stdout: "
+                f"exit {result.returncode}, stderr {result.stderr!r}, stdout {result.stdout!r}"
+            )
+    note("play error paths OK: exit 65 for a non-WAV, exit 2 for a device not in the graph")
+
+    # Real playback into ci_mic, the silent null sink — the Betty-sink shape (design.md: a null
+    # sink whose monitor stands in for the microphone the meeting app picks). Both monitors are
+    # recorded while the helper plays, so the clip is proven to reach the sink it was aimed at
+    # and only that sink: ci_sink is the default output and carries the players' tones, so a
+    # clip that lands there instead is a leak onto the person's speakers.
+    work = tempfile.mkdtemp()
+    files = {}
+    procs = {}
+    for sink in ("ci_mic", "ci_sink"):
+        files[sink] = open(os.path.join(work, f"{sink}.raw"), "wb")
+        procs[sink] = subprocess.Popen(
+            [
+                "parec", "--record", "--raw", "--format=s16le", "--rate=16000",
+                "--channels=1", f"--device={sink}.monitor",
+            ],
+            stdout=files[sink],
+            stderr=subprocess.DEVNULL,
+        )
+    try:
+        time.sleep(1)  # let both recorders open their streams
+        result = run_play(helper, "ci_mic", wav, env)
+        time.sleep(1)  # let the monitors deliver the last samples
+    finally:
+        for proc in procs.values():
+            proc.terminate()
+        for proc in procs.values():
+            proc.wait(timeout=EXIT_TIMEOUT)
+        for f in files.values():
+            f.close()
+    mic = whole_seconds_tail(read_samples(os.path.join(work, "ci_mic.raw")))
+    speakers = whole_seconds_tail(read_samples(os.path.join(work, "ci_sink.raw")))
+    got_tone = tone_amplitude(mic, PLAY_TONE)
+    got_leak = tone_amplitude(speakers, PLAY_TONE)
+    got_player = tone_amplitude(speakers, 440)  # zoom plays into ci_sink nonstop
+    note(
+        f"ci_mic.monitor: {len(mic)} samples, {PLAY_TONE} Hz amplitude {got_tone:.0f}; "
+        f"ci_sink.monitor: {len(speakers)} samples, {PLAY_TONE} Hz {got_leak:.0f}, "
+        f"440 Hz {got_player:.0f}"
+    )
+    err = result.stderr.decode(errors="replace")
+    print(f"--- helper stderr (play, no_pw_play={no_pw_play}) ---\n{err}\n---", flush=True)
+    if result.returncode != 0 or result.stdout:
+        fail(
+            f"play into ci_mic exited {result.returncode} with stdout {result.stdout!r}: {err!r}"
+        )
+    if got_tone < PRESENT_MIN:
+        fail(f"the {PLAY_TONE} Hz clip did not reach the ci_mic monitor it was aimed at")
+    if got_player < PRESENT_MIN:
+        fail("ci_sink.monitor carries no player tone, so the leak check below proves nothing")
+    if got_leak > ABSENT_MAX:
+        fail(
+            f"the clip played on ci_sink, the default output, instead of only ci_mic "
+            f"({PLAY_TONE} Hz amplitude {got_leak:.0f})"
+        )
+    if no_pw_play and "played with paplay" not in err:
+        fail(f"pw-play was removed, so the paplay fallback must play the clip: {err!r}")
+    backend = "paplay fallback" if "played with paplay" in err else "pw-play"
+    print(f"::notice::play OK: backend={backend}", flush=True)
+
+
 def read_json_line(proc, deadline):
     while time.time() < deadline:
         line = proc.stdout.readline()
@@ -255,6 +420,8 @@ def main(argv):
         cmd_capture(*argv[1:5], no_pw_record=argv[5:] == ["--no-pw-record"])
     elif argv[:1] == ["detect"] and len(argv) == 2:
         cmd_detect(argv[1])
+    elif argv[:1] == ["playback"] and len(argv) in (2, 3):
+        cmd_playback(argv[1], no_pw_play=argv[2:] == ["--no-pw-play"])
     else:
         fail(__doc__)
 

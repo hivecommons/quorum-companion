@@ -3,8 +3,9 @@
 # pipewire-pulse started here, with a null sink standing in for the speakers. Run it inside
 # `dbus-run-session --`. Usage: linux-capture-smoke.sh <path to quorum-capture>
 #
-# What is real: PipeWire, WirePlumber, pipewire-pulse, the pw-dump / pw-record / pactl / parec
-# tools, the helper binary, and the audio data (two sine tones played by two processes).
+# What is real: PipeWire, WirePlumber, pipewire-pulse, the pw-dump / pw-record / pw-play /
+# pactl / parec / paplay tools, the helper binary, and the audio data (two sine tones played by
+# two processes, plus the WAV `play` renders into a sink).
 # What is not: there is no sound card and no actual meeting app. The tone players are copies of
 # `pacat` named zoom and slack, so PipeWire tags their streams application.process.binary=zoom
 # and slack, which is how the helper recognises a meeting app.
@@ -124,6 +125,12 @@ py capture "$helper" slack 1000 440
 echo "::endgroup::"
 echo "::group::capture zoom with pw-record removed (parec fallback)"
 py capture "$helper" zoom 440 1000 --no-pw-record
+echo "::endgroup::"
+echo "::group::playback (outputs, play error paths, play into the ci_mic null sink)"
+py playback "$helper"
+echo "::endgroup::"
+echo "::group::playback with pw-play removed (paplay fallback)"
+py playback "$helper" --no-pw-play
 echo "::endgroup::"
 echo "::group::detect"
 # The recorder is the zoom copy of pacat again, in record mode; the unrecognized one is a copy
