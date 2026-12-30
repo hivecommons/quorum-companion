@@ -152,6 +152,8 @@ holds the tag until it is fixed.
      gh run list --repo hivecommons/quorum-companion --workflow "$w" \
        --event schedule --limit 1
    done
+   gh run list --repo hivecommons/quorum-companion \
+     --workflow scheduled-run-alert.yml --event schedule --limit 1
    ```
 
    A weekly liveness job in the same workflow also opens a "Scheduled … runs
@@ -160,7 +162,13 @@ holds the tag until it is fixed.
    ([#494](https://github.com/hivecommons/quorum-companion/issues/494)). For
    the three workflows listed above, treat that issue, or an empty listing,
    like a red run; for the cask drift, dogfood overdue and hive certificate
-   chain checks it does not hold a cut.
+   chain checks it does not hold a cut. The alert workflow is watched too:
+   the dogfood overdue check opens a "Scheduled Scheduled run alert runs
+   have stopped" issue when the alert workflow is disabled or its newest
+   scheduled run is more than 14 days old
+   ([#516](https://github.com/hivecommons/quorum-companion/issues/516));
+   an empty listing for it means the alerts above are not running, so treat
+   it like a red rehearsal.
 
    Fix a failed run before tagging. A workflow that lists no run has not been
    rehearsed on schedule yet. Of the three, only `release.yml` can be run by

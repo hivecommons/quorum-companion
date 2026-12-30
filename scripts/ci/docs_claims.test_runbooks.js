@@ -319,11 +319,21 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
     assert.ok(name !== null, `${file} declares no name`);
     return name[1];
   });
+  // The alert cannot name itself in its own workflow_run trigger (GitHub rejects the file), so
+  // the dogfood overdue check asserts its liveness instead (#516).
+  const self = alert.match(/^name: (.+)$/m);
+  assert.ok(self !== null, ".github/workflows/scheduled-run-alert.yml declares no name");
   assert.deepStrictEqual(
     watched[1].split(", "),
     [...loop[1].split(" ").map((file) => file.replace(/\.yml$/, "")), ...checks],
     "the scheduled-run alert must watch release-cut.md's \"Before you cut\" list and the " +
       "scheduled checks"
+  );
+  const dogfood = read(".github/workflows/dogfood-cycle-overdue.yml");
+  assert.ok(
+    dogfood.includes(`ALERT: ${self[1]}`) && /^ +actions: read$/m.test(dogfood),
+    "dogfood-cycle-overdue.yml no longer asserts the scheduled-run alert workflow is active " +
+      "with a recent scheduled run (#516), or lost the `actions: read` permission it needs"
   );
   assert.match(
     alert,
