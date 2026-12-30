@@ -190,6 +190,35 @@ pub fn set_token(hive_url: &str, token: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// The fresh-install defaults are declared twice — the serde defaults govern a settings
+    /// file written before a field existed (its key is missing, so the format's default fills
+    /// it in), `unconfigured()` governs a fresh install and a damaged file (#360) — and
+    /// nothing tied the two together: the `..Settings::default()` spread absorbs a new field
+    /// without a compile error, so an on-by-default toggle forgotten in `unconfigured()`
+    /// makes a fresh install and an upgrade silently disagree, the divergence #360 was filed
+    /// to keep observable. This is the tie (#566): serialize `unconfigured()` as the file
+    /// format does, reduce it to the empty object a file written before every field looks
+    /// like, read it back — which is the serde defaults — and the two must be equal, with
+    /// no hand-written per-field assert to remember to extend.
+    #[test]
+    fn the_serde_defaults_and_the_fresh_install_defaults_agree() {
+        let mut file = serde_json::to_value(unconfigured())
+            .unwrap()
+            .as_object()
+            .expect("a struct serializes to a JSON object")
+            .clone();
+        // Every key a settings file written before a field existed lacks.
+        file.clear();
+        let read: Settings = serde_json::from_value(serde_json::Value::Object(file)).unwrap();
+        assert_eq!(
+            read,
+            unconfigured(),
+            "the file format's defaults and the fresh-install defaults disagree: a fresh \
+             install and an upgrade over an existing settings.json silently get different \
+             settings"
+        );
+    }
+
     #[test]
     fn settings_round_trip_and_default() {
         let dir = std::env::temp_dir().join(format!("qc-settings-{}", std::process::id()));
