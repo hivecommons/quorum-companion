@@ -142,9 +142,7 @@ fn threshold_note_for(value: Option<&str>) -> Option<String> {
     let effective = parse_threshold(Some(raw));
     let honored = raw.trim().parse::<f32>().is_ok_and(|v| v == effective);
     (!honored).then(|| {
-        format!(
-            "{THRESHOLD_ENV} is {raw:?}, which cannot be used as set; running with {effective}"
-        )
+        format!("{THRESHOLD_ENV} is {raw:?}, which cannot be used as set; running with {effective}")
     })
 }
 
