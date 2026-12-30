@@ -23,8 +23,10 @@
 use nnnoiseless::DenoiseState;
 use silero_vad_crs::SileroVad;
 
-/// The companion's audio rate, the rate the helpers emit and the contract expects.
-pub const SAMPLE_RATE_HZ: usize = 16_000;
+/// The companion's audio rate, the rate the helpers emit and the contract expects: read from
+/// `capture/common`'s `TARGET_RATE` rather than restated, so the filter's high-pass corner, VAD
+/// windows and RNNoise frame math follow a rate change.
+pub const SAMPLE_RATE_HZ: usize = quorum_capture_common::TARGET_RATE as usize;
 /// Silero's window at 16 kHz: 512 samples (32 ms). The barge-in trigger (barge.rs) scores the
 /// same window.
 pub const VAD_WINDOW: usize = 512;

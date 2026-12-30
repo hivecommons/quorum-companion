@@ -5,11 +5,14 @@
 //! mono s16le PCM. The chunker groups each channel's PCM into chunks of `CHUNK_BYTES`, the unit
 //! of `POST /api/companion/meetings/{id}/audio`.
 
-use quorum_capture_common::{CHANNEL_CALL, CHANNEL_MIC};
+use quorum_capture_common::{CHANNEL_CALL, CHANNEL_MIC, TARGET_RATE};
 use std::io::{self, Read};
 
-/// One second of 16 kHz mono 16-bit audio.
-pub const CHUNK_BYTES: usize = 32_000;
+/// Bytes per sample in the stream's s16le PCM.
+const BYTES_PER_SAMPLE: usize = std::mem::size_of::<i16>();
+/// One second of mono 16-bit audio at the companion's rate, so the chunk follows the rate the
+/// helpers resample to instead of restating it.
+pub const CHUNK_BYTES: usize = TARGET_RATE as usize * BYTES_PER_SAMPLE;
 /// The largest frame the helper may send; anything bigger means the stream is corrupt.
 pub const MAX_FRAME_BYTES: usize = 1 << 20;
 const HEADER_BYTES: usize = 5;
@@ -133,6 +136,16 @@ mod tests {
         assert_eq!(c.flush(), None);
         c.push(&[9]);
         assert_eq!(c.flush(), None);
+    }
+
+    #[test]
+    fn chunk_is_the_documented_one_second() {
+        // The upload contract (design.md, "Streaming to the hive") fixes the chunk at one
+        // second, 32,000 bytes of 16 kHz mono s16le. `CHUNK_BYTES` is derived from the rate now,
+        // so this pins the number the hive-side check and the docs name: a rate change must
+        // surface here and in the docs, not pass silently.
+        assert_eq!(CHUNK_BYTES, 32_000);
+        assert_eq!(CHUNK_BYTES, TARGET_RATE as usize * BYTES_PER_SAMPLE);
     }
 
     #[test]
