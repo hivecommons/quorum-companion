@@ -69,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           # The names of the watched workflows, one per line: the `workflows:` list above. This
           # workflow is not on either list: a workflow_run trigger cannot name its own workflow, and
-          # the dogfood overdue check asserts this workflow's liveness instead (#516).
+          # the dogfood overdue check asserts this workflow runs and passes instead (#516).
           WATCHED: |
             release
             ci

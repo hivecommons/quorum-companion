@@ -168,7 +168,10 @@ holds the tag until it is fixed.
    scheduled run is more than 14 days old
    ([#516](https://github.com/hivecommons/quorum-companion/issues/516));
    an empty listing for it means the alerts above are not running, so treat
-   it like a red rehearsal.
+   it like a red rehearsal. The same check opens a "Scheduled Scheduled run
+   alert run is failing" issue when the newest completed scheduled run of the
+   alert workflow failed, and closes it once one passes; treat that, or a
+   failed run in the listing, the same way.
 
    Fix a failed run before tagging. A workflow that lists no run has not been
    rehearsed on schedule yet. Of the three, only `release.yml` can be run by

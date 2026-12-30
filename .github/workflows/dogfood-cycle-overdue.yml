@@ -15,6 +15,9 @@ name: Dogfood cycle overdue check
 # the alert workflow itself, so a disabled or schedule-less alert would stay
 # silent. The step asserts it is active with a scheduled run on the default
 # branch no older than 14 days, and keeps one "stopped" issue while that is false.
+# It also reads how the newest completed scheduled run ended, and keeps one "failing"
+# issue while that is a failure: the alert cannot name itself in its own trigger, so
+# its own red run would otherwise open nothing.
 
 on:
   schedule:
@@ -122,7 +125,7 @@ jobs:
             echo "Items already labelled or not yet overdue need no action and are not listed."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Check the scheduled run alert still runs
+      - name: Check the scheduled run alert still runs and passes
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -130,6 +133,20 @@ jobs:
           ALERT: Scheduled run alert
         run: |
           set -euo pipefail
+          # Keeps one issue titled $1 open while the body $2 is non-empty; closes it with the
+          # comment $3 once the body is empty.
+          track() {
+            local number
+            number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author \
+              | jq -r --arg title "$1" '.[] | select(.title == $title and .author.login == "app/github-actions") | .number' | head -n 1)"
+            if [ -z "$2" ]; then
+              [ -z "$number" ] || gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "$3"
+            elif [ -n "$number" ]; then
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$2"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$1" --body "$2"
+            fi
+          }
           branch="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
           id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows" --jq '.workflows[]' \
             | jq -rs --arg n "$ALERT" '[.[] | select(.name == $n)] | .[0].id // ""')"
@@ -148,16 +165,25 @@ jobs:
               detail="its last scheduled run was ${last}"
             fi
           fi
-          title="Scheduled ${ALERT} runs have stopped"
-          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number,title,author \
-            | jq -r --arg title "$title" '.[] | select(.title == $title and .author.login == "app/github-actions") | .number' | head -n 1)"
-          if [ -z "$detail" ]; then
-            [ -z "$number" ] || gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "A scheduled run is recent again."
-            exit 0
+          body=""
+          if [ -n "$detail" ]; then
+            body="$(printf 'The weekly scheduled run of %s has stopped: %s.\n\nNo scheduled run means the alert for every other scheduled workflow is gone, and no failed run exists to alert on. Check that the workflow is enabled in the Actions tab and still has a `schedule` trigger. See runbooks/release-cut.md, "Before you cut".\n' "$ALERT" "$detail")"
           fi
-          body="$(printf 'The weekly scheduled run of %s has stopped: %s.\n\nNo scheduled run means the alert for every other scheduled workflow is gone, and no failed run exists to alert on. Check that the workflow is enabled in the Actions tab and still has a `schedule` trigger. See runbooks/release-cut.md, "Before you cut".\n' "$ALERT" "$detail")"
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
+          track "Scheduled ${ALERT} runs have stopped" "$body" "A scheduled run is recent again."
+
+          # The conclusions are the ones the alert itself opens and closes on: any other, such as
+          # a cancelled run, says nothing either way.
+          [ -n "$id" ] || exit 0
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${id}/runs?branch=${branch}&event=schedule&status=completed&per_page=1" \
+            --jq '.workflow_runs[0] // empty | "\(.conclusion) \(.html_url)"')"
+          conclusion="${run%% *}"
+          url="${run#* }"
+          title="Scheduled ${ALERT} run is failing"
+          case "$conclusion" in
+            success)
+              track "$title" "" "Passed again: ${url}"
+              ;;
+            failure|timed_out|startup_failure)
+              track "$title" "$(printf 'The weekly scheduled run of %s ended as %s: %s\n\nUntil it passes, a scheduled workflow that stops running may raise no issue. See runbooks/release-cut.md, "Before you cut".\n' "$ALERT" "$conclusion" "$url")" ""
+              ;;
+          esac

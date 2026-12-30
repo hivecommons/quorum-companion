@@ -335,6 +335,12 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
     "dogfood-cycle-overdue.yml no longer asserts the scheduled-run alert workflow is active " +
       "with a recent scheduled run (#516), or lost the `actions: read` permission it needs"
   );
+  assert.ok(
+    dogfood.includes('title="Scheduled ${ALERT} run is failing"') &&
+      before.replace(/\s+/g, " ").includes(`"Scheduled ${self[1]} run is failing" issue`),
+    "dogfood-cycle-overdue.yml and release-cut.md must both name the issue a failed scheduled " +
+      "run of the alert workflow opens (#516)"
+  );
   assert.match(
     alert,
     /github\.event\.workflow_run\.event == 'schedule'/,

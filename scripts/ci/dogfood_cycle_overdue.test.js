@@ -4,7 +4,10 @@
 // let whoever wrote the line forge further workflow commands in the run log (#384). The test
 // extracts the workflow's planning script and runs it on fixture issues, so it exercises the
 // same code the runner executes. Run with `node --test scripts/ci/dogfood_cycle_overdue.test.js`
-// from the repository root; it needs only Node and python3, no build.
+// from the repository root; it needs only Node, python3 and jq, no build.
+//
+// It also runs the step that watches the scheduled-run alert workflow (#516), against a stub
+// `gh` that serves fixtures and records the issue commands the step issues.
 "use strict";
 
 const { test } = require("node:test");
@@ -127,4 +130,134 @@ test("the workflow echoes the plan's detail field inside its ::warning command",
     /::warning title=#\$n::[^\n]*\$\{detail\}/,
     "the nodate warning no longer echoes the plan's ${detail} field",
   );
+});
+
+const ALERT_STEP = "Check the scheduled run alert still runs and passes";
+const STOPPED = "Scheduled Scheduled run alert runs have stopped";
+const FAILING = "Scheduled Scheduled run alert run is failing";
+
+// The step's `run: |` script, dedented; it is the last step of the workflow's only job.
+function alertScript() {
+  const lines = workflow.split("\n");
+  const step = lines.findIndex((line) => line.trim() === `- name: ${ALERT_STEP}`);
+  assert.ok(step !== -1, `the workflow no longer has a step named "${ALERT_STEP}"`);
+  const start = lines.findIndex((line, i) => i > step && line.trim() === "run: |");
+  assert.ok(start !== -1, "the step no longer runs an inline script");
+  const base = lines[start + 1].match(/^ */)[0].length;
+  const end = lines.findIndex((line, i) => i > start && line.trim() !== "" && line.search(/\S/) < base);
+  return lines
+    .slice(start + 1, end === -1 ? undefined : end)
+    .map((line) => line.slice(base))
+    .join("\n");
+}
+
+// Stands in for `gh`: answers the API paths the step reads from $FIXTURES, applying --jq with
+// the real jq, and appends each issue-changing command to $FIXTURES/calls as a JSON line.
+const GH_STUB = `#!/usr/bin/env node
+const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+const fixture = JSON.parse(fs.readFileSync(process.env.FIXTURES + "/state.json", "utf8"));
+if (args[0] === "issue" && args[1] === "list") {
+  process.stdout.write(JSON.stringify(fixture.issues));
+} else if (args[0] === "issue") {
+  fs.appendFileSync(process.env.FIXTURES + "/calls", JSON.stringify(args.slice(1)) + "\\n");
+} else {
+  const url = new URL(args.find((a) => a.startsWith("repos/")), "https://api.invalid/");
+  let reply;
+  if (url.pathname === "/repos/o/r") reply = { default_branch: "main" };
+  else if (url.pathname.endsWith("/actions/workflows")) reply = { workflows: fixture.workflows };
+  else if (url.pathname.endsWith("/runs")) {
+    const q = url.searchParams;
+    if (q.get("event") !== "schedule" || q.get("branch") !== "main") process.exit(9);
+    const done = q.get("status") === "completed";
+    reply = { workflow_runs: fixture.runs.filter((r) => !done || r.conclusion).slice(0, 1) };
+  } else reply = fixture.workflows.find((w) => url.pathname.endsWith("/" + w.id));
+  const filter = args[args.indexOf("--jq") + 1];
+  process.stdout.write(execFileSync("jq", ["-r", filter], { input: JSON.stringify(reply) }));
+}
+`;
+
+// Runs the step on the given runs (newest first) and open issue titles; returns the issue
+// commands it issued.
+function watchAlert({ runs, open = [], state = "active", exists = true }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "alert-watch-"));
+  try {
+    fs.writeFileSync(path.join(dir, "gh"), GH_STUB, { mode: 0o755 });
+    fs.writeFileSync(
+      path.join(dir, "state.json"),
+      JSON.stringify({
+        runs,
+        workflows: exists ? [{ id: 7, name: "Scheduled run alert", state }] : [],
+        issues: open.map((title, i) => ({
+          number: i + 1,
+          title,
+          author: { login: "app/github-actions" },
+        })),
+      }),
+    );
+    const run = spawnSync("bash", ["-c", alertScript()], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+        FIXTURES: dir,
+        GITHUB_REPOSITORY: "o/r",
+        ALERT: "Scheduled run alert",
+      },
+    });
+    assert.equal(run.status, 0, `the step failed:\n${run.stderr}`);
+    const calls = path.join(dir, "calls");
+    if (!fs.existsSync(calls)) return [];
+    return fs.readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function alertRun(conclusion, daysAgo = 5) {
+  const created = new Date(Date.now() - daysAgo * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
+  return { conclusion, created_at: created, html_url: `https://example.invalid/${daysAgo}` };
+}
+
+const argOf = (call, flag) => call[call.indexOf(flag) + 1];
+
+test("a failed scheduled run of the alert workflow opens one issue, then comments on it", () => {
+  for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
+    const runs = [alertRun(conclusion)];
+    const opened = watchAlert({ runs });
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0][0], "create");
+    assert.equal(argOf(opened[0], "--title"), FAILING);
+    assert.match(argOf(opened[0], "--body"), new RegExp(`ended as ${conclusion}: https://`));
+
+    const again = watchAlert({ runs, open: [FAILING] });
+    assert.deepEqual(again.map((c) => c.slice(0, 2)), [["comment", "1"]]);
+  }
+});
+
+test("a passing scheduled run of the alert workflow closes the issue, or does nothing", () => {
+  const runs = [alertRun("success"), alertRun("failure", 12)];
+  assert.deepEqual(watchAlert({ runs }), []);
+  const closed = watchAlert({ runs, open: [FAILING] });
+  assert.deepEqual(closed.map((c) => c.slice(0, 2)), [["close", "1"]]);
+});
+
+test("an unfinished run does not hide the failed one before it, and a cancelled run is neutral", () => {
+  const pending = watchAlert({ runs: [alertRun(null, 0), alertRun("failure", 7)] });
+  assert.deepEqual(pending.map((c) => argOf(c, "--title")), [FAILING]);
+  assert.deepEqual(watchAlert({ runs: [alertRun("cancelled")], open: [FAILING] }), []);
+});
+
+test("a stopped alert workflow still opens the stopped issue, and a recent run closes it", () => {
+  const titles = (calls) => calls.map((c) => argOf(c, "--title"));
+  assert.deepEqual(titles(watchAlert({ runs: [], exists: false })), [STOPPED]);
+  assert.deepEqual(titles(watchAlert({ runs: [] })), [STOPPED]);
+  assert.deepEqual(titles(watchAlert({ runs: [alertRun("success", 15)] })), [STOPPED]);
+  assert.deepEqual(
+    titles(watchAlert({ runs: [alertRun("success")], state: "disabled_inactivity" })),
+    [STOPPED],
+  );
+  const closed = watchAlert({ runs: [alertRun("success")], open: [STOPPED] });
+  assert.deepEqual(closed.map((c) => c.slice(0, 2)), [["close", "1"]]);
 });
