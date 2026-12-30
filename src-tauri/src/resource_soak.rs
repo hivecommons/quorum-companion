@@ -449,45 +449,60 @@ fn capture_soak() {
 /// cost rests on. "Every configuration" spans the filter and smart-turn toggles only: the
 /// hook below passes `transcribe_locally` as `false` because the soak runs the audio route,
 /// the only route that arms the hook at all (#540).
-#[test]
-fn every_configuration_keeps_the_capture_invariants() {
-    for filter in [false, true] {
-        for smart_turn in [false, true] {
-            let (tx, rx) = mpsc::sync_channel(turn::QUEUE);
-            let early = turn::hook(smart_turn, false, tx);
-            let mut path = SoakPath::new(
-                FilterConfig::from_settings(filter, DEFAULT_VAD_THRESHOLD),
-                early,
-            );
-            let mut call = ChannelAudio::synthetic(0x5eed_c0de, 0);
-            let mut mic = ChannelAudio::synthetic(0x5eed_1dea, CYCLE_MS / 2);
-            for _ in 0..10 * (1000 / STEP_MS) {
-                path.push(Channel::Call, &call.step());
-                path.push(Channel::Mic, &mic.step());
-            }
-            let mut hints = 0usize;
-            while rx.try_recv().is_ok() {
-                hints += 1;
-            }
-            path.finish();
-            for channel in [Channel::Call, Channel::Mic] {
-                // Ten seconds per channel: 320,000 bytes in, 320,000 out, ten chunks.
-                assert_eq!(path.bytes_in[&channel], 10 * SECOND_SAMPLES * 2);
-                assert_eq!(path.bytes_out[&channel], path.bytes_in[&channel]);
-            }
-            assert_eq!(path.chunks, 20, "ten one-second chunks per channel");
-            if smart_turn && !filter {
-                // On the in-code source the gate fires only with the filter off: Silero
-                // rejects the formant speech, so a filter-on run sends it as digital silence
-                // and the gate stays quiet. That is why the measurement itself runs on TTS
-                // audio through the filter, where `capture_soak` asserts the hint floor.
-                assert!(
-                    hints >= 2,
-                    "the gate must fire on the raw synthetic speech (got {hints} hints in 10 s)"
-                );
-            }
-        }
+fn assert_capture_invariants(filter: bool, smart_turn: bool) {
+    let (tx, rx) = mpsc::sync_channel(turn::QUEUE);
+    let early = turn::hook(smart_turn, false, tx);
+    let mut path = SoakPath::new(
+        FilterConfig::from_settings(filter, DEFAULT_VAD_THRESHOLD),
+        early,
+    );
+    let mut call = ChannelAudio::synthetic(0x5eed_c0de, 0);
+    let mut mic = ChannelAudio::synthetic(0x5eed_1dea, CYCLE_MS / 2);
+    for _ in 0..10 * (1000 / STEP_MS) {
+        path.push(Channel::Call, &call.step());
+        path.push(Channel::Mic, &mic.step());
     }
+    let mut hints = 0usize;
+    while rx.try_recv().is_ok() {
+        hints += 1;
+    }
+    path.finish();
+    for channel in [Channel::Call, Channel::Mic] {
+        // Ten seconds per channel: 320,000 bytes in, 320,000 out, ten chunks.
+        assert_eq!(path.bytes_in[&channel], 10 * SECOND_SAMPLES * 2);
+        assert_eq!(path.bytes_out[&channel], path.bytes_in[&channel]);
+    }
+    assert_eq!(path.chunks, 20, "ten one-second chunks per channel");
+    if smart_turn && !filter {
+        // On the in-code source the gate fires only with the filter off: Silero
+        // rejects the formant speech, so a filter-on run sends it as digital silence
+        // and the gate stays quiet. That is why the measurement itself runs on TTS
+        // audio through the filter, where `capture_soak` asserts the hint floor.
+        assert!(
+            hints >= 2,
+            "the gate must fire on the raw synthetic speech (got {hints} hints in 10 s)"
+        );
+    }
+}
+
+#[test]
+fn every_configuration_keeps_the_capture_invariants_plain() {
+    assert_capture_invariants(false, false);
+}
+
+#[test]
+fn every_configuration_keeps_the_capture_invariants_smart_turn_only() {
+    assert_capture_invariants(false, true);
+}
+
+#[test]
+fn every_configuration_keeps_the_capture_invariants_filter_only() {
+    assert_capture_invariants(true, false);
+}
+
+#[test]
+fn every_configuration_keeps_the_capture_invariants_filter_and_smart_turn() {
+    assert_capture_invariants(true, true);
 }
 
 /// The smart-turn configuration really scores: the gate's pauses reach the worker and the
