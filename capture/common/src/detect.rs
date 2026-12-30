@@ -101,7 +101,7 @@ pub struct DetectLine {
 }
 
 /// The string at `key`, or `None` when the key is absent or not a string.
-fn str_field(value: &Value, key: &str) -> Option<&str> {
+fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(|v| v.as_str())
 }
 
@@ -113,9 +113,15 @@ impl DetectLine {
     pub fn parse(line: &str) -> Option<DetectLine> {
         let value = serde_json::from_str::<Value>(line).ok()?;
         let kind = EventKind::from_wire_name(value.get("event")?.as_str()?)?;
-        let bundle_id = str_field(&value, "bundle_id").unwrap_or_default().to_string();
+        let bundle_id = str_field(&value, "bundle_id")
+            .unwrap_or_default()
+            .to_string();
         let app = str_field(&value, "app").map(str::to_string);
-        Some(DetectLine { kind, bundle_id, app })
+        Some(DetectLine {
+            kind,
+            bundle_id,
+            app,
+        })
     }
 
     /// The line again, as the helper wrote it: what the host passes to the window.
@@ -354,7 +360,10 @@ mod tests {
         let line = DetectLine::parse(r#"{"event": "unrecognized_app"}"#).expect("parses");
         assert_eq!(line.kind, EventKind::UnrecognizedApp);
         assert_eq!(line.bundle_id, "");
-        assert_eq!(line.to_json().to_string(), r#"{"bundle_id":"","event":"unrecognized_app"}"#);
+        assert_eq!(
+            line.to_json().to_string(),
+            r#"{"bundle_id":"","event":"unrecognized_app"}"#
+        );
         // A call line without an app parses with the app absent, not wrong.
         let no_app = r#"{"event": "call_started", "bundle_id": "zoom"}"#;
         let line = DetectLine::parse(no_app).expect("parses");

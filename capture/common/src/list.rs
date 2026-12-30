@@ -28,6 +28,9 @@ mod tests {
             entry_json("zoom.exe", "zoom", "Zoom", true).to_string(),
             r#"{"app":"zoom","bundle_id":"zoom.exe","in_call":true,"name":"Zoom"}"#
         );
-        assert_eq!(entry_json("slack", "slack", "Slack", false)["in_call"], false);
+        assert_eq!(
+            entry_json("slack", "slack", "Slack", false)["in_call"],
+            false
+        );
     }
 }

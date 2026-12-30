@@ -1144,7 +1144,10 @@ mod tests {
         // (quorum-capture-common's detect module), so this parses what `CallEvent::to_json`
         // writes and hands the window the event under the kebab-case name it listens for —
         // not a string the two sides could drift apart on.
-        let produced = CallEvent::Started { key: "zoom", app: "zoom" };
+        let produced = CallEvent::Started {
+            key: "zoom",
+            app: "zoom",
+        };
         let started = produced.to_json().to_string();
         let event = DetectLine::parse(&started).expect("a call line parses");
         assert_eq!(event.kind, EventKind::CallStarted);
