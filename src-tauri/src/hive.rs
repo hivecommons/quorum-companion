@@ -345,9 +345,11 @@ impl Hive {
 
     /// POST /api/companion/meetings/{id}/turn: a predicted end of turn, additive in
     /// `quorum.contract/v1.x`. The companion's smart-turn hook (turn.rs) sends it when a
-    /// speaker's pause reached the early window and the model scored the turn complete.
-    /// `seq` is the number of chunks the companion had pushed on that channel when the pause
-    /// was detected, so the hive can place the hint against its own chunk sequence;
+    /// speaker's pause reached the early window and the model scored the turn complete, and
+    /// only from a session that uploads audio: a local-transcription session sends text
+    /// segments and no chunks, holds no sequence `seq` could name, and never sends this
+    /// (#540). `seq` is the number of chunks the companion had pushed on that channel when
+    /// the pause was detected, so the hive can place the hint against its own chunk sequence;
     /// `probability` is the model's score. A hive that predates the signal answers 404, which
     /// the companion takes as "not supported" and stops sending; older hives are unchanged.
     pub fn turn(

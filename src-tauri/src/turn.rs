@@ -12,10 +12,14 @@
 //! the audio itself is untouched.
 //!
 //! The whole stage sits behind the Settings toggle `smart_turn`, off by default: the consented
-//! real-fixture scorecard on quorum-companion#148 governs enabling it. Whenever the model or its
-//! ONNX Runtime cannot load, a scoring call fails, or the hive refuses the signal, no signal is
-//! sent and the turn ends at the usual pause, exactly as with the toggle off: the previous
-//! RMS/silence behavior is both the default and the fallback. The signal itself is additive
+//! real-fixture scorecard on quorum-companion#148 governs enabling it. It is armed only when the
+//! session uploads audio: with `transcribe_locally` also on, no audio chunk is ever sent (the
+//! hive receives text segments), the companion itself cuts and transcribes each utterance, and
+//! the hint's `seq` — a count of pushed audio chunks — would name a sequence the hive does not
+//! hold (#540), so the hook is not built at all and no signal is sent in that mode. Whenever the
+//! model or its ONNX Runtime cannot load, a scoring call fails, or the hive refuses the signal,
+//! no signal is sent and the turn ends at the usual pause, exactly as with the toggle off: the
+//! previous RMS/silence behavior is both the default and the fallback. The signal itself is additive
 //! (`quorum.contract/v1.x`): a route older hives do not know, which answer 404, after which the
 //! companion stops sending it for the session, so nothing changes for them.
 
@@ -150,10 +154,18 @@ impl EarlyTurn {
     }
 }
 
-/// The hook for a session: `None` unless the person turned smart-turn on, so the off state (the
-/// default) runs nothing at all in the capture path and sends nothing on the wire.
-pub fn hook(enabled: bool, tx: SyncSender<TurnHint>) -> Option<EarlyTurn> {
-    enabled.then(|| EarlyTurn::new(tx))
+/// The hook for a session: `None` unless the person turned smart-turn on and the session uploads
+/// audio (`transcribe_locally` off), so the off states (the defaults) run nothing at all in the
+/// capture path and send nothing on the wire. A local-transcription session sends text segments,
+/// no audio chunks, so the hive holds no chunk sequence the hint's `seq` could name — and the
+/// companion itself cuts and transcribes the utterances there, so there is no audio finalization
+/// the signal could move earlier (#540).
+pub fn hook(
+    smart_turn: bool,
+    transcribe_locally: bool,
+    tx: SyncSender<TurnHint>,
+) -> Option<EarlyTurn> {
+    (smart_turn && !transcribe_locally).then(|| EarlyTurn::new(tx))
 }
 
 /// One channel's pause gate: quorum's segmenter rule (which frame is speech, when an utterance
@@ -453,9 +465,22 @@ mod tests {
     #[test]
     fn nothing_runs_when_the_setting_is_off() {
         let (tx, _rx) = mpsc::sync_channel(QUEUE);
-        assert!(hook(false, tx).is_none());
+        assert!(hook(false, false, tx).is_none());
         let (tx, _rx) = mpsc::sync_channel(QUEUE);
-        assert!(hook(true, tx).is_some());
+        assert!(hook(true, false, tx).is_some());
+    }
+
+    #[test]
+    fn a_local_transcription_session_never_arms_the_hook() {
+        // #540: with local transcription on the session sends text segments, not audio chunks,
+        // so the hive holds no chunk sequence the hint's seq could name — and the companion
+        // itself cuts and transcribes the utterances, so there is no audio finalization the
+        // signal could move earlier. "No signal" is the same fallback every other unavailable
+        // case already defines.
+        let (tx, _rx) = mpsc::sync_channel(QUEUE);
+        assert!(hook(true, true, tx).is_none());
+        let (tx, _rx) = mpsc::sync_channel(QUEUE);
+        assert!(hook(false, true, tx).is_none());
     }
 
     #[test]

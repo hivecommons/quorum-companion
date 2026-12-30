@@ -25,6 +25,8 @@ A missing prerequisite is a property of the hive, not a defect of the build unde
 5. Failure that is not a false end: if the model or its runtime cannot load, or a score fails, the turn ends at the usual pause exactly as with the toggle off (the diagnostics log may carry one `score smart-turn` line). That is fail-open behaviour, not a defect; record it under Notes.
 6. Turn the toggle off again afterwards.
 
+Smart-turn does nothing under local transcription (#540): the two toggles are independent, but with **Transcribe on this computer and send text, not audio** also on, the session sends text segments and no audio chunks — the hint's `seq` counts audio chunks, so it would name a sequence the hive does not hold, and the companion itself cuts and transcribes each utterance, so there is no audio finalization to move earlier. The hook is not armed in that mode and no turn signal is posted; lines close at the local segmenter's own pauses. That is the designed behaviour, not a failure. Verify smart-turn with local transcription off.
+
 ## Local transcription ("Transcribe on this computer and send text, not audio")
 
 1. Hive first: the hive must be v6.363.0 or later and its quorum must run `QUORUM_COMPANION_TEXT_SEGMENTS` on — set `QUORUM_COMPANION_TEXT_SEGMENTS=true` on the hive and restart it (table above). On a hive without either, every segment is refused with a warning in the window and one `capability` line (`text segment`) is written; the meeting gets no transcript from this person, because you asked for no audio to leave your computer and nothing short of upgrading the hive or turning the quorum flag on fixes it. That is the documented hive limitation ([runbooks/feature-missing.md](../runbooks/feature-missing.md)), not a defect of the build.

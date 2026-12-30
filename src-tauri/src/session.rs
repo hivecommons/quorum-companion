@@ -227,12 +227,13 @@ pub(crate) fn start_blocking(
     menubar::set_listening(&app, true);
     let _ = app.emit("session-started", view.clone());
 
-    // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on. The
-    // default is off and the consented scorecard on quorum-companion#148 governs enabling
-    // it; the worker loads the model on its own thread, so a slow or failed load never delays
-    // the capture, and the audio path is the same either way.
+    // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on and the
+    // session uploads audio: with local transcription on, the hint's seq would name audio
+    // chunks never sent (#540). The consented scorecard on quorum-companion#148 governs
+    // enabling it; the worker loads the model on its own thread, so a slow or failed load
+    // never delays the capture, and the audio path is the same either way.
     let (turn_tx, turn_rx) = mpsc::sync_channel(turn::QUEUE);
-    let early_turn = turn::hook(saved.smart_turn, turn_tx);
+    let early_turn = turn::hook(saved.smart_turn, saved.transcribe_locally, turn_tx);
     if early_turn.is_some() {
         spawn_turn(
             app.clone(),
