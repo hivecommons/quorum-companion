@@ -234,6 +234,33 @@ test("CONTRIBUTING's cargo-audit paragraph matches what cargo-audit.yml does", (
       "the two together"
   );
 
+  // The verdict the paragraph describes denies unmaintained advisories too, with the one accept
+  // on record — the end-of-life zvariant/zbus_names/zvariant_derive line (#603) — ignored by
+  // advisory ID in the audit command. Pin both: without the denial the weekly leg sees
+  // unmaintained advisories only by omission (the blindness #603 filed), and an ignore left in
+  // place after its crate was migrated away widens the accept silently.
+  assert.match(
+    workflow,
+    /cargo audit --file "\$lock" --deny unmaintained/,
+    ".github/workflows/cargo-audit.yml no longer denies unmaintained advisories in its audit " +
+      "command, but CONTRIBUTING's cargo-audit paragraph says the weekly verdict denies them " +
+      "(#603) — change the two together"
+  );
+  assert.deepStrictEqual(
+    [...workflow.matchAll(/--ignore (RUSTSEC-\d{4}-\d{4})/g)].map((m) => m[1]),
+    ["RUSTSEC-2026-0370", "RUSTSEC-2026-0371", "RUSTSEC-2026-0372"],
+    "the advisory IDs cargo-audit.yml ignores must be exactly the accepted end-of-life " +
+      "zvariant/zbus_names/zvariant_derive line (#603) — drop an ignore in the same pull " +
+      "request as the crate it accepts"
+  );
+  assert.match(
+    body,
+    /--deny unmaintained/,
+    "CONTRIBUTING's cargo-audit paragraph no longer says the weekly verdict denies " +
+      "unmaintained advisories — it must, or a contributor cannot know what a red weekly run " +
+      "means (#603)"
+  );
+
   assert.match(
     body,
     /scheduled-run alert/,

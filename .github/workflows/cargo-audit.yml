@@ -14,6 +14,16 @@ name: Cargo audit
 #   the signal, and the scheduled-run alert opens its tracking issue (#467). This is the leg
 #   that catches a new advisory against an already-pinned version, the shape #535 filed — no
 #   pull request changed anything, so only a run on `main` can see it.
+#
+# The verdict denies unmaintained advisories too (`--deny unmaintained`, #603): cargo-audit
+# reports them as warnings that never fail the exit status, so the weekly leg stayed green while
+# the standalone zvariant/zbus_names/zvariant_derive line the app's Linux token store serializes
+# its D-Bus traffic through went end-of-life. The one accept on record is the three advisory IDs
+# that cover that line (RUSTSEC-2026-0370/-0371/-0372), ignored in the audit step with the
+# reason in place: no fixed release exists to bump to, because the crates merged into zbus 6 and
+# neither upstream entry point (keyring, tauri-plugin-single-instance) publishes a zbus 6 line
+# yet, and #603 tracks the migration — the pull request that drops the crates drops the ignores
+# with them. Any other unmaintained advisory, on any crate, turns the weekly verdict red.
 on:
   pull_request:
     paths: ["src-tauri/Cargo.lock", "capture/linux/Cargo.lock", "capture/windows/Cargo.lock", ".github/workflows/cargo-audit.yml"]
@@ -57,7 +67,13 @@ jobs:
           status=0
           for lock in src-tauri/Cargo.lock capture/linux/Cargo.lock capture/windows/Cargo.lock; do
             echo "::group::cargo audit --file $lock"
-            cargo audit --file "$lock" 2>&1 | tee -a "$RUNNER_TEMP/audit.txt" || status=1
+            # --deny unmaintained and the accepted trio are the verdict's unmaintained policy
+            # (#603) — see the header comment for the reason each ignore is on record.
+            cargo audit --file "$lock" --deny unmaintained \
+              --ignore RUSTSEC-2026-0370 \
+              --ignore RUSTSEC-2026-0371 \
+              --ignore RUSTSEC-2026-0372 \
+              2>&1 | tee -a "$RUNNER_TEMP/audit.txt" || status=1
             echo "::endgroup::"
           done
           exit "$status"
