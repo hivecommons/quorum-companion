@@ -2263,9 +2263,14 @@ mod tests {
             .split("let (kind, status, error) = hive_fault(&e);")
             .nth(1)
             .expect("the non-route-missing branch");
-        let stop = failure.find("TURN_SIGNAL_STOPPED").expect("the stop is recorded");
+        let stop = failure
+            .find("TURN_SIGNAL_STOPPED")
+            .expect("the stop is recorded");
         let end = failure.find("return;").expect("the branch returns");
-        assert!(stop < end, "the stop line is written before the worker returns");
+        assert!(
+            stop < end,
+            "the stop line is written before the worker returns"
+        );
     }
 
     fn unreachable() -> LossKey {
