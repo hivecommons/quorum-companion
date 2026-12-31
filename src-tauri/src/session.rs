@@ -200,10 +200,7 @@ pub(crate) fn start_blocking(
     };
     let stdout = helper.stdout.take().ok_or("capture helper has no stdout")?;
     let stdin = helper.stdin.take();
-    let last_log = helper
-        .stderr
-        .take()
-        .map(|e| spawn_helper_log(app.clone(), e));
+    let stderr = helper.stderr.take();
     let stop = Arc::new(AtomicBool::new(false));
 
     // The session is stored before any worker thread starts: stop_session does nothing without
@@ -215,6 +212,7 @@ pub(crate) fn start_blocking(
     };
     let state = app.state::<AppState>();
     let mut slot = state.session.lock().map_err(|e| e.to_string())?;
+    let capture = diagnostics::begin_capture();
     *slot = Some(Session {
         meeting_id: meeting.id.clone(),
         app: app_name,
@@ -222,9 +220,11 @@ pub(crate) fn start_blocking(
         stop: stop.clone(),
         helper,
         helper_stdin: stdin,
-        capture: diagnostics::begin_capture(),
+        capture,
     });
     drop(slot);
+    let _pin = diagnostics::pin_capture(capture); // every worker below inherits it (#612)
+    let last_log = stderr.map(|e| spawn_helper_log(app.clone(), e));
     // #270: the menu-bar dot is the "Betty is listening" indicator when the menu-bar-only mode
     // is on, so it goes red here, for the whole capture, on every path that stores a session.
     menubar::set_listening(&app, true);
@@ -312,7 +312,7 @@ fn capture_stopped(last_log: Option<&str>) -> String {
 /// terminal, so without this they would be lost. The last one is sent once stderr closes.
 fn spawn_helper_log(app: AppHandle, stderr: std::process::ChildStderr) -> Receiver<String> {
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
+    diagnostics::spawn(move || {
         let mut last = None;
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             if let Some(text) = helper_log_line(&line) {
@@ -358,7 +358,7 @@ fn spawn_reader(
     local: Option<parakeet::Engine>,
     barge: Option<Arc<speech::Barge>>,
 ) {
-    thread::spawn(move || {
+    diagnostics::spawn(move || {
         let _end_on_panic = crate::panics::EndOnPanic::new(&app, &stop);
         let mut reader = BufReader::new(stdout);
         let mut chunkers: HashMap<Channel, Chunker> = HashMap::new();
@@ -615,7 +615,7 @@ fn spawn_sender(
     rx: Receiver<Outbound>,
     stop: Arc<AtomicBool>,
 ) {
-    thread::spawn(move || {
+    diagnostics::spawn(move || {
         let mut seqs: HashMap<Channel, u64> = HashMap::new();
         let mut segments_unsupported_noted = false;
         let mut outage = Outage::default();
@@ -1363,7 +1363,7 @@ fn spawn_turn(
     rx: Receiver<turn::TurnHint>,
     stop: Arc<AtomicBool>,
 ) {
-    thread::spawn(move || {
+    diagnostics::spawn(move || {
         let paths = resource_dir.map(|dir| smart_turn::ModelPaths::bundled(&dir));
         let mut model = match paths.and_then(|paths| smart_turn::SmartTurn::load(&paths)) {
             Ok(model) => model,
@@ -1496,7 +1496,7 @@ fn spawn_speaker(
     barge: Arc<speech::Barge>,
 ) -> mpsc::Sender<Speech> {
     let (tx, rx) = mpsc::channel::<Speech>();
-    thread::spawn(move || {
+    diagnostics::spawn(move || {
         for clip in rx {
             // Stop is checked again while the clip plays, so Stop cuts it off mid-sentence.
             // A clip the hive cancelled while queued is dropped, and one cancelled while
@@ -1588,7 +1588,7 @@ fn spawn_replies(
     speaker: mpsc::Sender<Speech>,
     barge: Arc<speech::Barge>,
 ) {
-    thread::spawn(move || {
+    diagnostics::spawn(move || {
         let mut after = 0;
         let mut chime = tone::ToneGate::default();
         // The poll's view of an outage (#375): a streak of failed polls, ended by the next
@@ -1924,6 +1924,70 @@ mod tests {
             code.contains("end_meeting(&app, hive, &meeting.id, None)"),
             "the start-failure end is pinned to no capture"
         );
+    }
+
+    /// The session's worker threads outlive the capture they belong to (#612): `stop_session`
+    /// clears the live ordinal without joining them and frees the slot before its teardown, so
+    /// the sender's post-Stop drain through an outage — its per-item losses and the counted
+    /// `losses.finish()` / `gaps.finish()` summaries — the speaker's not-played report, the turn
+    /// reporter's in-flight hint and the helper-log reader all write after `end_capture`, or
+    /// while a newer call is live. The start therefore pins its thread to the new ordinal before
+    /// it starts any worker, and every worker starts through `diagnostics::spawn`, which carries
+    /// that pin onto the new thread; the only plain `thread::spawn` left is the end-meeting retry,
+    /// which pins its lines explicitly (#588, the test above). Needs a running app, so this reads
+    /// the source, like the tests above.
+    #[test]
+    fn the_session_workers_keep_their_capture_ordinal() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let body = |name: &str| {
+            let after = code.split(&format!("fn {name}(")).nth(1).expect("defined");
+            after.split("\nfn ").next().unwrap()
+        };
+        for worker in [
+            "spawn_helper_log",
+            "spawn_reader",
+            "spawn_sender",
+            "spawn_turn",
+            "spawn_speaker",
+            "spawn_replies",
+        ] {
+            assert!(
+                body(worker).contains("diagnostics::spawn(move ||"),
+                "{worker} starts its thread with the start's capture pin"
+            );
+        }
+        assert_eq!(code.matches("diagnostics::spawn(").count(), 6);
+        assert_eq!(
+            code.matches("thread::spawn(").count(),
+            1,
+            "a new thread here starts through diagnostics::spawn (and this test learns its name)"
+        );
+        assert!(body("end_meeting").contains("thread::spawn(move ||"));
+        // The start pins the session's own ordinal before it starts any worker.
+        let start = body("start_blocking");
+        let pin = start
+            .find("let _pin = diagnostics::pin_capture(capture);")
+            .expect("the start pins the capture it began");
+        assert!(
+            start
+                .find("let capture = diagnostics::begin_capture();")
+                .unwrap()
+                < pin
+        );
+        for spawn in [
+            "spawn_helper_log(",
+            "spawn_turn(",
+            "spawn_reader(",
+            "spawn_sender(",
+            "spawn_speaker(",
+            "spawn_replies(",
+        ] {
+            assert!(
+                start.find(spawn).unwrap() > pin,
+                "{spawn} starts under the pin"
+            );
+        }
     }
 
     /// The filter-tail flush drops through the same handling as the in-loop path (#580): its

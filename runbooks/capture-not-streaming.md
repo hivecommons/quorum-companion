@@ -20,7 +20,7 @@ faults from the durable local log described in the README, "Diagnostics"
 - Windows: `%APPDATA%\dev.hivecommons.quorum-companion\diagnostics.log`
 - Linux: `~/.local/share/dev.hivecommons.quorum-companion/diagnostics.log`
 
-A line from a call carries `"capture": N`, the call's number since the app launched (1 for the first; it restarts at 1 on every launch, and a fault outside a call has no field). Lines with the same number are one call, and a number change marks a new call, so you can tell one bad call from several.
+A line from a call carries `"capture": N`, the call's number since the app launched (1 for the first; it restarts at 1 on every launch, and a fault outside a call has no field). Lines with the same number are one call, and a number change marks a new call, so you can tell one bad call from several. A line a call's own threads write after Stop keeps that call's number even when it is written later, or while the next call is already live — the counted loss and gap summaries of a backlog drained through an outage after Stop, a not-played report for a clip that was playing, a late helper log line ([#612](https://github.com/hivecommons/quorum-companion/issues/612)).
 
 It is bounded (at most 256 KiB; compacted to the newest 500 entries when it
 passes that) and holds no meeting ids,

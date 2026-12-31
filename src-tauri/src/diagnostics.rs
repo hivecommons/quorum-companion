@@ -16,11 +16,13 @@
 //! replies and network errors are not copied, and [`sanitize`] caps the text and replaces any URL
 //! with `[url]`.
 
+use std::cell::Cell;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::thread::JoinHandle;
 
 use serde::{Deserialize, Serialize};
 
@@ -155,6 +157,49 @@ pub fn current_capture() -> Option<u32> {
     }
 }
 
+thread_local! {
+    /// The capture this thread's faults belong to, while a [`CapturePin`] or [`spawn`] set it.
+    static PINNED_CAPTURE: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// Pins the faults this thread records to one capture until the guard drops, then restores the
+/// thread's previous pin. Returned by [`pin_capture`].
+#[must_use = "the pin lasts only while the guard is held"]
+pub struct CapturePin(Option<u32>);
+
+impl Drop for CapturePin {
+    fn drop(&mut self) {
+        PINNED_CAPTURE.with(|pinned| pinned.set(self.0));
+    }
+}
+
+/// Pins every fault this thread records, and every thread it starts through [`spawn`], to
+/// capture `n`, however late the line is written. The session start holds one while it starts
+/// the call's worker threads (the helper-log reader, the frame reader, the sender, the turn
+/// reporter, the speaker and the replies poll): `stop_session` clears the live ordinal without
+/// joining them, and a new call can begin while they wind down, so a sender draining its backlog
+/// through an outage would otherwise write its counted loss summaries with no ordinal, or stamped
+/// onto the next, healthy call (#612, the class #588 fixed for the end-meeting retry).
+pub fn pin_capture(n: u32) -> CapturePin {
+    CapturePin(PINNED_CAPTURE.with(|pinned| pinned.replace(Some(n))))
+}
+
+/// `std::thread::spawn`, with the new thread pinned to the capture the calling thread is pinned
+/// to (if any), so the faults it records belong to that capture for its whole life.
+pub fn spawn<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> JoinHandle<T> {
+    let capture = PINNED_CAPTURE.with(Cell::get);
+    std::thread::spawn(move || {
+        PINNED_CAPTURE.with(|pinned| pinned.set(capture));
+        f()
+    })
+}
+
+/// The ordinal a fault written now, on this thread, belongs to: the thread's pinned capture
+/// ([`pin_capture`], [`spawn`]) when it has one, otherwise the live capture, if any.
+pub fn fault_capture() -> Option<u32> {
+    PINNED_CAPTURE.with(Cell::get).or_else(current_capture)
+}
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -177,7 +222,7 @@ impl Record {
             version: version.to_string(),
             attempt: 0,
             status: None,
-            capture: current_capture(),
+            capture: fault_capture(),
         }
     }
 }
@@ -346,8 +391,27 @@ mod tests {
         assert_eq!(second, first + 1);
         end_capture(first);
         assert_eq!(current_capture(), Some(second));
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        // A worker started under the first call's pin keeps its ordinal after the newer call
+        // took the live one, and after that one ended too (#612); an unpinned thread reads the
+        // live one, and the pin ends with its guard.
+        let worker = {
+            let _pin = pin_capture(first);
+            assert_eq!(fault_capture(), Some(first));
+            spawn(move || {
+                let early = fault_capture();
+                let _ = rx.recv();
+                let late = Record::new(Component::Send, Kind::Network, "send audio", "x", "0");
+                (early, late.capture)
+            })
+        };
+        assert_eq!(fault_capture(), Some(second));
         end_capture(second);
         assert_eq!(current_capture(), None);
+        assert_eq!(fault_capture(), None);
+        tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), (Some(first), Some(first)));
+        assert_eq!(spawn(fault_capture).join().unwrap(), None);
     }
 
     fn temp(name: &str) -> PathBuf {

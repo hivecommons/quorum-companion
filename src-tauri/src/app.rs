@@ -118,8 +118,9 @@ fn diagnostics_write_warning(
 
 /// Appends one fault to the durable local log (diagnostics.rs); a diagnostics failure never
 /// fails the capture it was recording, but the first one in an app run says so in the window
-/// (#366), so the log's absence is not mistaken for an empty log. The fault is attributed to
-/// whichever capture is live when the line is written.
+/// (#366), so the log's absence is not mistaken for an empty log. The fault is attributed to the
+/// capture this thread is pinned to (a session worker, `diagnostics::pin_capture`, #612), or
+/// otherwise to whichever capture is live when the line is written.
 pub(crate) fn record_fault(
     app: &AppHandle,
     component: Component,
@@ -137,7 +138,7 @@ pub(crate) fn record_fault(
         error,
         attempt,
         status,
-        diagnostics::current_capture(),
+        diagnostics::fault_capture(),
     );
 }
 
