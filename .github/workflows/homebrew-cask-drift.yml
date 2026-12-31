@@ -130,14 +130,15 @@ jobs:
               ;;
           esac
 
-          # The label is how the check finds its own tracking issue; create it
-          # if it does not exist yet, so the first drift does not fail on a
-          # missing label. Both commands are idempotent in effect.
-          if ! gh label view cask/drifted --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh label create cask/drifted --repo "$GITHUB_REPOSITORY" \
-              --description "The Homebrew cask pins a version other than this repository's latest release" \
-              --color d93f0b
-          fi
+          # The label is how the check finds its own tracking issue; make sure
+          # it exists, so the first drift does not fail on a missing label.
+          # `gh label view` is not a gh command (it failed here with "unknown
+          # command" and then tripped over the label's own create, #608), so
+          # the label is created with --force, which updates it in place when
+          # it already exists.
+          gh label create cask/drifted --repo "$GITHUB_REPOSITORY" --force \
+            --description "The Homebrew cask pins a version other than this repository's latest release" \
+            --color d93f0b
 
           # The check's single tracking issue: the open issue carrying the
           # label, if any.
