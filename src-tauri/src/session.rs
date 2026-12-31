@@ -1852,6 +1852,27 @@ mod tests {
         assert!(!after.contains('?') && !after.contains("return "));
     }
 
+    /// The person asked for local transcription and it cannot run: the reader must end the
+    /// session and read no further, so no audio is uploaded instead (#444). The reader needs
+    /// a running app and a real engine, so this reads the source, like the tests above.
+    #[test]
+    fn a_local_transcription_failure_ends_the_session_before_any_audio_is_read() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let arm = code
+            .split("Err(e) => {")
+            .find(|arm| arm.contains("local transcription stopped"))
+            .unwrap();
+        let arm = arm.split("\n            }\n").next().unwrap();
+        let emitted = arm.find("app.emit(\"capture-error\"").unwrap();
+        let recorded = arm.find("\"local transcription\"").unwrap();
+        let stopped = arm.find("stop_session(&app, true)").unwrap();
+        let returned = arm.find("return;").unwrap();
+        assert!(emitted < stopped && recorded < stopped && stopped < returned);
+        let reads = code.find("audio::read_frame").unwrap();
+        assert!(code.find("local transcription stopped").unwrap() < reads);
+    }
+
     /// Same reason, same method (#451): the end must go through the client that started the
     /// meeting. `end_meeting` rebuilding one reads the settings and the credential store as they
     /// are when the meeting ends, so a keyring that locked during a long meeting made the end a
