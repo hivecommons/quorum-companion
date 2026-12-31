@@ -1873,6 +1873,40 @@ mod tests {
         assert!(code.find("local transcription stopped").unwrap() < reads);
     }
 
+    /// The hive ended the meeting — the host closed it, or the hive expired it — and the replies
+    /// poller is the only thing that stops the capture on the companion side (#618): the branch
+    /// answers the runbook's "The meeting ended on your hive. Capture stopped." promise, and a
+    /// regressed one would leave a meeting the hive ended capturing indefinitely — the helper
+    /// still recording, the microphone hot, the "Betty is listening" indicator on for a meeting
+    /// that no longer exists. The poller needs a running app, so this reads the source, like the
+    /// tests above.
+    #[test]
+    fn a_poll_that_says_the_meeting_is_no_longer_live_stops_the_capture() {
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let poller = code
+            .split("fn spawn_replies(")
+            .nth(1)
+            .unwrap()
+            .split("\nfn ")
+            .next()
+            .unwrap();
+        // The marker's own `!=` pins the condition's direction: a poll the hive answers `live`
+        // must not end the meeting.
+        let ended = poller
+            .split("if r.state != \"live\" {")
+            .nth(1)
+            .unwrap()
+            .split("Err(e) => {")
+            .next()
+            .unwrap();
+        let emitted = ended.find("app.emit(\"meeting-ended\", r.state)").unwrap();
+        // `false`: the hive already ended this meeting, so the stop must not tell it to again.
+        let stopped = ended.find("stop_session(&app, false)").unwrap();
+        let returned = ended.find("return;").unwrap();
+        assert!(emitted < stopped && stopped < returned);
+    }
+
     /// Same reason, same method (#451): the end must go through the client that started the
     /// meeting. `end_meeting` rebuilding one reads the settings and the credential store as they
     /// are when the meeting ends, so a keyring that locked during a long meeting made the end a
