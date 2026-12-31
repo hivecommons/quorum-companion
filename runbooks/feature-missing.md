@@ -37,6 +37,14 @@ no spoken reply is attempted at all and the window shows nothing.
      this person; nothing short of upgrading the hive or turning the quorum
      flag on fixes it, because the person asked for no audio to leave their
      computer.
+   No `capability` line for `report turn`, but smart-turn still went quiet
+   partway through a call? Look for an `"kind":"internal"` line with the
+   operation `report turn` and the text `the turn signal stopped for this
+   meeting after a failed report`: one failed turn report (a network blip, a
+   refusal — the line just before it names the error) ends the signal for the
+   rest of that meeting
+   ([#616](https://github.com/hivecommons/quorum-companion/issues/616)). It is
+   not a version problem; the next call sends the signal again.
 3. No `capability` line does not mean the hive is new enough. The chime and
    spoken replies arrive as optional fields in the replies poll, and their
    absence cannot be told apart from the feature being turned off on the hive

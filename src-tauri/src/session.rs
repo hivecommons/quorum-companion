@@ -70,6 +70,10 @@ const SMART_TURN_UNAVAILABLE: &str = "smart-turn is unavailable; turns end at th
 /// hive from smart-turn simply being off (#168); the window stays quiet either way (#101).
 const TURN_SIGNAL_UNSUPPORTED: &str =
     "the hive predates the turn signal; it is not sent again this meeting";
+/// Recorded after any other failed turn report, which ends the turn worker: the failure's own line
+/// names the error, this one the stop, which the runbooks decode (#616).
+const TURN_SIGNAL_STOPPED: &str =
+    "the turn signal stopped for this meeting after a failed report; turns end at the usual pause";
 /// Recorded once per session when, with local transcription on, the hive takes no text segments:
 /// it predates them or its quorum runs them off (`QUORUM_COMPANION_TEXT_SEGMENTS`), which answer
 /// the same 404 (#168). The per-segment warning the window already shows is unchanged.
@@ -1430,6 +1434,15 @@ fn spawn_turn(
                             0,
                             status,
                         );
+                        record_fault(
+                            &app,
+                            Component::Send,
+                            Kind::Internal,
+                            "report turn",
+                            TURN_SIGNAL_STOPPED,
+                            0,
+                            None,
+                        );
                         return;
                     }
                 }
@@ -1809,7 +1822,7 @@ mod tests {
         route_missing, segments_unsupported_note, span_seconds, stopped_on_its_own, GapLine,
         GapLog, HiveError, LossKey, LossLine, LossLog, LostAudio, Outage, Outbound,
         CAPTURE_STOPPED, LOSS_SUMMARY_EVERY, OUTAGE_HOLD, QUEUE_FULL, TEXT_SEGMENTS_UNSUPPORTED,
-        TURN_SIGNAL_UNSUPPORTED,
+        TURN_SIGNAL_STOPPED, TURN_SIGNAL_UNSUPPORTED,
     };
     use crate::audio::{Channel, CHUNK_BYTES};
     use crate::diagnostics::{Component, Kind, Record};
@@ -2283,6 +2296,36 @@ mod tests {
         assert!(TURN_SIGNAL_UNSUPPORTED.contains("turn signal"));
         assert!(TEXT_SEGMENTS_UNSUPPORTED.contains("text segments"));
         assert_ne!(TURN_SIGNAL_UNSUPPORTED, TEXT_SEGMENTS_UNSUPPORTED);
+    }
+
+    #[test]
+    fn the_turn_worker_records_its_stop() {
+        // The turn worker is the one network worker with no retry: a failed report ends it for
+        // the meeting. The runbooks send support to a line naming that stop (#616), so the line
+        // must name the signal and the stop, differ from the old-hive capability line, and be
+        // written in the branch that returns after the failure's own line.
+        assert!(TURN_SIGNAL_STOPPED.contains("turn signal"));
+        assert!(TURN_SIGNAL_STOPPED.contains("stopped for this meeting"));
+        assert_ne!(TURN_SIGNAL_STOPPED, TURN_SIGNAL_UNSUPPORTED);
+        let source = include_str!("session.rs");
+        let code = source.split("mod tests {").next().unwrap();
+        let worker = code
+            .split("fn spawn_turn(")
+            .nth(1)
+            .and_then(|rest| rest.split("\nfn ").next())
+            .expect("spawn_turn is in session.rs");
+        let failure = worker
+            .split("let (kind, status, error) = hive_fault(&e);")
+            .nth(1)
+            .expect("the non-route-missing branch");
+        let stop = failure
+            .find("TURN_SIGNAL_STOPPED")
+            .expect("the stop is recorded");
+        let end = failure.find("return;").expect("the branch returns");
+        assert!(
+            stop < end,
+            "the stop line is written before the worker returns"
+        );
     }
 
     fn unreachable() -> LossKey {
