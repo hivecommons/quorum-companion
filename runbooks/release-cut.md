@@ -142,10 +142,18 @@ holds the tag until it is fixed.
    [#467](https://github.com/hivecommons/quorum-companion/issues/467)), one
    per workflow, that the next passing scheduled run closes — a red rehearsal
    no longer sits unread between cuts. The same workflow opens one when the
-   cask drift check, the dogfood overdue check or the hive certificate chain
-   check fails on schedule; those three do not hold a cut, except
-   a certificate check that failed because `main`'s root set does not trust the
-   hive (below). The issue is the between-cuts signal, not the check; look:
+   cask drift check
+   ([`.github/workflows/homebrew-cask-drift.yml`](../.github/workflows/homebrew-cask-drift.yml)),
+   the dogfood overdue check
+   ([`.github/workflows/dogfood-cycle-overdue.yml`](../.github/workflows/dogfood-cycle-overdue.yml)),
+   the hive certificate chain check or the cargo audit
+   ([`.github/workflows/cargo-audit.yml`](../.github/workflows/cargo-audit.yml))
+   fails on schedule. The cask drift, dogfood overdue and hive certificate
+   chain checks do not hold a cut, except a certificate check that failed
+   because `main`'s root set does not trust the hive (below); the cargo
+   audit's red verdict does hold one, for the reason the paragraph after the
+   liveness one gives. The issue is the between-cuts signal, not the
+   check; look:
 
    ```sh
    for w in release.yml ci.yml ci-linux.yml; do
@@ -164,7 +172,9 @@ holds the tag until it is fixed.
    ([#552](https://github.com/hivecommons/quorum-companion/issues/552)). For
    the three workflows listed above, treat that issue, or an empty listing,
    like a red run; for the cask drift, dogfood overdue and hive certificate
-   chain checks it does not hold a cut. The alert workflow is watched too:
+   chain checks it does not hold a cut, and for the cargo audit it does —
+   an audit that has stopped running is the same hole a red one is, the
+   week's advisories unseen. The alert workflow is watched too:
    the dogfood overdue check opens a "Scheduled Scheduled run alert runs
    have stopped" issue when the alert workflow is disabled or its newest
    scheduled run is more than 14 days old
@@ -174,6 +184,35 @@ holds the tag until it is fixed.
    alert run is failing" issue when the newest completed scheduled run of the
    alert workflow failed, and closes it once one passes; treat that, or a
    failed run in the listing, the same way.
+
+   The cargo audit holds a cut because of what it audits: the release
+   builds and ships exactly the three committed lockfiles the red run
+   just flagged (`src-tauri/Cargo.lock`, `capture/linux/Cargo.lock`,
+   `capture/windows/Cargo.lock`), so a cut on red ships the advisory the
+   verdict names. Read the finding in the failed run's step summary and
+   log — the workflow's report step writes both, one cargo-audit section
+   per lockfile — and read the verdict on its own terms: it denies
+   unmaintained advisories too, so red can name either shape. The one
+   accept on record is the end-of-life `zvariant`, `zbus_names` and
+   `zvariant_derive` line the app's Linux token store serializes its
+   D-Bus traffic through (RUSTSEC-2026-0370/-0371/-0372, ignored because
+   no fixed release exists to bump to;
+   [#603](https://github.com/hivecommons/quorum-companion/issues/603)
+   tracks the migration); any other advisory, vulnerability or
+   unmaintained, on any crate, turns the verdict red. Fix it before
+   tagging — bump the affected crate or its lockfile pin the way
+   [CONTRIBUTING.md](../CONTRIBUTING.md)'s cargo-audit paragraph
+   describes, refreshing the lockfiles as [Bump the
+   version](#bump-the-version) does — and confirm the fix with a hand
+   dispatch of the workflow (Actions, the cargo audit, Run workflow — it,
+   like `release.yml`, declares `workflow_dispatch`) rather than waiting
+   for Friday's slot. A vulnerability advisory against a lockfile the
+   last release already shipped is the shape [Cut a security
+   patch](#cut-a-security-patch) exists for — an installed copy stays
+   exposed for exactly as long as no release carries the fix — so the
+   patch branches from the release tag with the affected crate bumped in
+   its lockfiles and ships as `vX.Y.(Z+1)` on that path's own timeline,
+   not behind a green `main`.
 
    Fix a failed run before tagging. A workflow that lists no run has not been
    rehearsed on schedule yet. Of the three, only `release.yml` can be run by

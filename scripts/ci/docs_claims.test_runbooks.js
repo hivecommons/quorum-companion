@@ -468,6 +468,34 @@ test("a failed scheduled run opens the tracking issue release-cut.md names", () 
     "the scheduled-run alert must watch release-cut.md's \"Before you cut\" list and the " +
       "scheduled checks"
   );
+  // Every workflow the alert watches must also be named in the runbook's prose, not only the
+  // rehearsals its `for w in` loop lists: the tracking issue a red run opens sends the operator
+  // to "Before you cut" for what the verdict means, so a watched check the section never names
+  // is undecoded — the drift #606 filed, where the cargo audit landed under "Unreleased"
+  // (#551) while the section still enumerated six of the seven watched workflows. The name the
+  // prose must carry is the workflow's file, the greppable handle both sides share: the
+  // workflow_run trigger matches a workflow's `name:`, which a rename silently changes, while
+  // the runbook links the file the way it links scheduled-run-alert.yml above.
+  const byName = new Map();
+  for (const file of fs.readdirSync(path.join(root, ".github/workflows"))) {
+    if (!file.endsWith(".yml")) continue;
+    const name = read(`.github/workflows/${file}`).match(/^name: (.+)$/m);
+    if (name !== null) byName.set(name[1].trim(), file);
+  }
+  for (const name of watched[1].split(", ")) {
+    const file = byName.get(name);
+    assert.ok(
+      file !== undefined,
+      `no workflow under .github/workflows/ declares the name "${name}" the scheduled-run ` +
+        "alert watches — a rename or removal must change the watch list and this test together"
+    );
+    assert.ok(
+      before.includes(file),
+      `release-cut.md's "Before you cut" does not name ${file}, but the scheduled-run alert ` +
+        `watches its workflow ("${name}") and sends a red run's tracking issue to that section ` +
+        "for what the verdict means (#606) — change the runbook in the same PR as the watch list"
+    );
+  }
   const dogfood = read(".github/workflows/dogfood-cycle-overdue.yml");
   assert.ok(
     dogfood.includes(`ALERT: ${self[1]}`) && /^ +actions: read$/m.test(dogfood),
