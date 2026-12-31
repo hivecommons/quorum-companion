@@ -50,6 +50,9 @@ require("./shared_helper_types.test.js");
 require("./segmentation_rule.test.js");
 // Nor is that: the macOS helper's mirror of capture/common's shared rules agrees with it (#598).
 require("./macos_shared_rules.test.js");
+// Nor is this one: the window's invoke/listen names agree with the Rust side's command
+// registration and event emissions (#627).
+require("./ui_contract.test.js");
 
 test("design.md names exactly the macOS entitlements in src-tauri/Entitlements.plist", () => {
   const documented = [

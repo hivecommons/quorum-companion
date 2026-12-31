@@ -232,7 +232,6 @@ pub(crate) fn start_blocking(
     // #270: the menu-bar dot is the "Betty is listening" indicator when the menu-bar-only mode
     // is on, so it goes red here, for the whole capture, on every path that stores a session.
     menubar::set_listening(&app, true);
-    let _ = app.emit("session-started", view.clone());
 
     // The early end-of-turn hook (turn.rs), only when the person turned smart-turn on and the
     // session uploads audio: with local transcription on, the hint's seq would name audio
