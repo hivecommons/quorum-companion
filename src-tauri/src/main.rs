@@ -1087,9 +1087,21 @@ mod tests {
             note.contains("running with 0"),
             "names the value in effect: {note}"
         );
-        assert_eq!(vad_threshold_note(0.5), None, "an in-range value is honored");
-        assert_eq!(vad_threshold_note(0.0), None, "the range's ends are honored");
-        assert_eq!(vad_threshold_note(1.0), None, "the range's ends are honored");
+        assert_eq!(
+            vad_threshold_note(0.5),
+            None,
+            "an in-range value is honored"
+        );
+        assert_eq!(
+            vad_threshold_note(0.0),
+            None,
+            "the range's ends are honored"
+        );
+        assert_eq!(
+            vad_threshold_note(1.0),
+            None,
+            "the range's ends are honored"
+        );
         assert_eq!(
             vad_threshold_note(f32::NAN),
             None,
@@ -1107,7 +1119,10 @@ mod tests {
         let body = body.split("\n}").next().unwrap();
         let clamped = body.split("vad_threshold.clamp").nth(1).unwrap();
         let recorded = clamped.split("menubar::apply").next().unwrap();
-        assert!(recorded.contains("fault("), "the clamp is recorded: {recorded}");
+        assert!(
+            recorded.contains("fault("),
+            "the clamp is recorded: {recorded}"
+        );
         assert!(
             recorded.contains("\"save settings\""),
             "the line names the save: {recorded}"
