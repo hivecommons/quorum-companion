@@ -84,6 +84,11 @@ struct SettingsView {
     /// answer, not a fresh install (#360) — the values shown are the defaults, the file itself
     /// was left in place, and the token saved under the old hive URL survives.
     settings_error: Option<String>,
+    /// Why the Speech detection sensitivity (`vad_threshold`) is not in effect as set, when it
+    /// is not: the value is outside 0..=1 and clamped (#631), so the window names the value in
+    /// effect instead of showing one the filter does not run at — the same note the launch-time
+    /// env overrides got (#593).
+    vad_threshold_note: Option<String>,
 }
 
 /// The listening chime for the window to play (tone.rs): mono signed 16-bit samples.
@@ -119,6 +124,16 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         }
     }
     let s = loaded.settings;
+    // A hand-edited settings file can hold a Speech detection sensitivity outside 0..=1: the
+    // filter clamps it (denoise.rs) while the window shows the file's value, so the note says
+    // which value is in effect (#631) — in the Settings status line, and once per launch in the
+    // diagnostics log, the treatment the launch-time env overrides got (#593).
+    let vad_note = vad_threshold_note(s.vad_threshold);
+    if let Some(note) = &vad_note {
+        if reserve_once(&VAD_THRESHOLD_FAULT_LOGGED) {
+            fault(&app, Component::Config, Kind::Config, "load settings", note);
+        }
+    }
     // A read failure is its own answer, not "no token saved": the status line names the store
     // (#338), so a locked keyring does not send the person to re-paste a token that is fine.
     let (has_token, token_error) = if s.hive_url.is_empty() {
@@ -145,6 +160,7 @@ fn get_settings(app: AppHandle) -> Result<SettingsView, String> {
         has_token,
         token_error,
         settings_error: loaded.error,
+        vad_threshold_note: vad_note,
     })
 }
 
@@ -167,6 +183,10 @@ fn save_settings(
 ) -> Result<SettingsView, String> {
     let url = hive::validate_base(&hive_url).map_err(|e| e.to_string())?;
     let dir = config_dir(&app)?;
+    // A Speech detection sensitivity outside 0..=1 is clamped, as the capture-time clamp also
+    // does (denoise.rs) — but not silently (#631): the note names the value as set and the
+    // value in effect, reaches the window's Settings status line, and is recorded below.
+    let vad_note = vad_threshold_note(vad_threshold);
     settings::save(
         &dir,
         &settings::Settings {
@@ -183,6 +203,9 @@ fn save_settings(
             menu_bar_only,
         },
     )?;
+    if let Some(note) = &vad_note {
+        fault(&app, Component::Config, Kind::Config, "save settings", note);
+    }
     if let Some(t) = token {
         settings::set_token(&url, &t)?;
     }
@@ -194,7 +217,11 @@ fn save_settings(
         fault(&app, Component::Config, Kind::Config, "menu bar mode", &e);
         return Err(e);
     }
-    get_settings(app)
+    let mut view = get_settings(app)?;
+    // The file now holds the clamped value, so the read path found nothing to note: the note
+    // about what was just saved is the save's own.
+    view.vad_threshold_note = vad_note;
+    Ok(view)
 }
 
 /// The "Start at login" setting as the OS has it (autostart.rs, #270). The OS registration is
@@ -233,6 +260,10 @@ static UPDATE_CHECKED: AtomicBool = AtomicBool::new(false);
 /// each of which calls `get_settings` — do not repeat the diagnostics line.
 static SETTINGS_FAULT_LOGGED: AtomicBool = AtomicBool::new(false);
 
+/// Set once a settings file holding an out-of-range Speech detection sensitivity has been
+/// recorded this launch (#631), so window reloads do not repeat the diagnostics line.
+static VAD_THRESHOLD_FAULT_LOGGED: AtomicBool = AtomicBool::new(false);
+
 /// Claims a once-per-launch action: true when this call is the first in the process.
 fn reserve_once(claimed: &AtomicBool) -> bool {
     !claimed.swap(true, std::sync::atomic::Ordering::SeqCst)
@@ -245,6 +276,21 @@ fn settings_fault_message(error: &str) -> String {
     format!(
         "settings could not be read; defaults are in use and the file was left in place: {error}"
     )
+}
+
+/// The note for a Speech detection sensitivity (the settings file's `vad_threshold`) that is not
+/// in effect as set — outside 0..=1, so clamped on save and again at capture time (denoise.rs):
+/// names the value as set and the value in effect, the wording the launch-time override notes
+/// use (turn.rs, barge.rs, #593). `None` when the value is honored, and for one that is not
+/// finite — which the window refuses to send and the JSON the commands speak cannot carry.
+fn vad_threshold_note(set: f32) -> Option<String> {
+    let effective = set.clamp(0.0, 1.0);
+    (set.is_finite() && set != effective).then(|| {
+        format!(
+            "Speech detection sensitivity is {set}, which cannot be used as set; running with \
+             {effective}"
+        )
+    })
 }
 
 /// The startup update check (#165, decided as its option A): asks GitHub's releases API for the
@@ -849,8 +895,8 @@ fn main() {
 mod tests {
     use super::{
         apps_listing, detector_stopped_message, outputs_listing, read_detector_log, reserve_once,
-        settings_fault_message, should_emit, typed_token, unrecognized_app_message, DetectLine,
-        EventKind,
+        settings_fault_message, should_emit, typed_token, unrecognized_app_message,
+        vad_threshold_note, DetectLine, EventKind,
     };
     use quorum_capture_common::detect::{unrecognized_json, CallEvent};
     use std::sync::atomic::AtomicBool;
@@ -1026,6 +1072,48 @@ mod tests {
         assert!(!message.contains("https://"));
     }
 
+    #[test]
+    fn an_out_of_range_sensitivity_note_names_the_value_as_set_and_in_effect() {
+        // #631: the clamp stays (denoise.rs clamps again at capture time), but it is no longer
+        // silent — the note names both values, the wording the env overrides' notes use (#593).
+        let note = vad_threshold_note(3.0).expect("an out-of-range value is noted");
+        assert!(note.contains("is 3,"), "names the value as set: {note}");
+        assert!(
+            note.contains("running with 1"),
+            "names the value in effect: {note}"
+        );
+        let note = vad_threshold_note(-0.2).expect("a negative value is noted");
+        assert!(
+            note.contains("running with 0"),
+            "names the value in effect: {note}"
+        );
+        assert_eq!(vad_threshold_note(0.5), None, "an in-range value is honored");
+        assert_eq!(vad_threshold_note(0.0), None, "the range's ends are honored");
+        assert_eq!(vad_threshold_note(1.0), None, "the range's ends are honored");
+        assert_eq!(
+            vad_threshold_note(f32::NAN),
+            None,
+            "a value that cannot be saved is not noted"
+        );
+    }
+
+    /// `save_settings` needs a running app, so this reads the source: a Speech detection
+    /// sensitivity outside 0..=1 is clamped on save (#631), and the clamp must leave a
+    /// diagnostics line, not only the window's note.
+    #[test]
+    fn an_out_of_range_sensitivity_is_recorded_when_saved() {
+        let source = include_str!("main.rs");
+        let body = source.split("fn save_settings(").nth(1).unwrap();
+        let body = body.split("\n}").next().unwrap();
+        let clamped = body.split("vad_threshold.clamp").nth(1).unwrap();
+        let recorded = clamped.split("menubar::apply").next().unwrap();
+        assert!(recorded.contains("fault("), "the clamp is recorded: {recorded}");
+        assert!(
+            recorded.contains("\"save settings\""),
+            "the line names the save: {recorded}"
+        );
+    }
+
     /// The view mapping is half of what the compiler never checks for a new setting: the
     /// `Settings` literal in `save_settings` is exhaustive, but a field added to the model
     /// without its `SettingsView` field is a toggle that silently never reaches the window,
@@ -1062,7 +1150,8 @@ mod tests {
                 "has_token",
                 "menu_bar_supported",
                 "settings_error",
-                "token_error"
+                "token_error",
+                "vad_threshold_note"
             ]
         );
     }

@@ -53,19 +53,36 @@ async function loadSettings() {
       : s.has_token
         ? "Token saved in your system's credential store."
         : "No token saved yet.";
+  // A Speech detection sensitivity outside 0..=1 runs clamped (#631): the note names the value
+  // as set and the one in effect, so a hand-edited settings file never shows a value the filter
+  // does not run at without saying so — the treatment the launch-time overrides got (#593).
+  if (s.vad_threshold_note) {
+    $("settings-status").textContent += ` ${s.vad_threshold_note}.`;
+  }
   return s;
 }
 
 async function saveSettings() {
   const token = $("token").value;
+  // An empty or unparseable field must not silently save 0 (#631): threshold 0 passes every
+  // window as speech, so nothing is saved until the field holds a number. Number() over the
+  // trimmed text, not parseFloat, so a comma decimal ("0,5", the typo #593 cites) is refused
+  // instead of read as 0.
+  const raw = $("vad-threshold").value.trim();
+  const vadThreshold = Number(raw);
+  if (raw === "" || !Number.isFinite(vadThreshold)) {
+    $("settings-status").textContent =
+      "Speech detection sensitivity must be a number from 0 to 1, for example 0.5; nothing was saved.";
+    return;
+  }
   try {
-    await invoke("save_settings", {
+    const saved = await invoke("save_settings", {
       hiveUrl: $("hive-url").value,
       hostName: $("host-name").value,
       offerOnCall: $("offer").checked,
       listeningChime: $("chime").checked,
       noiseSuppression: $("noise-suppression").checked,
-      vadThreshold: Number.parseFloat($("vad-threshold").value) || 0,
+      vadThreshold: vadThreshold,
       smartTurn: $("smart-turn").checked,
       transcribeLocally: $("transcribe-locally").checked,
       checkForUpdates: $("check-updates").checked,
@@ -76,7 +93,18 @@ async function saveSettings() {
     $("token").value = "";
     info = null;
     await loadSettings();
-    status("Saved.");
+    // A number outside 0..=1 is saved clamped, and the Rust side returns the note naming the
+    // value as set and the one in effect (#631). It rides with "Saved." in the status line
+    // because saving with a hive URL and token closes the Settings section, and stays in the
+    // Settings status line for while the section is open.
+    status(
+      saved.vad_threshold_note
+        ? `Saved. ${saved.vad_threshold_note}.`
+        : "Saved.",
+    );
+    if (saved.vad_threshold_note) {
+      $("settings-status").textContent += ` ${saved.vad_threshold_note}.`;
+    }
   } catch (e) {
     status(String(e));
   }

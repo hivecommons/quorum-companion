@@ -24,6 +24,16 @@ async function loadWindow(overrides = {}) {
     dataset: {},
     on: {},
     appended: [],
+    // A real input's .value is always a string (the DOM coerces on assignment), and the window
+    // script relies on that — the sensitivity field is trimmed and parsed as text — so this
+    // element coerces too, rather than leaving a number or undefined where the script reads one.
+    _value: "",
+    set value(v) {
+      this._value = v === undefined || v === null ? "" : String(v);
+    },
+    get value() {
+      return this._value;
+    },
     addEventListener(type, handler) {
       this.on[type] = handler;
     },
@@ -45,13 +55,20 @@ async function loadWindow(overrides = {}) {
     }
     return elements.get(id);
   };
+  // The settings view both settings commands return: get_settings reads it, and save_settings
+  // hands the read-back view to the window after saving (main.rs), so a save sees the same
+  // shape the real command returns. The sensitivity is the default the Rust side reports for
+  // an unconfigured file, so a Save that never touched the field still holds a number.
+  const settingsView = {
+    hive_url: "https://h.example",
+    has_token: true,
+    vad_threshold: 0.5,
+    menu_bar_only: false,
+    menu_bar_supported: true,
+  };
   const replies = {
-    get_settings: {
-      hive_url: "https://h.example",
-      has_token: true,
-      menu_bar_only: false,
-      menu_bar_supported: true,
-    },
+    get_settings: settingsView,
+    save_settings: settingsView,
     list_outputs: [],
     list_apps: [],
     current_session: null,
@@ -509,6 +526,68 @@ test("Save sends the menu-bar toggle under the key Tauri derives from menu_bar_o
   assert.ok(saved, "save_settings was invoked");
   assert.strictEqual(saved.args.menuBarOnly, true);
   assert.ok(!("menu_bar_only" in saved.args));
+});
+
+// #631: an empty or unparseable Speech detection sensitivity must not silently save 0 —
+// threshold 0 passes every window as speech, the opposite of what the person wanted — so Save
+// refuses until the field holds a number.
+test("Save refuses an empty Speech detection sensitivity instead of silently saving 0", async () => {
+  const { $, click, calls } = await loadWindow();
+  $("vad-threshold").value = "";
+  await click("save-settings");
+  assert.strictEqual(calls.filter((c) => c.command === "save_settings").length, 0);
+  assert.match($("settings-status").textContent, /must be a number from 0 to 1/);
+  assert.match($("settings-status").textContent, /nothing was saved/);
+});
+
+test("Save refuses a comma decimal instead of silently saving 0", async () => {
+  const { $, click, calls } = await loadWindow();
+  // The exact typo #593 cites for the env overrides: parseFloat would read "0" and stop at the
+  // comma, so the field is parsed with Number(), which refuses it.
+  $("vad-threshold").value = "0,5";
+  await click("save-settings");
+  assert.strictEqual(calls.filter((c) => c.command === "save_settings").length, 0);
+  assert.match($("settings-status").textContent, /nothing was saved/);
+});
+
+// #631: a number outside 0..=1 is saved clamped, and the note the Rust side returns names the
+// value as set and the one in effect — in the status line Save already speaks through (saving
+// with a hive URL and token closes the Settings section) and in the Settings status line.
+test("Save with an out-of-range sensitivity reports the clamped value in effect", async () => {
+  const { $, click, calls } = await loadWindow({
+    save_settings: {
+      hive_url: "https://h.example",
+      has_token: true,
+      vad_threshold_note:
+        "Speech detection sensitivity is 3, which cannot be used as set; running with 1",
+    },
+  });
+  $("vad-threshold").value = "3";
+  await click("save-settings");
+  const saved = calls.find((c) => c.command === "save_settings");
+  assert.ok(saved, "save_settings was invoked");
+  assert.strictEqual(saved.args.vadThreshold, 3, "the out-of-range number is sent as typed");
+  assert.match($("status").textContent, /^Saved\./);
+  assert.match($("status").textContent, /is 3, which cannot be used as set/);
+  assert.match($("status").textContent, /running with 1/);
+  assert.match($("settings-status").textContent, /running with 1/);
+});
+
+// #631: a hand-edited settings file can hold an out-of-range sensitivity; the window shows the
+// file's value, so the note says which value is in effect rather than leaving the clamp silent.
+test("a settings file with an out-of-range sensitivity says which value is in effect", async () => {
+  const { $ } = await loadWindow({
+    get_settings: {
+      hive_url: "https://h.example",
+      has_token: true,
+      vad_threshold: 3,
+      vad_threshold_note:
+        "Speech detection sensitivity is 3, which cannot be used as set; running with 1",
+    },
+  });
+  assert.strictEqual($("vad-threshold").value, "3", "the file's value is shown as typed");
+  assert.match($("settings-status").textContent, /Token saved/);
+  assert.match($("settings-status").textContent, /running with 1/);
 });
 
 // A prompt for a call in "zoom" with the consent box ticked.
