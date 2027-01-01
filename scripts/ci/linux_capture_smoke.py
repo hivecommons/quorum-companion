@@ -6,6 +6,8 @@ Subcommands (helper = path to quorum-capture):
   list HELPER                   `list` shows both players, neither in a call
   capture HELPER APP PRESENT ABSENT [--no-pw-record]
                                 capture APP; PRESENT Hz must be in the call channel, ABSENT Hz not
+  capture-errors HELPER         unknown and not-running capture apps exit with their documented
+                                code and one stderr line, and write nothing to stdout
   detect HELPER                 `detect` reports call_started then call_ended for a recorder, and
                                 one unrecognized_app event for a recorder outside the table
   playback HELPER [--no-pw-play]
@@ -198,6 +200,52 @@ def cmd_capture(helper, app, present, absent, no_pw_record):
     if no_pw_record and any("(PipeWire)" in ln and "recording" in ln for ln in log):
         fail("PipeWire recorder was used although pw-record was removed")
     print("::notice::capture OK: backend=" + last.rsplit("(", 1)[-1].rstrip(")"), flush=True)
+
+
+def cmd_capture_errors(helper):
+    entries = run_json(helper, "list")
+    not_running = "teams-for-linux"
+    if any(entry.get("bundle_id") == not_running for entry in entries):
+        fail(f"{not_running} is unexpectedly running in the smoke-test graph: {entries}")
+
+    for app, code, reason in (
+        (
+            "no-such-meeting-app",
+            64,
+            "quorum-capture: unknown meeting app no-such-meeting-app",
+        ),
+        (
+            not_running,
+            2,
+            f"quorum-capture: cannot capture {not_running}: it is not running",
+        ),
+    ):
+        proc = subprocess.Popen(
+            [helper, "capture", app],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            try:
+                actual = proc.wait(timeout=EXIT_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                fail(f"capture {app} did not exit within {EXIT_TIMEOUT} s")
+            stdout = proc.stdout.read()
+            stderr = proc.stderr.read()
+        finally:
+            proc.stdin.close()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        lines = stderr.decode(errors="replace").splitlines()
+        if actual != code or lines != [reason] or stdout:
+            fail(
+                f"capture {app} must exit {code} with one {reason!r} stderr line and an empty "
+                f"stdout: exit {actual}, stderr {stderr!r}, stdout {stdout!r}"
+            )
+        note(f"capture {app} error OK: exit {code}, {reason!r}, empty stdout")
 
 
 def play_wav():
@@ -418,6 +466,8 @@ def main(argv):
         cmd_list(argv[1])
     elif argv[:1] == ["capture"] and len(argv) in (5, 6):
         cmd_capture(*argv[1:5], no_pw_record=argv[5:] == ["--no-pw-record"])
+    elif argv[:1] == ["capture-errors"] and len(argv) == 2:
+        cmd_capture_errors(argv[1])
     elif argv[:1] == ["detect"] and len(argv) == 2:
         cmd_detect(argv[1])
     elif argv[:1] == ["playback"] and len(argv) in (2, 3):

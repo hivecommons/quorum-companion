@@ -117,6 +117,9 @@ py() { python3 "$here/linux_capture_smoke.py" "$@"; }
 
 echo "::group::streams"; py streams; echo "::endgroup::"
 echo "::group::list"; py list "$helper"; echo "::endgroup::"
+echo "::group::capture error paths (unknown app and app not running)"
+py capture-errors "$helper"
+echo "::endgroup::"
 echo "::group::capture zoom (default recorder: pw-record, with the helper's own fallback)"
 py capture "$helper" zoom 440 1000
 echo "::endgroup::"
